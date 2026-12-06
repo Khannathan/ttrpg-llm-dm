@@ -29,6 +29,8 @@ from app.play.dm import (
     maybe_summarize,
 )
 from app.play.travel import Terrain, plan_ambush, reveal_route, roll_encounter
+from app.characters import powers as pw
+from app.rules import abilities as abl
 from app.rules import items as itm
 from app.rules import leveling as lvl
 from app.rules.dice import Dice
@@ -140,6 +142,22 @@ def combat_view(c: dict[str, Any]) -> dict[str, Any]:
                 "dodging": x.dodging,
                 "attack_name": x.attack_name,
                 "description": x.description,
+                "ward": x.ward,
+                "powers": [
+                    {
+                        "id": p["id"],
+                        "name": p["name"],
+                        "effect": p["effect"],
+                        "area": p.get("area", False),
+                        "summary": p.get("summary", ""),
+                        "ready": abl.can_use(p, x.resources)[0],
+                        "why": abl.can_use(p, x.resources)[1],
+                    }
+                    for p in x.powers
+                ]
+                if x.id == "pc"
+                else [],
+                "resources": x.resources if x.id == "pc" else {},
             }
             for x in fight.combatants
         ],
@@ -178,14 +196,18 @@ def discover(store: WorldStore, names: list[str], text: str, turn: int) -> list[
 # ---- starting ------------------------------------------------------------------
 
 
-def start(
-    store: WorldStore, character_id: str, restart: bool = False
+async def start(
+    llm: LLMService, store: WorldStore, character_id: str, restart: bool = False
 ) -> dict[str, Any]:
     character = store.get_character(character_id)
     if not character:
         raise PlayError("No such character")
     if get_play(store) and not restart:
         raise PlayError("An adventure is already under way in this world")
+    if "powers" not in character:  # heroes made before spells and abilities existed
+        character.update(_combat_sheet(store, character))
+        await pw.setup_powers(llm, store, character)
+        _save_character(store, character)
     store.clear_messages()
     store.set_meta("summary", None)
     start_meta = store.get_meta("start") or {}
@@ -456,11 +478,15 @@ def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cmb.Combat) ->
             continue
         if c.character_id == character["id"]:
             character["hp"] = c.hp
+            if c.resources:
+                character["resources"] = c.resources
             continue
         ally = store.get_character(c.character_id or "")
         if not ally:
             continue
         ally["hp"] = c.hp
+        if c.resources:
+            ally["resources"] = c.resources
         while c.potions_used > 0:
             potion = next(
                 (i for i in ally.get("inventory", []) if i["kind"] == "consumable"),
@@ -632,16 +658,32 @@ async def _finish(
 # ---- player actions --------------------------------------------------------------
 
 
+async def _ensure_powers(
+    llm: LLMService, store: WorldStore, play: dict[str, Any], character: dict[str, Any]
+) -> None:
+    """Heroes and companions from games begun before spells existed get theirs now."""
+    if "powers" not in character:
+        character.update(_combat_sheet(store, character))
+        await pw.setup_powers(llm, store, character)
+        _save_character(store, character)
+    for ally in _party(store, play):
+        if "powers" not in ally:
+            await pw.setup_powers(llm, store, ally)
+            _save_character(store, ally)
+
+
 async def act(
-    llm: LLMService, dice: Dice, store: WorldStore, text: str
+    llm: LLMService, dice: Dice, store: WorldStore, text: str, power_note: str = ""
 ) -> dict[str, Any]:
     play, character = _require(store)
     if play["mode"] == "combat":
         raise PlayError("You're in a fight: attack, dodge or flee")
+    await _ensure_powers(llm, store, play, character)
     text = text.strip()
     task = (
         f'The player says: "{text}"\n'
-        "Respond as the DM. If the outcome is uncertain, set needs_check and stop before the result."
+        + power_note
+        + "Respond as the DM. If the outcome is uncertain, set needs_check and stop before the result."
     )
     if play.get("pending_check"):
         task += f" (They chose not to attempt: {play['pending_check']['reason']}.)"
@@ -711,7 +753,12 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
 
 
 async def combat_action(
-    llm: LLMService, dice: Dice, store: WorldStore, action: str, target_id: str | None
+    llm: LLMService,
+    dice: Dice,
+    store: WorldStore,
+    action: str,
+    target_id: str | None,
+    ability_id: str | None = None,
 ) -> dict[str, Any]:
     play, character = _require(store)
     if play["mode"] != "combat" or not play.get("combat"):
@@ -722,7 +769,12 @@ async def combat_action(
         character["skills"].get("Athletics", 0),
         character["skills"].get("Acrobatics", 0),
     )
-    cmb.player_action(dice, fight, action, target_id, flee_bonus=flee_bonus)  # type: ignore[arg-type]
+    try:
+        cmb.player_action(
+            dice, fight, action, target_id, flee_bonus=flee_bonus, ability_id=ability_id  # type: ignore[arg-type]
+        )
+    except ValueError as exc:
+        raise PlayError(str(exc)) from exc
     play["turn"] += 1
     _log_combat(store, play, fight, before)
     _sync_hp(store, character, fight)
@@ -899,6 +951,72 @@ async def travel(
     return await _finish(llm, store, play, character)
 
 
+# ---- spells and abilities outside a fight -------------------------------------------
+
+
+async def use_power(
+    llm: LLMService,
+    dice: Dice,
+    store: WorldStore,
+    power_id: str,
+    target_id: str | None = None,
+    text: str = "",
+) -> dict[str, Any]:
+    """Use an ability while exploring. Heals and wards are settled by code on the spot;
+    anything else is described to the DM, who narrates what it does."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("In a fight, use abilities from the fight panel")
+    await _ensure_powers(llm, store, play, character)
+    power = next((p for p in character.get("powers", []) if p["id"] == power_id), None)
+    if not power:
+        raise PlayError("You don't know that ability")
+    if power["effect"] == "shield":
+        raise PlayError("Wards fade between fights; save it for a fight")
+    res = character.setdefault("resources", {})
+    try:
+        spent = abl.spend(power, res, in_fight=False)
+    except ValueError as exc:
+        raise PlayError(str(exc)) from exc
+    paid = f" ({spent})" if spent else ""
+    if power["effect"] == "heal":
+        n = abl.numbers(power, character)
+        party = [character, *_party(store, play)]
+        targets = party if power.get("area") else [
+            next((c for c in party if c["id"] == target_id), character)
+        ]
+        parts = []
+        for t in targets:
+            roll = dice.roll(n["dice"])
+            healed = min(roll.total, t["max_hp"] - t["hp"])
+            t["hp"] += healed
+            parts.append(f"{t['name']} recovers {healed} HP ({roll.detail})")
+            if t is not character:
+                _save_character(store, t)
+        play["turn"] += 1
+        store.add_message(
+            "power",
+            f"{character['name']} uses {power['name']}{paid}: " + "; ".join(parts) + ".",
+            {"power": power["name"], "effect": power["effect"]},
+            play["turn"],
+        )
+        _save_character(store, character)
+        store.set_meta("play", play)
+        return view(store)
+    _save_character(store, character)
+    said = text.strip() or f"I use {power['name']}."
+    note = (
+        f"(The player uses their ability {power['name']}{paid}: {power['description']} "
+        + (
+            f"Its numbers if it comes to that: {abl.summary(power, character, pw.ruleset_of(store, character))} "
+            if power["effect"] != "utility"
+            else ""
+        )
+        + "Narrate what it does here; its cost is already paid.)\n"
+    )
+    return await act(llm, dice, store, said, power_note=note)
+
+
 # ---- leveling ------------------------------------------------------------------
 
 
@@ -914,7 +1032,9 @@ def _companion_levels(
 ) -> None:
     """Companions level up on their own as soon as they have the XP."""
     for gained in lvl.auto_level(ally, _class_of(store, ally)):
-        feats = "".join(f" They learn {f['name']}." for f in gained["features"])
+        feats = "".join(
+            f" They learn {f['name']}." for f in gained["features"] + gained["powers"]
+        )
         store.add_message(
             "level",
             f"{ally['name']} reaches level {gained['level']} (+{gained['hp_gain']} HP).{feats}",
@@ -947,7 +1067,9 @@ def level_up(
     play["turn"] += 1
     parts = [f"+{gained['hp_gain']} HP" + (f" (rolled {gained['rolled']})" if gained["rolled"] else "")]
     parts += [f"{a} +{n}" for a, n in gained["increases"].items()]
-    feats = "".join(f" You gain {f['name']}." for f in gained["features"])
+    feats = "".join(
+        f" You gain {f['name']}." for f in gained["features"] + gained["powers"]
+    )
     store.add_message(
         "level",
         f"{character['name']} reaches level {gained['level']}: {', '.join(parts)}.{feats}",
@@ -960,14 +1082,23 @@ def level_up(
     return view(store)
 
 
+def _rest_powers(store: WorldStore, sheet: dict[str, Any]) -> None:
+    if sheet.get("powers") is not None:
+        abl.refresh_powers(
+            sheet, pw.progression_of(store, sheet), pw.ruleset_of(store, sheet), rest=True
+        )
+
+
 def long_rest(store: WorldStore) -> dict[str, Any]:
     play, character = _require(store)
     if play["mode"] == "combat":
         raise PlayError("You can't rest during a fight")
     healed = character["max_hp"] - character["hp"]
     character["hp"] = character["max_hp"]
+    _rest_powers(store, character)
     for ally in _party(store, play):
         ally["hp"] = ally["max_hp"]
+        _rest_powers(store, ally)
         _save_character(store, ally)
     clock = store.get_meta("clock") or {"day": 1}
     clock["day"] = int(clock.get("day", 1)) + 1

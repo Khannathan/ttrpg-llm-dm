@@ -1,0 +1,117 @@
+"""Generating a class's spells and abilities, once per world, with the DM model.
+
+They're made the first time a character of that class needs them (creating a hero,
+meeting a companion, starting play with a hero made before version 2), so building a
+world stays as fast as before and play never has to load the world-building model.
+"""
+
+from __future__ import annotations
+
+import logging
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.domain import ClampedInt
+from app.llm.client import LLMError
+from app.llm.structured import LLMService
+from app.rules import abilities as abl
+from app.storage.world_store import WorldStore
+from app.worldgen.schemas import LooseEnum, Short, Text
+
+log = logging.getLogger(__name__)
+
+
+class EffectKind(str, Enum):
+    attack = "attack"
+    blast = "blast"
+    heal = "heal"
+    shield = "shield"
+    strike = "strike"
+    utility = "utility"
+
+
+class AbilityDraft(BaseModel):
+    name: Short
+    level: ClampedInt(1, 10, "Character level when it's learned")
+    effect: LooseEnum(EffectKind) = Field(
+        description="attack: spell attack roll; blast: foes save for damage; heal; shield: ward of temporary HP; "
+        "strike: a weapon blow with extra damage; utility: no damage, the story decides"
+    )
+    tier: ClampedInt(0, 5, "Power: 0 at will, 1 minor, 3 major, 5 legendary")
+    area: bool = Field(description="True if it affects several foes or the whole party")
+    description: Text(240) = Field(description="One sentence of flavour: what it looks and feels like")
+
+
+class ClassAbilities(BaseModel):
+    abilities: list[AbilityDraft] = Field(min_length=6, max_length=10)
+
+
+ROLE_HINT = {
+    "caster": "mostly spells that damage, with one or two shields and utilities",
+    "support": "healing, shields and a few damaging prayers or songs",
+    "hybrid": "weapon strikes empowered by magic, a heal or shield, one blast",
+    "martial": "weapon techniques (strike), a second-wind style heal, a defensive stance, one sweeping attack",
+    "skirmisher": "precise strikes, evasive shields, a utility trick, one area attack",
+}
+
+
+def _messages(store: WorldStore, klass: dict[str, Any]) -> list[dict[str, str]]:
+    ov = store.get_meta("overview") or {}
+    d = klass.get("data", {})
+    role = d.get("role", "martial")
+    feats = "; ".join(f"{f['name']}: {f['description']}" for f in d.get("features", []))
+    return [
+        {
+            "role": "system",
+            "content": "You design class abilities for a tabletop roleplaying game. Names and flavour must fit the "
+            "world. The game's code sets all numbers from the effect and tier you pick. Reply with one JSON object.",
+        },
+        {
+            "role": "user",
+            "content": f"WORLD: {ov.get('name', '')} - {ov.get('tagline', '')}\n"
+            f"CLASS: {klass['name']} ({role}). {(d.get('description') or '')[:500]}\n"
+            f"Power source: {d.get('magic_source') or 'training and grit'}. Features: {feats[:500]}\n\n"
+            f"List 8 abilities for this class from level 1 to 10: {ROLE_HINT.get(role, '')}. "
+            "Give one tier 0 ability at level 1 that can be used at will. Tiers rise with level: "
+            "at most tier 1 by level 2, 2 by level 4, 3 by level 6, 4 by level 8, 5 by level 10.",
+        },
+    ]
+
+
+async def ensure_class_powers(llm: LLMService, store: WorldStore, class_id: str) -> list[dict[str, Any]]:
+    """The class's progression, generating and saving it the first time."""
+    klass = store.get_entity(class_id)
+    if not klass:
+        return []
+    data = klass["data"]
+    if data.get("abilities"):
+        return data["abilities"]
+    role = data.get("role", "martial")
+    try:
+        drafts = await llm.generate_json("dm", ClassAbilities, _messages(store, klass))
+        progression = abl.build_progression(role, [a.model_dump(mode="json") for a in drafts.abilities])
+    except LLMError as exc:
+        log.warning("Couldn't generate abilities for %s, using defaults: %s", klass["name"], exc)
+        progression = abl.default_progression(role)
+    store.put_entity("class", klass["name"], {**data, "abilities": progression}, entity_id=class_id)
+    store.log_event("class_abilities", {"class_id": class_id, "count": len(progression)})
+    return progression
+
+
+def progression_of(store: WorldStore, sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    klass = store.get_entity(sheet["class"]["id"]) or {"data": {}}
+    return klass["data"].get("abilities") or abl.default_progression(sheet.get("class_role") or "martial")
+
+
+def ruleset_of(store: WorldStore, sheet: dict[str, Any]) -> str:
+    return sheet.get("ruleset") or (store.get_meta("settings") or {}).get("ruleset", "5e_like")
+
+
+async def setup_powers(llm: LLMService, store: WorldStore, sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """Give a sheet its known abilities and resources (generating the class's list if needed)."""
+    progression = await ensure_class_powers(llm, store, sheet["class"]["id"])
+    if not progression:
+        progression = abl.default_progression(sheet.get("class_role") or "martial")
+    return abl.refresh_powers(sheet, progression, ruleset_of(store, sheet), rest="resources" not in sheet)

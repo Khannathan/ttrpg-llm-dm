@@ -159,7 +159,13 @@ export function LevelUpView({
               <strong>{f.name}.</strong> {f.description}
             </li>
           ))}
-          {next.proficiency_bonus <= pc.proficiency_bonus && next.features.length === 0 && (
+          {next.powers.map((f) => (
+            <li key={f.name}>
+              New {f.kind === "spell" ? "spell" : "technique"}: <strong>{f.name}.</strong> {f.description}
+            </li>
+          ))}
+          {next.resources && <li>{next.resources.charAt(0).toUpperCase() + next.resources.slice(1)}.</li>}
+          {next.proficiency_bonus <= pc.proficiency_bonus && next.features.length === 0 && next.powers.length === 0 && !next.resources && (
             <li className="muted">Tougher, and a step closer to the next feature.</li>
           )}
         </ul>

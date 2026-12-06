@@ -12,6 +12,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from app.rules import abilities as abl
 from app.rules.dice import Dice
 from app.rules.items import average, equipped, weapon_profile
 
@@ -25,6 +26,7 @@ THREATS: dict[str, dict[str, Any]] = {
     "boss": {"hp": 45, "ac": 14, "attack": 5, "damage": "2d6+3", "init": 3, "xp": 200},
 }  # fmt: skip
 TIER_ORDER = ["minion", "standard", "elite", "boss"]
+SAVE_BONUS = {"minion": 0, "standard": 1, "elite": 3, "boss": 5}
 XP_BUDGET_PER_LEVEL = 75  # per party member: a "hard" fight for a lone level 1 hero
 CROWD_FACTOR = 0.2  # each enemy past the first makes the fight this much harder
 MAX_ENEMIES = 6
@@ -53,6 +55,10 @@ class Combatant:
     potions: int = 0
     potion_heal: str = "2d4+2"
     potions_used: int = 0
+    powers: list[dict[str, Any]] = field(default_factory=list)  # usable abilities, numbers worked out
+    resources: dict[str, Any] = field(default_factory=dict)  # slots, points or uses left
+    ward: int = 0  # temporary hit points
+    save_bonus: int = 0
 
     @property
     def alive(self) -> bool:
@@ -218,6 +224,13 @@ def _party_member(sheet: dict[str, Any], cid: str, controlled: str) -> Combatant
         controlled=controlled,
         potions=sum(int(i.get("qty", 1)) for i in potions) if controlled == "ai" else 0,
         potion_heal=potions[0]["heal"] if potions else "2d4+2",
+        powers=[
+            {**p, "n": abl.numbers(p, sheet)}
+            for p in sheet.get("powers", [])
+            if p["effect"] != "utility"
+        ],
+        resources={**(sheet.get("resources") or {}), "fight_used": []},
+        save_bonus=sheet["proficiency_bonus"],
     )
 
 
@@ -256,6 +269,7 @@ def start_combat(
                 init_bonus=t["init"],
                 threat=spec["threat"],
                 xp=t["xp"],
+                save_bonus=SAVE_BONUS[spec["threat"]] + (level - 1) // 4,
                 ranged=bool(spec.get("ranged")),
                 description=spec.get("description", ""),
             )
@@ -318,15 +332,148 @@ def _attack(
             total += extra.total
             entry["crit_extra"] = extra.to_dict()
         total = max(1, total)
-        target.hp = max(0, target.hp - total)
+        absorbed = _hurt(target, total)
         entry.update(
             damage=dmg.to_dict(),
             damage_total=total,
             target_hp=target.hp,
             target_down=not target.alive,
         )
+        if absorbed:
+            entry["absorbed"] = absorbed
     combat.log.append(entry)
     return entry
+
+
+def _hurt(target: Combatant, amount: int) -> int:
+    """Take damage, the ward first. Returns how much the ward soaked up."""
+    absorbed = min(target.ward, amount)
+    target.ward -= absorbed
+    target.hp = max(0, target.hp - (amount - absorbed))
+    return absorbed
+
+
+# ---- abilities ----------------------------------------------------------------------
+
+
+def usable_powers(actor: Combatant) -> list[dict[str, Any]]:
+    return [p for p in actor.powers if abl.can_use(p, actor.resources)[0]]
+
+
+def _targets(combat: Combat, actor: Combatant, power: dict[str, Any], target_id: str | None) -> list[Combatant]:
+    friendly = power["effect"] in ("heal", "shield")
+    pool = combat.living("party" if friendly else "enemy")
+    if not pool:
+        raise ValueError("There's no one to use that on")
+    if power.get("area"):
+        if friendly:
+            return pool
+        first = next((c for c in pool if c.id == target_id), pool[0])
+        return [first] + [c for c in pool if c is not first][: abl.AREA_TARGETS - 1]
+    if target_id:
+        chosen = next((c for c in pool if c.id == target_id), None)
+        if chosen is None:
+            raise ValueError("Pick a living target for that")
+        return [chosen]
+    return [actor] if friendly else [pool[0]]
+
+
+def use_power(dice: Dice, combat: Combat, actor: Combatant, power_id: str, target_id: str | None = None) -> dict[str, Any]:
+    """Resolve one ability. Spends its cost, rolls everything, logs one entry."""
+    power = next((p for p in actor.powers if p["id"] == power_id), None)
+    if power is None:
+        raise ValueError("You don't know that ability")
+    targets = _targets(combat, actor, power, target_id)
+    spent = abl.spend(power, actor.resources)
+    n = power["n"]
+    entry: dict[str, Any] = {
+        "type": "power",
+        "actor": actor.name,
+        "actor_side": actor.side,
+        "power": power["name"],
+        "effect": power["effect"],
+        "spent": spent,
+        "targets": [],
+    }
+    for t in targets:
+        hit: dict[str, Any] = {"name": t.name}
+        if power["effect"] == "attack":
+            roll = dice.d20(n["bonus"], disadvantage=t.dodging)
+            natural = roll.total - n["bonus"]
+            ok = natural == 20 or (natural != 1 and roll.total >= t.ac)
+            hit.update(roll=roll.to_dict(), ac=t.ac, hit=ok, crit=natural == 20)
+            if ok:
+                dmg = dice.roll(n["dice"])
+                total = dmg.total + (dice.roll(n["dice"].split("+")[0].split("-")[0]).total if natural == 20 else 0)
+                hit.update(damage=dmg.to_dict(), damage_total=max(1, total), absorbed=_hurt(t, max(1, total)))
+        elif power["effect"] == "blast":
+            save = dice.d20(t.save_bonus)
+            saved = save.total >= n["dc"]
+            dmg = dice.roll(n["dice"])
+            total = dmg.total // 2 if saved else dmg.total
+            hit.update(save=save.to_dict(), dc=n["dc"], saved=saved, damage=dmg.to_dict(), damage_total=total)
+            if total:
+                hit["absorbed"] = _hurt(t, total)
+        elif power["effect"] == "heal":
+            roll = dice.roll(n["dice"])
+            healed = min(roll.total, t.max_hp - t.hp)
+            t.hp += healed
+            hit.update(roll=roll.to_dict(), healed=healed)
+        elif power["effect"] == "shield":
+            roll = dice.roll(n["dice"])
+            t.ward = max(t.ward, roll.total)
+            hit.update(roll=roll.to_dict(), ward=t.ward)
+        elif power["effect"] == "strike":
+            blow = _attack(dice, combat, actor, t)
+            combat.log.remove(blow)
+            if blow["hit"]:
+                extra = dice.roll(n["extra"])
+                bonus = extra.total + (dice.roll(n["extra"]).total if blow["crit"] else 0)
+                absorbed = _hurt(t, bonus)
+                blow.update(
+                    extra=extra.to_dict(),
+                    damage_total=blow["damage_total"] + bonus,
+                    target_hp=t.hp,
+                    target_down=not t.alive,
+                    absorbed=blow.get("absorbed", 0) + absorbed,
+                )
+            hit.update(blow=blow)
+        hit["down"] = t.side == "enemy" and not t.alive
+        entry["targets"].append(hit)
+    combat.log.append(entry)
+    return entry
+
+
+def _best_power(actor: Combatant, combat: Combat) -> tuple[dict[str, Any], str | None] | None:
+    """A companion's choice: heal the badly hurt, else the strongest attack worth spending on."""
+    usable = usable_powers(actor)
+    hurt = [c for c in combat.living("party") if c.hp <= c.max_hp * 0.4]
+    heals = [p for p in usable if p["effect"] == "heal"]
+    if hurt and heals:
+        target = min(hurt, key=lambda c: c.hp / c.max_hp)
+        return max(heals, key=lambda p: p["tier"]), target.id
+    foes = combat.living("enemy")
+    if not foes:
+        return None
+    big_fight = len(foes) >= 3 or any(f.threat in ("elite", "boss") for f in foes)
+    attacks = [p for p in usable if p["effect"] in ("attack", "blast", "strike")]
+    if not big_fight:
+        attacks = [p for p in attacks if int(p["tier"]) == 0]
+    if not attacks:
+        return None
+    if len(foes) >= 2:
+        areas = [p for p in attacks if p.get("area")]
+        if areas:
+            attacks = areas
+    choice = max(attacks, key=lambda p: (int(p["tier"]), p["effect"] != "strike"))
+    if (
+        int(choice["tier"]) == 0
+        and choice["effect"] != "strike"
+        and average(choice["n"]["dice"]) < average(actor.damage)
+    ):
+        return None  # their weapon does better
+    target = min(foes, key=lambda f: (f.hp, f.ac))
+    return choice, target.id
 
 
 def _check_end(combat: Combat) -> bool:
@@ -365,6 +512,10 @@ def _ally_turn(dice: Dice, combat: Combat, ally: Combatant) -> None:
             }
         )
         return
+    pick = _best_power(ally, combat)
+    if pick:
+        use_power(dice, combat, ally, pick[0]["id"], pick[1])
+        return
     foes = combat.living("enemy")
     if foes:
         _attack(dice, combat, ally, min(foes, key=lambda f: (f.hp, f.ac)))
@@ -399,9 +550,10 @@ def advance_to_player(dice: Dice, combat: Combat) -> None:
 def player_action(
     dice: Dice,
     combat: Combat,
-    action: Literal["attack", "dodge", "flee"],
+    action: Literal["attack", "dodge", "flee", "ability"],
     target_id: str | None = None,
     flee_bonus: int = 0,
+    ability_id: str | None = None,
 ) -> None:
     if combat.status != "active":
         raise ValueError("The fight is over")
@@ -418,6 +570,8 @@ def player_action(
         if target is None:
             raise ValueError("Pick a living enemy to attack")
         _attack(dice, combat, actor, target)
+    elif action == "ability":
+        use_power(dice, combat, actor, ability_id or "", target_id)
     elif action == "dodge":
         actor.dodging = True
         combat.log.append({"type": "dodge", "actor": actor.name})
@@ -491,6 +645,36 @@ def describe_log_entry(e: dict[str, Any]) -> str:
         r = e["roll"]
         outcome = "gets away!" if e["success"] else "can't break away."
         return f"{e['actor']} tries to flee: {r['detail']} vs DC {e['dc']}, {outcome}"
+    if e["type"] == "power":
+        return describe_power(e)
     if e["type"] == "item":
         return f"{e['actor']} uses {e['item']}: {e['roll']['detail']}, healing {e['healed']} HP."
     return str(e)
+
+
+def describe_power(e: dict[str, Any]) -> str:
+    paid = f" ({e['spent']})" if e.get("spent") else ""
+    parts = []
+    for t in e["targets"]:
+        if e["effect"] == "attack":
+            r = t["roll"]
+            if t["hit"]:
+                parts.append(f"{t['name']}: {r['detail']} vs AC {t['ac']}, hit for {t['damage_total']}")
+            else:
+                parts.append(f"{t['name']}: {r['detail']} vs AC {t['ac']}, miss")
+        elif e["effect"] == "blast":
+            how = "saves" if t["saved"] else "fails the save"
+            parts.append(f"{t['name']} {how} ({t['save']['total']} vs DC {t['dc']}), takes {t['damage_total']}")
+        elif e["effect"] == "heal":
+            parts.append(f"{t['name']} heals {t['healed']}")
+        elif e["effect"] == "shield":
+            parts.append(f"{t['name']} is warded for {t['ward']}")
+        elif e["effect"] == "strike":
+            b = t["blow"]
+            parts.append(
+                f"{t['name']}: {b['roll']['detail']} vs AC {b['target_ac']}, "
+                + (f"hit for {b['damage_total']}" if b["hit"] else "miss")
+            )
+        if t.get("down"):
+            parts[-1] += f", {t['name']} goes down"
+    return f"{e['actor']} uses {e['power']}{paid}: " + "; ".join(parts) + "."

@@ -33,8 +33,15 @@ class ActRequest(BaseModel):
 
 
 class CombatRequest(BaseModel):
-    action: Literal["attack", "dodge", "flee"]
+    action: Literal["attack", "dodge", "flee", "ability"]
     target_id: str | None = None
+    ability_id: str | None = None
+
+
+class AbilityRequest(BaseModel):
+    ability_id: str
+    target_id: str | None = None
+    text: str = Field("", max_length=2000)
 
 
 class TravelRequest(BaseModel):
@@ -89,14 +96,14 @@ def get_play(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
 
 
 @router.post("/start")
-def start(world_id: str, body: StartRequest, request: Request) -> dict[str, Any]:
+async def start(world_id: str, body: StartRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
+    llm = _state(request).llm
     if body.restart:
         saves.autosave(store, "Before starting over")
-    try:
-        return session.start(store, body.character_id, restart=body.restart)
-    except session.PlayError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    return await _run(
+        world_id, lambda: session.start(llm, store, body.character_id, restart=body.restart)
+    )
 
 
 @router.post("/act")
@@ -128,7 +135,21 @@ async def combat(
     llm = _state(request).llm
     return await _run(
         world_id,
-        lambda: session.combat_action(llm, dice, store, body.action, body.target_id),
+        lambda: session.combat_action(
+            llm, dice, store, body.action, body.target_id, body.ability_id
+        ),
+    )
+
+
+@router.post("/ability")
+async def ability(world_id: str, body: AbilityRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(
+        world_id,
+        lambda: session.use_power(llm, dice, store, body.ability_id, body.target_id, body.text),
+        store,
+        "Using an ability",
     )
 
 

@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.rules import abilities as abl
 from app.rules.character import ABILITIES, SKILLS, modifier
 from app.rules.dice import Dice
 from app.rules.items import recompute
@@ -91,7 +92,33 @@ def preview(sheet: dict[str, Any], klass: dict[str, Any]) -> dict[str, Any]:
         "proficiency_bonus": proficiency_for(level),
         "increase": level in ASI_LEVELS,
         "features": new_features(sheet, klass, level),
+        "powers": [
+            {"name": p["name"], "description": p["description"], "kind": p["kind"]}
+            for p in klass.get("data", {}).get("abilities") or []
+            if int(p["level"]) == level
+        ],
+        "resources": _resource_gain(sheet, level),
     }
+
+
+def _resource_gain(sheet: dict[str, Any], level: int) -> str:
+    """What the next level adds to slots or points, in words ('' if nothing)."""
+    ruleset = sheet.get("ruleset", "5e_like")
+    if ruleset == "narrative":
+        return ""
+    now = abl.resources_for(sheet, ruleset)
+    after = abl.resources_for({**sheet, "level": level}, ruleset)
+    if "points_max" in now:
+        gain = after["points_max"] - now["points_max"]
+        return f"+{gain} spell points" if gain else ""
+    if "slots_max" in now:
+        gains = [
+            f"+{n - now['slots_max'].get(t, 0)} {abl.TIER_NAMES[int(t)]}-tier slot"
+            for t, n in after["slots_max"].items()
+            if n > now["slots_max"].get(t, 0)
+        ]
+        return ", ".join(gains)
+    return ""
 
 
 def new_features(sheet: dict[str, Any], klass: dict[str, Any], level: int) -> list[dict[str, str]]:
@@ -160,6 +187,12 @@ def level_up(
 
     feats = new_features(sheet, klass, level)
     sheet.setdefault("features", []).extend(feats)
+    progression = klass.get("data", {}).get("abilities")
+    learned = (
+        abl.refresh_powers(sheet, progression, sheet.get("ruleset", "5e_like"))
+        if progression
+        else []
+    )
     return {
         "level": level,
         "hp_gain": gain,
@@ -168,6 +201,7 @@ def level_up(
         "proficiency_bonus": sheet["proficiency_bonus"],
         "increases": choice.increases,
         "features": feats,
+        "powers": [{"name": p["name"], "kind": p["kind"]} for p in learned],
     }
 
 

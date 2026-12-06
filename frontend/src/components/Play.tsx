@@ -5,6 +5,7 @@ import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
 import { LevelUpView } from "./LevelUp";
+import { AbilitiesView, ResourceLine } from "./Powers";
 import { SavesView } from "./Saves";
 import { StandingView } from "./Standing";
 
@@ -17,7 +18,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -139,10 +140,15 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities" }[panel]}>
         {panel === "saves" && (
           <div className="story-log">
             <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
+          </div>
+        )}
+        {panel === "abilities" && (
+          <div className="story-log">
+            <AbilitiesView worldId={worldId} state={state} busy={busy} onRun={run} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "level" && (
@@ -213,6 +219,11 @@ export function Play({ worldId }: { worldId: string }) {
           </button>
         )}
         <div className="side-actions">
+          {!!state.character.powers?.length && !state.combat && (
+            <button className="btn" aria-pressed={panel === "abilities"} onClick={() => setPanel(panel === "abilities" ? "story" : "abilities")}>
+              Spells and abilities
+            </button>
+          )}
           <button className="btn" aria-pressed={panel === "pack"} onClick={() => setPanel(panel === "pack" ? "story" : "pack")}>
             Your pack ({(state.character.inventory ?? []).length})
           </button>
@@ -238,7 +249,7 @@ export function Play({ worldId }: { worldId: string }) {
             fight={state.combat}
             busy={!!busy}
             potion={(state.character.inventory ?? []).find((i) => i.kind === "consumable") ?? null}
-            onAction={(action, target) => run("Resolving…", () => api.combatAction(worldId, action, target))}
+            onAction={(action, target, ability) => run("Resolving…", () => api.combatAction(worldId, action, target, ability))}
             onPotion={(id) => run("Drinking…", () => api.useItem(worldId, id))}
           />
         ) : (
@@ -544,6 +555,63 @@ function CombatLine({ m, fresh }: { m: PlayMessage; fresh: boolean }) {
       </p>
     );
   }
+  if (d.type === "power") {
+    const mine = d.actor_side === "party";
+    return (
+      <div className={`msg-combat msg-power ${mine ? "mine" : "theirs"}${fresh ? " fresh" : ""}`}>
+        <span className="who">{d.actor}</span> uses <strong>{d.power}</strong>
+        {d.spent ? <span className="muted"> ({d.spent})</span> : null}
+        <ul>
+          {d.targets.map((t: any, i: number) => (
+            <li key={i}>
+              {t.name}:{" "}
+              {d.effect === "attack" && (
+                <>
+                  <DiceMath roll={t.roll} /> <span className="muted">vs AC {t.ac}</span>{" "}
+                  {t.hit ? (
+                    <>
+                      hit for <DiceMath roll={t.damage} /> <strong className="num">{t.damage_total}</strong>
+                    </>
+                  ) : (
+                    <span className="muted">miss</span>
+                  )}
+                </>
+              )}
+              {d.effect === "blast" && (
+                <>
+                  save <DiceMath roll={t.save} /> <span className="muted">vs DC {t.dc}</span> {t.saved ? "saved, half" : "failed"}:{" "}
+                  <strong className="num">{t.damage_total}</strong> damage
+                </>
+              )}
+              {d.effect === "heal" && (
+                <>
+                  <DiceMath roll={t.roll} /> heals <strong className="num">{t.healed}</strong>
+                </>
+              )}
+              {d.effect === "shield" && (
+                <>
+                  <DiceMath roll={t.roll} /> ward of <strong className="num">{t.ward}</strong>
+                </>
+              )}
+              {d.effect === "strike" && (
+                <>
+                  <DiceMath roll={t.blow.roll} /> <span className="muted">vs AC {t.blow.target_ac}</span>{" "}
+                  {t.blow.hit ? (
+                    <>
+                      hit for <strong className="num">{t.blow.damage_total}</strong>
+                    </>
+                  ) : (
+                    <span className="muted">miss</span>
+                  )}
+                </>
+              )}
+              {t.down && <span className="down"> · falls</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
   return <p className="msg-combat">{m.text}</p>;
 }
 
@@ -684,6 +752,7 @@ function CharacterPanel({ worldId, pc, day, leveling }: { worldId: string; pc: C
           {leveling?.xp_next ? ` / ${leveling.xp_next}` : ""} XP
         </dd>
       </dl>
+      <ResourceLine res={pc.resources} />
     </div>
   );
 }
@@ -698,7 +767,7 @@ function CombatPanel({
   fight: CombatState;
   busy: boolean;
   potion: Item | null;
-  onAction: (action: "attack" | "dodge" | "flee", target?: string) => void;
+  onAction: (action: "attack" | "dodge" | "flee" | "ability", target?: string, ability?: string) => void;
   onPotion: (itemId: string) => void;
 }) {
   const byId = Object.fromEntries(fight.combatants.map((c) => [c.id, c]));
@@ -709,6 +778,11 @@ function CombatPanel({
     if (!enemies.some((e) => e.id === target)) setTarget(enemies[0]?.id ?? null);
   }, [enemies, target]);
   const myTurn = fight.current === "pc";
+  const me = byId["pc"];
+  const allies = fight.combatants.filter((c) => c.side === "party" && c.alive);
+  // Heals and wards go to whoever needs them most.
+  const hurt = allies.some((c) => c.hp < c.max_hp);
+  const neediest = allies.reduce((a, b) => (b.hp / b.max_hp < a.hp / a.max_hp ? b : a), me ?? allies[0]);
 
   return (
     <div className="combat-panel">
@@ -751,6 +825,22 @@ function CombatPanel({
         <button className="btn" disabled={busy || !myTurn} onClick={() => onAction("flee")} title="Roll to break away; harder against more foes">
           Flee
         </button>
+        {(me?.powers ?? []).map((p) => {
+          const friendly = p.effect === "heal" || p.effect === "shield";
+          const who = friendly ? (p.area ? "everyone" : neediest?.name) : p.area ? "a group" : target ? byId[target]?.name : "";
+          return (
+            <button
+              key={p.id}
+              className="btn power-btn"
+              disabled={busy || !myTurn || !p.ready || (!friendly && !target) || (p.effect === "heal" && !hurt)}
+              title={p.effect === "heal" && !hurt ? "No one is hurt" : p.ready ? p.summary : p.why}
+              onClick={() => onAction("ability", friendly ? neediest?.id : target ?? undefined, p.id)}
+            >
+              {p.name}
+              {who ? <span className="muted"> → {who}</span> : null}
+            </button>
+          );
+        })}
         {potion && (
           <button className="btn potion" disabled={busy || !myTurn} onClick={() => onPotion(potion.id)} title={`Heals ${potion.heal} HP; uses your turn`}>
             Drink {potion.name}
@@ -758,7 +848,8 @@ function CombatPanel({
           </button>
         )}
       </div>
-      <p className="muted small">Pick a foe in the list, then attack. The game rolls every die; the DM tells the story when the fight ends.</p>
+      {me?.resources && <ResourceLine res={me.resources} />}
+      <p className="muted small">Pick a foe in the list, then attack or use an ability. The game rolls every die; the DM tells the story when the fight ends.</p>
     </div>
   );
 }
@@ -771,6 +862,7 @@ function CombatantRow({ c }: { c: CombatState["combatants"][number] }) {
         {c.name}
         {c.threat && <span className="threat"> {c.threat}</span>}
         {c.dodging && <span className="threat"> dodging</span>}
+        {c.ward > 0 && <span className="threat"> ward {c.ward}</span>}
       </span>
       <span className="c-hp num">{c.alive ? `${c.hp}/${c.max_hp}` : "down"}</span>
       <HpBar hp={c.hp} max={c.max_hp} label={`${c.name} hit points`} />

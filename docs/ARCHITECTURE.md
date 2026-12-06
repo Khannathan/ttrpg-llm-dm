@@ -292,14 +292,22 @@ Version 2 stages (plan approved December 2026), one pull request each:
    rolled hit points, proficiency by level, ability increases at 4 and 8 (a higher CON
    counts for every level), one generated class feature per level; companions level on
    their own and join at the player's level. All code, no model calls.
-   - Speed and comfort (this PR): the DM's narration streams as it's written (play
+   - Speed and comfort (done): the DM's narration streams as it's written (play
      requests set `STREAM_SINK`; the model's JSON is read as it arrives and its
      `narration` field goes to `GET /play/live`, which the UI polls along with the
      messages the game has already settled, like a roll); the Play page loads the DM
      model on open (`POST /api/llm/warm`); a "previously" recap from the rolling summary;
      suggestion chips worded as actions; dice faces and modifiers in rolls and combat.
-2. **Abilities and spells**: generated class progressions; the model picks names, flavour,
-   an effect template and a tier, code sets the numbers; slots, points or uses per ruleset
+2. **Abilities and spells** (this stage): each class's list (6-12 abilities, levels 1-10) is
+   written by the DM model the first time a hero of that class is made, and kept on the
+   class (`app/characters/powers.py`). The model picks name, flavour, level, an effect
+   template (attack, blast, heal, shield, strike, utility), a tier and area;
+   `app/rules/abilities.py` makes it legal (tiers capped by level, an at-will option,
+   a 1st-tier spell for full casters) and sets every number. Costs by ruleset: slots
+   (5e table; hybrids as half casters), points (slot tiers summed), or uses per rest;
+   martial techniques recharge every fight. Usable in fights (`use_power`, companions
+   heal the wounded and spend big spells on big fights) and outside them (heals in code,
+   the rest narrated by the DM with the cost paid). Long rests restore everything.
 3. **Deeper combat**: conditions, range bands, enemy specials, morale, boss phases, balance
    simulator; difficulty and permadeath
 4. **Quests and quest log**; NPCs met in play become codex entries

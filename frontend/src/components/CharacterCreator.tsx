@@ -177,6 +177,12 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
               </button>
             )}
           </div>
+          {saving && (
+            <p className="muted small" role="status">
+              The first hero of each class has its spells and abilities written by the DM model. That takes about a
+              minute; later heroes of the class are instant.
+            </p>
+          )}
         </div>
       </div>
     </div>
