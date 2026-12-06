@@ -1,0 +1,350 @@
+"""Builds the hex map in code from the LLM's regions, settlements and points of interest.
+
+The LLM says *what* exists and roughly *where* ("a swampy region in the southwest");
+this module decides the geometry, so the map is always coherent and reproducible from a
+seed. Grid: pointy-top hexes in "odd-r" offset coordinates (odd rows shifted right).
+
+Steps: elevation noise with ocean around the edges -> regions grown from seeds placed by
+compass hint -> terrain from each region's biome and elevation -> settlements and points
+of interest placed on suitable hexes -> roads routed between settlements with A*.
+"""
+
+from __future__ import annotations
+
+import heapq
+import math
+import random
+from dataclasses import dataclass, field
+from typing import Any
+
+# Map size presets: (columns, rows)
+MAP_SIZES = {"small": (28, 20), "medium": (40, 28), "large": (54, 38)}
+
+COMPASS_POINTS = {
+    "north": (0.5, 0.2), "northeast": (0.78, 0.22), "east": (0.8, 0.5), "southeast": (0.78, 0.78),
+    "south": (0.5, 0.8), "southwest": (0.22, 0.78), "west": (0.2, 0.5), "northwest": (0.22, 0.22),
+    "center": (0.5, 0.5),
+}  # fmt: skip
+
+TERRAINS = [
+    "ocean", "shallows", "plains", "forest", "jungle", "hills", "mountains",
+    "desert", "swamp", "tundra", "badlands",
+]  # fmt: skip
+
+# Movement cost for road routing (and later, travel time). None = impassable.
+TERRAIN_COST: dict[str, float | None] = {
+    "ocean": None, "shallows": None, "plains": 1.0, "forest": 2.0, "jungle": 3.0, "hills": 2.5,
+    "mountains": 6.0, "desert": 2.0, "swamp": 3.5, "tundra": 2.0, "badlands": 2.5,
+}  # fmt: skip
+
+SEA_LEVEL = 0.32
+
+
+@dataclass
+class MapRegion:
+    id: str
+    biome: str
+    location: str
+
+
+@dataclass
+class MapFeature:
+    id: str
+    region_id: str
+    kind: str  # settlement kind or poi kind
+    is_settlement: bool
+
+
+@dataclass
+class HexMap:
+    cols: int
+    rows: int
+    terrain: dict[tuple[int, int], str] = field(default_factory=dict)
+    elevation: dict[tuple[int, int], float] = field(default_factory=dict)
+    region: dict[tuple[int, int], str | None] = field(default_factory=dict)
+    feature: dict[tuple[int, int], str] = field(default_factory=dict)
+    road: set[tuple[int, int]] = field(default_factory=set)
+    roads: list[dict[str, Any]] = field(default_factory=list)
+    positions: dict[str, tuple[int, int]] = field(default_factory=dict)
+
+    def to_rows(self) -> list[dict[str, Any]]:
+        rows = []
+        for (c, r), t in sorted(self.terrain.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+            rows.append(
+                {
+                    "col": c,
+                    "row": r,
+                    "terrain": t,
+                    "elevation": round(self.elevation[(c, r)], 3),
+                    "region_id": self.region.get((c, r)),
+                    "feature_id": self.feature.get((c, r)),
+                    "road": int((c, r) in self.road),
+                }
+            )
+        return rows
+
+
+# ---- hex geometry ------------------------------------------------------------
+
+
+def neighbors(c: int, r: int, cols: int, rows: int) -> list[tuple[int, int]]:
+    if r % 2 == 0:
+        deltas = [(1, 0), (-1, 0), (0, -1), (-1, -1), (0, 1), (-1, 1)]
+    else:
+        deltas = [(1, 0), (-1, 0), (1, -1), (0, -1), (1, 1), (0, 1)]
+    return [(c + dc, r + dr) for dc, dr in deltas if 0 <= c + dc < cols and 0 <= r + dr < rows]
+
+
+def to_cube(c: int, r: int) -> tuple[int, int, int]:
+    q = c - (r - (r & 1)) // 2
+    return q, r, -q - r
+
+
+def hex_distance(a: tuple[int, int], b: tuple[int, int]) -> int:
+    ax, ay, az = to_cube(*a)
+    bx, by, bz = to_cube(*b)
+    return max(abs(ax - bx), abs(ay - by), abs(az - bz))
+
+
+def _xy(c: int, r: int) -> tuple[float, float]:
+    """Hex center in a plane where neighbouring centers are 1 apart."""
+    return c + 0.5 * (r & 1), r * math.sqrt(3) / 2
+
+
+# ---- noise -------------------------------------------------------------------
+
+
+class ValueNoise:
+    """Small fractal value noise; good enough for continents without extra deps."""
+
+    def __init__(self, rng: random.Random, size: int = 64):
+        self.size = size
+        self.grid = [[rng.random() for _ in range(size)] for _ in range(size)]
+
+    def _sample(self, x: float, y: float) -> float:
+        x0, y0 = math.floor(x), math.floor(y)
+        tx, ty = x - x0, y - y0
+        sx, sy = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+        g = self.grid
+        n = self.size
+
+        def at(i: int, j: int) -> float:
+            return g[j % n][i % n]
+
+        top = at(x0, y0) * (1 - sx) + at(x0 + 1, y0) * sx
+        bot = at(x0, y0 + 1) * (1 - sx) + at(x0 + 1, y0 + 1) * sx
+        return top * (1 - sy) + bot * sy
+
+    def fractal(self, x: float, y: float, octaves: int = 4) -> float:
+        total, amp, freq, norm = 0.0, 1.0, 1.0, 0.0
+        for _ in range(octaves):
+            total += self._sample(x * freq, y * freq) * amp
+            norm += amp
+            amp *= 0.5
+            freq *= 2.0
+        return total / norm
+
+
+# ---- generation ----------------------------------------------------------------
+
+
+def generate_map(
+    regions: list[MapRegion],
+    features: list[MapFeature],
+    *,
+    size: str = "medium",
+    seed: int = 0,
+) -> HexMap:
+    if not regions:
+        raise ValueError("A map needs at least one region")
+    rng = random.Random(seed)
+    cols, rows = MAP_SIZES.get(size, MAP_SIZES["medium"])
+    m = HexMap(cols=cols, rows=rows)
+    noise = ValueNoise(rng)
+    warp = ValueNoise(rng)
+    width, height = _xy(cols - 1, rows - 1)
+    scale = 6.0 / max(width, height)
+
+    # 1. Elevation: noise, pushed down toward the edges so the land is a continent.
+    for r in range(rows):
+        for c in range(cols):
+            x, y = _xy(c, r)
+            nx, ny = x / width, y / height
+            edge = min(nx, 1 - nx, ny, 1 - ny) * 2  # 0 at edge, 1 at center
+            falloff = min(1.0, edge * 2.2) ** 0.8
+            e = noise.fractal(x * scale, y * scale) * 0.75 + 0.35 * falloff - 0.08
+            m.elevation[(c, r)] = max(0.0, min(1.0, e * (0.35 + 0.65 * falloff)))
+
+    land = [h for h, e in m.elevation.items() if e >= SEA_LEVEL]
+    if len(land) < len(regions) * 6:  # unlucky seed: raise the land
+        for h in m.elevation:
+            m.elevation[h] = min(1.0, m.elevation[h] + 0.12)
+        land = [h for h, e in m.elevation.items() if e >= SEA_LEVEL]
+    land_set = set(land)
+
+    # 2. Region seeds from compass hints (spread out if several share a direction).
+    seeds: dict[str, tuple[int, int]] = {}
+    taken: set[tuple[int, int]] = set()
+    for reg in regions:
+        fx, fy = COMPASS_POINTS.get(reg.location, (0.5, 0.5))
+        fx += rng.uniform(-0.08, 0.08)
+        fy += rng.uniform(-0.08, 0.08)
+        target = (int(fx * (cols - 1)), int(fy * (rows - 1)))
+        best = min(
+            (h for h in land if h not in taken),
+            key=lambda h: hex_distance(h, target) + 4 * sum(1 for t in taken if hex_distance(h, t) < 4),
+            default=target,
+        )
+        seeds[reg.id] = best
+        taken.add(best)
+
+    # 3. Assign each land hex to its nearest seed, with warped distance for organic borders.
+    order = list(seeds)
+    for h in land:
+        x, y = _xy(*h)
+
+        def warped(i: int) -> float:
+            w = warp.fractal(x * scale * 1.5 + i * 7.3, y * scale * 1.5 + i * 3.1) - 0.5
+            return hex_distance(h, seeds[order[i]]) + w * 6
+
+        m.region[h] = order[min(range(len(order)), key=warped)]
+
+    # 4. Terrain.
+    biome_of = {reg.id: reg.biome for reg in regions}
+    for h, e in m.elevation.items():
+        if h not in land_set:
+            coastal = any(n in land_set for n in neighbors(*h, cols, rows))
+            m.terrain[h] = "shallows" if coastal else "ocean"
+            m.region[h] = None
+            continue
+        x, y = _xy(*h)
+        detail = noise.fractal(x * scale * 3 + 17, y * scale * 3 + 17)
+        m.terrain[h] = _terrain_for(biome_of[m.region[h]], e, detail)
+
+    # 5. Settlements first (they want good land), then points of interest.
+    occupied: list[tuple[int, int]] = []
+    for feat in sorted(features, key=lambda f: not f.is_settlement):
+        spot = _place_feature(m, feat, seeds, occupied, land, rng)
+        m.feature[spot] = feat.id
+        m.positions[feat.id] = spot
+        occupied.append(spot)
+        if feat.is_settlement and m.terrain[spot] in ("mountains", "swamp", "jungle"):
+            m.terrain[spot] = "hills" if m.terrain[spot] == "mountains" else "plains"
+
+    # 6. Roads: minimum spanning tree over settlements, each edge routed with A*.
+    towns = [f.id for f in features if f.is_settlement]
+    for a, b in _spanning_tree([m.positions[t] for t in towns]):
+        path = _route(m, m.positions[towns[a]], m.positions[towns[b]])
+        if path:
+            m.roads.append({"from_id": towns[a], "to_id": towns[b], "path": [list(p) for p in path]})
+            m.road.update(path)
+    return m
+
+
+def _terrain_for(biome: str, e: float, detail: float) -> str:
+    high = e > 0.72
+    upland = e > 0.6
+    if biome == "mountains":
+        return "mountains" if e > 0.6 or detail > 0.65 else "hills"
+    if high:
+        return "mountains"
+    if biome == "hills":
+        return "hills" if detail > 0.4 or upland else "plains"
+    if upland and detail > 0.55:
+        return "hills"
+    if biome == "coast":
+        return "forest" if detail > 0.68 else "plains"
+    if biome == "plains":
+        return "forest" if detail > 0.7 else "plains"
+    if biome in ("forest", "jungle"):
+        return biome if detail > 0.3 else "plains"
+    if biome in ("desert", "badlands", "tundra"):
+        return biome if detail > 0.18 else ("hills" if upland else biome)
+    if biome == "swamp":
+        return "swamp" if e < 0.5 or detail > 0.5 else "forest"
+    return "plains"
+
+
+def _place_feature(
+    m: HexMap,
+    feat: MapFeature,
+    seeds: dict[str, tuple[int, int]],
+    occupied: list[tuple[int, int]],
+    land: list[tuple[int, int]],
+    rng: random.Random,
+) -> tuple[int, int]:
+    in_region = [h for h in land if m.region.get(h) == feat.region_id and h not in m.feature]
+    pool = in_region or [h for h in land if h not in m.feature]
+    min_gap = 3 if feat.is_settlement else 2
+
+    def score(h: tuple[int, int]) -> float:
+        s = rng.random() * 2
+        gap = min((hex_distance(h, o) for o in occupied), default=99)
+        if gap < min_gap:
+            s -= 20 * (min_gap - gap)
+        t = m.terrain[h]
+        if feat.is_settlement:
+            s += {"plains": 3, "forest": 1, "hills": 1, "desert": 0.5, "tundra": 0.5}.get(t, -2)
+            near = neighbors(*h, m.cols, m.rows)
+            if any(m.terrain[n] == "shallows" for n in near):
+                s += 2 if feat.kind in ("city", "town") else 1
+            if feat.kind == "fortress" and t == "hills":
+                s += 3
+        else:
+            if feat.kind in ("cave", "lair", "tower") and t in ("hills", "mountains"):
+                s += 2
+            if feat.kind == "ruin":
+                s += 1
+            # Adventure sites like a little distance from the region's heart.
+            seed = seeds.get(feat.region_id)
+            if seed:
+                s += min(hex_distance(h, seed), 6) * 0.3
+        return s
+
+    return max(pool, key=score)
+
+
+def _spanning_tree(points: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Prim's MST over hex distance; returns index pairs."""
+    if len(points) < 2:
+        return []
+    in_tree = {0}
+    edges: list[tuple[int, int]] = []
+    while len(in_tree) < len(points):
+        best = min(
+            ((i, j) for i in in_tree for j in range(len(points)) if j not in in_tree),
+            key=lambda ij: hex_distance(points[ij[0]], points[ij[1]]),
+        )
+        edges.append(best)
+        in_tree.add(best[1])
+    return edges
+
+
+def _route(m: HexMap, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[int, int]] | None:
+    """A* over passable land; existing roads are cheap so roads merge."""
+    frontier = [(0.0, start)]
+    came: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
+    cost = {start: 0.0}
+    while frontier:
+        _, cur = heapq.heappop(frontier)
+        if cur == goal:
+            break
+        for n in neighbors(*cur, m.cols, m.rows):
+            step = TERRAIN_COST.get(m.terrain[n])
+            if step is None:
+                continue
+            if n in m.road:
+                step = 0.5
+            new = cost[cur] + step
+            if new < cost.get(n, math.inf):
+                cost[n] = new
+                came[n] = cur
+                heapq.heappush(frontier, (new + hex_distance(n, goal), n))
+    if goal not in came:
+        return None  # e.g. settlement on an island
+    path = []
+    node: tuple[int, int] | None = goal
+    while node is not None:
+        path.append(node)
+        node = came[node]
+    return path[::-1]

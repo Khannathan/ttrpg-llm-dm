@@ -1,0 +1,35 @@
+"""Process-wide services, created once when the app starts."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from app.config import SettingsStore, data_dir
+from app.jobs import JobManager
+from app.llm import make_llm_service
+from app.storage.world_store import WorldRegistry
+
+
+@dataclass
+class AppState:
+    settings: SettingsStore
+    worlds: WorldRegistry
+    jobs: JobManager
+    llm: Any
+
+    @classmethod
+    def create(cls) -> "AppState":
+        settings = SettingsStore()
+        return cls(
+            settings=settings,
+            worlds=WorldRegistry(data_dir() / "worlds"),
+            jobs=JobManager(),
+            llm=make_llm_service(settings.get().llm),
+        )
+
+    async def reload_llm(self) -> None:
+        """Rebuild the LLM service after settings change."""
+        old = self.llm
+        self.llm = make_llm_service(self.settings.get().llm)
+        await old.aclose()

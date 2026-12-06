@@ -1,0 +1,77 @@
+"""A stand-in model that invents schema-shaped data without LM Studio.
+
+Used by the tests and by ``TTRPG_FAKE_LLM=1`` for offline demos. It fills any schema
+with random but well-formed values, including references that don't match anything, so
+the world pipeline's cross-reference repair gets exercised too.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+
+from app.llm.structured import Role, llm_schema
+
+T = TypeVar("T", bound=BaseModel)
+
+_SYL_A = ["ka", "or", "vel", "thra", "mi", "dun", "sa", "bel", "gor", "ny", "es", "tor", "lu", "ar", "fen"]
+_SYL_B = ["en", "is", "ar", "oth", "ia", "um", "ek", "wyn", "dor", "mar", "eth", "ul", "ra", "on"]
+_WORDS = (
+    "ancient storm forgotten crown river ember shadow oath silver ruin wild harvest iron "
+    "pact whisper moon tide ash hollow spire bloom"
+).split()
+
+_NAME_HINTS = ("name", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
+
+
+class FakeLLMService:
+    def __init__(self, seed: int = 7):
+        self.rng = random.Random(seed)
+        self.calls: list[str] = []
+
+    async def aclose(self) -> None:
+        return None
+
+    async def generate_text(self, role: Role, messages: list[dict[str, str]], *, temperature: float | None = None) -> str:
+        self.calls.append("text")
+        return " ".join(self.rng.choice(_WORDS) for _ in range(24)).capitalize() + "."
+
+    async def generate_json(
+        self, role: Role, schema: type[T], messages: list[dict[str, str]], *, temperature: float | None = None
+    ) -> T:
+        self.calls.append(schema.__name__)
+        return schema.model_validate(self._fill(llm_schema(schema), "root"))
+
+    # ---- random filling ---------------------------------------------------
+
+    def _name(self) -> str:
+        parts = [self.rng.choice(_SYL_A)] + [self.rng.choice(_SYL_B) for _ in range(self.rng.randint(1, 2))]
+        return "".join(parts).capitalize()
+
+    def _sentence(self, n: int = 12) -> str:
+        return " ".join(self.rng.choice(_WORDS) for _ in range(n)).capitalize() + "."
+
+    def _fill(self, node: dict[str, Any], key: str) -> Any:
+        if "anyOf" in node:
+            options = [o for o in node["anyOf"] if o.get("type") != "null"] or node["anyOf"]
+            return self._fill(options[0], key)
+        if "enum" in node:
+            return self.rng.choice(node["enum"])
+        kind = node.get("type")
+        if kind == "object":
+            return {k: self._fill(v, k) for k, v in node.get("properties", {}).items()}
+        if kind == "array":
+            lo = node.get("minItems", 1)
+            hi = node.get("maxItems", lo + 2)
+            return [self._fill(node["items"], key) for _ in range(self.rng.randint(lo, max(lo, min(hi, lo + 3))))]
+        if kind == "integer":
+            return self.rng.randint(node.get("minimum", 0), node.get("maximum", 10))
+        if kind == "number":
+            return round(self.rng.uniform(node.get("minimum", 0), node.get("maximum", 1)), 2)
+        if kind == "boolean":
+            return self.rng.random() < 0.5
+        if any(h in key for h in _NAME_HINTS) or key == "title":
+            return self._name()
+        return self._sentence()

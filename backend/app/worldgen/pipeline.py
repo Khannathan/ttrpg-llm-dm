@@ -1,0 +1,351 @@
+"""World generation, step by step.
+
+LLM steps (each saved to the world's db as soon as it finishes, so a crash or a stopped
+LM Studio can be resumed without redoing finished steps):
+    overview -> races -> classes -> regions -> factions -> settlements -> points -> npcs -> opening
+
+Code steps (pure, re-runnable):
+    assemble -> entities with cross-references matched by name, faction leaders as NPCs
+    map      -> hex map from regions/settlements/points (see hexmap.py)
+    codex    -> lore entries for the browsable wiki
+"""
+
+from __future__ import annotations
+
+import difflib
+import logging
+import random
+import re
+import time
+from typing import Any, Awaitable, Callable
+
+from pydantic import BaseModel
+
+from app.llm.structured import LLMService
+from app.storage.world_store import WorldStore
+from app.worldgen import prompts, schemas
+from app.worldgen.hexmap import MapFeature, MapRegion, generate_map
+from app.worldgen.settings import WorldSettings
+
+log = logging.getLogger(__name__)
+
+STEPS: list[tuple[str, str]] = [
+    ("overview", "Imagining the world"),
+    ("races", "Creating peoples"),
+    ("classes", "Creating classes"),
+    ("regions", "Shaping regions"),
+    ("factions", "Founding factions"),
+    ("settlements", "Building settlements"),
+    ("points", "Hiding ruins and dungeons"),
+    ("npcs", "Populating with characters"),
+    ("opening", "Writing the opening"),
+    ("map", "Drawing the hex map"),
+    ("codex", "Writing the lore codex"),
+]
+
+ProgressFn = Callable[[str, str, str], Awaitable[None] | None]
+
+
+class NameMatcher:
+    """Matches a name the LLM wrote to one we know ("the Ashen Vale" -> "Ashen Vale")."""
+
+    def __init__(self, names_to_ids: dict[str, str]):
+        self.ids = {self._norm(n): i for n, i in names_to_ids.items()}
+
+    @staticmethod
+    def _norm(name: str) -> str:
+        name = re.sub(r"^(the|a|an)\s+", "", name.strip().lower())
+        return re.sub(r"[^a-z0-9 ]+", "", name).strip()
+
+    def match(self, name: str | None) -> str | None:
+        if not name:
+            return None
+        key = self._norm(name)
+        if not key or key in ("none", "no faction", "n/a", "independent"):
+            return None
+        if key in self.ids:
+            return self.ids[key]
+        for known, entity_id in self.ids.items():
+            if len(key) >= 4 and (key in known or known in key):
+                return entity_id
+        close = difflib.get_close_matches(key, list(self.ids), n=1, cutoff=0.78)
+        return self.ids[close[0]] if close else None
+
+
+class WorldGenerator:
+    def __init__(
+        self,
+        llm: LLMService,
+        store: WorldStore,
+        settings: WorldSettings,
+        on_progress: ProgressFn | None = None,
+    ):
+        self.llm = llm
+        self.store = store
+        self.settings = settings
+        self.on_progress = on_progress
+        self.state: dict[str, Any] = {}
+        self.seed = settings.seed if settings.seed is not None else random.randrange(2**31)
+
+    async def _progress(self, step: str, status: str, message: str = "") -> None:
+        if self.on_progress:
+            result = self.on_progress(step, status, message)
+            if result is not None:
+                await result
+
+    async def _llm_step(self, key: str, schema: type[BaseModel], task: str, context: str = "") -> dict[str, Any]:
+        cached = self.store.get_meta(f"gen:{key}")
+        if cached is not None:
+            return cached
+        content = (f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task)
+        messages = [
+            {"role": "system", "content": prompts.system_prompt(self.settings)},
+            {"role": "user", "content": content},
+        ]
+        result = await self.llm.generate_json("worldgen", schema, messages)
+        data = result.model_dump(mode="json")
+        self.store.set_meta(f"gen:{key}", data)
+        return data
+
+    async def run(self) -> None:
+        s = self.settings
+        n = s.counts
+        st = self.state
+        self.store.set_meta("settings", s.model_dump(mode="json"))
+        self.store.set_meta("status", "generating")
+        if self.store.get_meta("seed") is None:
+            self.store.set_meta("seed", self.seed)
+        self.seed = self.store.get_meta("seed")
+        started = time.time()
+
+        steps: list[tuple[str, type[BaseModel], Callable[[], str], tuple[str, ...]]] = [
+            ("overview", schemas.WorldOverview, lambda: prompts.overview_task(s), ()),
+            ("races", schemas.RaceList, lambda: prompts.races_task(s, n["races"]), ("overview",)),
+            ("classes", schemas.ClassList, lambda: prompts.classes_task(s, n["classes"]), ("overview", "races")),
+            ("regions", schemas.RegionList, lambda: prompts.regions_task(s, n["regions"]), ("overview", "races")),
+            ("factions", schemas.FactionList, lambda: prompts.factions_task(s, n["factions"]), ("overview", "races", "regions")),
+            (
+                "settlements",
+                schemas.SettlementList,
+                lambda: prompts.settlements_task(s, n["settlements"]),
+                ("overview", "races", "regions", "factions"),
+            ),
+            ("points", schemas.PointList, lambda: prompts.points_task(s, n["points"]), ("overview", "regions", "factions")),
+        ]
+        try:
+            for key, schema, task, include in steps:
+                await self._progress(key, "running")
+                context = prompts.brief(st, include=include) if include else ""
+                st[key] = await self._llm_step(key, schema, task(), context)
+                self._trim(key)
+                await self._progress(key, "done")
+
+            await self._progress("npcs", "running")
+            st["npcs"] = await self._npcs()
+            await self._progress("npcs", "done")
+
+            await self._progress("opening", "running")
+            names = [t["name"] for t in st["settlements"]["settlements"]]
+            st["opening"] = await self._llm_step(
+                "opening",
+                schemas.Opening,
+                prompts.opening_task(names),
+                prompts.brief(st, include=("overview", "regions", "factions", "settlements")),
+            )
+            await self._progress("opening", "done")
+
+            await self._progress("map", "running")
+            ids = self.assemble()
+            self.build_map(ids)
+            await self._progress("map", "done")
+
+            await self._progress("codex", "running")
+            self.build_codex(ids)
+            await self._progress("codex", "done")
+        except Exception as exc:
+            self.store.set_meta("status", "failed")
+            self.store.set_meta("error", str(exc))
+            raise
+        self.store.set_meta("status", "ready")
+        self.store.set_meta("error", None)
+        self.store.set_meta("generation_seconds", round(time.time() - started, 1))
+        self.store.log_event("world_created", {"seed": self.seed})
+
+    def _trim(self, key: str) -> None:
+        """Drop extras if the model made more than asked (fewer is accepted)."""
+        limits = {"races": "races", "classes": "classes", "regions": "regions", "factions": "factions",
+                  "settlements": "settlements", "points": "points"}  # fmt: skip
+        if key in limits:
+            list_key = key
+            self.state[key][list_key] = self.state[key][list_key][: self.settings.counts[limits[key]]]
+
+    async def _npcs(self) -> dict[str, Any]:
+        st = self.state
+        towns = st["settlements"]["settlements"]
+        races = [r["name"] for r in st["races"]["races"]]
+        factions = [f["name"] for f in st["factions"]["factions"]]
+        context = prompts.brief(st, include=("overview", "factions"))
+        npcs: list[dict[str, Any]] = []
+        batch = 4  # settlements per call keeps replies short for a small model
+        for i in range(0, len(towns), batch):
+            chunk = towns[i : i + batch]
+            data = await self._llm_step(
+                f"npcs:{i // batch}",
+                schemas.NPCList,
+                prompts.npcs_task(chunk, self.settings.npcs_per_settlement, races, factions),
+                context,
+            )
+            # Remember which towns this batch was for, to repair bad settlement names.
+            for npc in data["npcs"]:
+                npc["_batch_towns"] = [t["name"] for t in chunk]
+            npcs.extend(data["npcs"])
+        return {"npcs": npcs}
+
+    # ---- code-only steps -------------------------------------------------------
+
+    def assemble(self) -> dict[str, dict[str, str]]:
+        """Write every entity to the db with references resolved to ids.
+
+        Returns ``{kind: {name: id}}``.
+        """
+        st = self.state
+        store = self.store
+        rng = random.Random(self.seed)
+        for kind in ("deity", "race", "class", "region", "faction", "settlement", "poi", "npc"):
+            store.clear_entities(kind)
+        ids: dict[str, dict[str, str]] = {k: {} for k in ("deity", "race", "class", "region", "faction", "settlement", "poi", "npc")}
+
+        def put(kind: str, data: dict[str, Any]) -> str | None:
+            name = data["name"].strip()
+            if NameMatcher._norm(name) in {NameMatcher._norm(x) for x in ids[kind]}:
+                return None  # duplicate name, skip
+            entity_id = store.put_entity(kind, name, data)
+            ids[kind][name] = entity_id
+            return entity_id
+
+        ov = st["overview"]
+        store.set_meta("overview", {k: v for k, v in ov.items() if k != "pantheon"})
+        for d in ov.get("pantheon", []):
+            put("deity", d)
+        for r in st["races"]["races"]:
+            put("race", r)
+        for c in st["classes"]["classes"]:
+            c = dict(c)
+            c["hit_die"] = min((6, 8, 10, 12), key=lambda d: abs(d - c["hit_die"]))
+            put("class", c)
+        for r in st["regions"]["regions"]:
+            put("region", r)
+
+        regions = NameMatcher(ids["region"])
+        region_ids = list(ids["region"].values())
+        faction_names = [f["name"] for f in st["factions"]["factions"]]
+        # Factions first pass: ids exist before rivals are resolved.
+        for f in st["factions"]["factions"]:
+            f = dict(f)
+            f["home_region_id"] = regions.match(f["home_region"]) or rng.choice(region_ids)
+            put("faction", f)
+        factions = NameMatcher(ids["faction"])
+        for name, fid in ids["faction"].items():
+            ent = store.get_entity(fid)
+            data = ent["data"]
+            data["rival_ids"] = sorted({r for r in (factions.match(x) for x in data.get("rivals", [])) if r and r != fid})
+            store.put_entity("faction", name, data, fid)
+
+        races = NameMatcher(ids["race"])
+        race_ids = list(ids["race"].values())
+        for t in st["settlements"]["settlements"]:
+            t = dict(t)
+            t["region_id"] = regions.match(t["region"]) or rng.choice(region_ids)
+            t["ruling_faction_id"] = factions.match(t["ruling_faction"])
+            t["race_ids"] = sorted({r for r in (races.match(x) for x in t["main_races"]) if r}) or [rng.choice(race_ids)]
+            put("settlement", t)
+        for p in st["points"]["points"]:
+            p = dict(p)
+            p["region_id"] = regions.match(p["region"]) or rng.choice(region_ids)
+            put("poi", p)
+
+        towns = NameMatcher(ids["settlement"])
+        town_ids = list(ids["settlement"].values())
+        for npc in st["npcs"]["npcs"]:
+            npc = dict(npc)
+            batch_towns = npc.pop("_batch_towns", [])
+            npc["race_id"] = races.match(npc["race"]) or rng.choice(race_ids)
+            npc["settlement_id"] = (
+                towns.match(npc["settlement"])
+                or (towns.match(rng.choice(batch_towns)) if batch_towns else None)
+                or rng.choice(town_ids)
+            )
+            npc["faction_id"] = factions.match(npc["faction"])
+            put("npc", npc)
+
+        # Every faction leader should exist as an NPC the player can meet.
+        npcs = NameMatcher(ids["npc"])
+        for name, fid in list(ids["faction"].items()):
+            data = store.get_entity(fid)["data"]
+            leader_id = npcs.match(data["leader_name"])
+            if leader_id is None:
+                home = [store.get_entity(t) for t in town_ids]
+                local = [t["id"] for t in home if t and t["data"]["region_id"] == data["home_region_id"]]
+                leader_id = put(
+                    "npc",
+                    {
+                        "name": data["leader_name"],
+                        "race": "",
+                        "race_id": rng.choice(race_ids),
+                        "occupation": data["leader_title"] or "leader",
+                        "settlement": "",
+                        "settlement_id": rng.choice(local or town_ids),
+                        "faction": name,
+                        "faction_id": fid,
+                        "alignment": data["alignment"],
+                        "personality": "",
+                        "appearance": "",
+                        "wants": data["goals"][0] if data["goals"] else "",
+                        "secret": "",
+                        "stub": True,  # the DM fleshes this NPC out on first meeting
+                    },
+                )
+                npcs = NameMatcher(ids["npc"])
+            data["leader_id"] = leader_id
+            store.put_entity("faction", name, data, fid)
+
+        opening = dict(st["opening"])
+        start_id = towns.match(opening["starting_settlement"])
+        if start_id is None:
+            safest = min(
+                town_ids,
+                key=lambda t: store.get_entity(store.get_entity(t)["data"]["region_id"])["data"]["danger_level"],
+            )
+            start_id = safest
+        opening["starting_settlement_id"] = start_id
+        store.set_meta("opening", opening)
+        return ids
+
+    def build_map(self, ids: dict[str, dict[str, str]]) -> None:
+        store = self.store
+        regions = [
+            MapRegion(id=e["id"], biome=e["data"]["biome"], location=e["data"]["location"])
+            for e in store.list_entities("region")
+        ]
+        features = [
+            MapFeature(id=e["id"], region_id=e["data"]["region_id"], kind=e["data"]["kind"], is_settlement=True)
+            for e in store.list_entities("settlement")
+        ] + [
+            MapFeature(id=e["id"], region_id=e["data"]["region_id"], kind=e["data"]["kind"], is_settlement=False)
+            for e in store.list_entities("poi")
+        ]
+        hexmap = generate_map(regions, features, size=self.settings.world_size, seed=self.seed)
+        store.save_map(hexmap.to_rows(), hexmap.roads)
+        for feat_id, (c, r) in hexmap.positions.items():
+            ent = store.get_entity(feat_id)
+            ent["data"]["hex"] = [c, r]
+            store.put_entity(ent["kind"], ent["name"], ent["data"], feat_id)
+        store.set_meta("map_size", {"cols": hexmap.cols, "rows": hexmap.rows})
+        opening = store.get_meta("opening")
+        start = hexmap.positions[opening["starting_settlement_id"]]
+        store.set_meta("start", {"settlement_id": opening["starting_settlement_id"], "hex": list(start)})
+
+    def build_codex(self, ids: dict[str, dict[str, str]]) -> None:
+        from app.worldgen.codex import build_codex
+
+        build_codex(self.store)

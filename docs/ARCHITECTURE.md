@@ -1,0 +1,97 @@
+# Architecture
+
+## Principle: code owns the numbers, the LLM owns the story
+
+The models invent names, descriptions, motives and narration. Everything that must stay
+consistent (dice, HP, stats, gold, reputation, map geometry, which entity points at
+which) is decided or checked by code. Small local models are good storytellers and
+unreliable bookkeepers; this split plays to that.
+
+## Layout
+
+```
+backend/app/
+  config.py            settings (data/settings.json): LM Studio URL, two model profiles
+  domain.py            shared vocabulary: abilities, alignments, rulesets, clamped ints
+  llm/
+    client.py          LM Studio HTTP client (OpenAI-compatible chat + native model REST API)
+    models.py          ModelManager: keeps exactly one of our models loaded (8 GB VRAM)
+    structured.py      JSON-schema output, tolerant parsing, validation, retry with feedback
+    fake.py            schema-driven fake model for tests and offline demos
+  storage/world_store.py   one SQLite file per world + the registry of worlds
+  worldgen/
+    settings.py        the creation wizard's options
+    schemas.py         what each LLM step must return (Pydantic, sent as JSON schema)
+    prompts.py         short prompts + compact "established so far" briefs
+    pipeline.py        the generation steps, name matching, resumability
+    hexmap.py          procedural hex map from the LLM's regions/places
+    codex.py           entities -> lore codex entries
+  jobs.py              background jobs with per-step progress for the UI
+  api/                 FastAPI routes (system, worlds)
+  cli.py               command-line tools
+```
+
+## LM Studio
+
+- Generation goes to `/v1/chat/completions` with `response_format: json_schema`, so
+  LM Studio constrains decoding to the schema. Schemas are inlined (no `$ref`) and strict.
+- Replies are still parsed defensively (code fences, chatter, `<think>` blocks), then
+  validated. Numbers out of range are clamped instead of rejected; enum text like
+  "Lawful-Good" is normalised. If validation still fails, the model gets its reply back
+  with the errors and tries again at a lower temperature (3 tries by default).
+- Model swapping uses `/api/v1/models`, `/api/v1/models/load` and `/unload`. Older
+  LM Studio builds without those endpoints fall back to LM Studio's own just-in-time
+  loading. `manage_models: false` in settings turns swapping off.
+- One GPU means one generation at a time: the service holds a lock around each call.
+
+## World generation
+
+LLM steps, each saved the moment it finishes so a failure can be resumed:
+
+1. overview (name, premise, themes, history eras, pantheon, calendar)
+2. races  3. classes  4. regions (biome + compass location)  5. factions
+6. settlements  7. points of interest  8. NPCs (in batches of 4 settlements)  9. opening
+   (starting town, narration, hooks, legends)
+
+Each step's prompt includes only a compact brief of earlier results, so it fits an 8k
+context. Code steps follow:
+
+- **assemble:** writes entities and resolves every name reference (an NPC's race, a
+  settlement's region) to an id with a fuzzy matcher, falling back to a sensible choice
+  when the model invents a name. Faction leaders become NPCs. Class hit dice snap to
+  d6/d8/d10/d12.
+- **map:** pointy-top hexes in odd-r offset coordinates. Fractal value noise for
+  elevation with ocean at the edges, regions grown from seeds placed by their compass hint,
+  terrain from each region's biome and elevation, settlements scored onto good land
+  (coasts, plains; fortresses on hills), sites a little away from the region's heart, and
+  roads routed by A* over a minimum spanning tree of settlements. Same seed, same map.
+- **codex:** markdown entries for the wiki. NPC secrets never enter the codex. Far-off
+  NPCs and sites start undiscovered.
+
+## Storage
+
+`data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
+`image_path` column ready for image generation), `hexes`, `roads`, `lore` (with `source`:
+generated / player / expanded, and `discovered`), and an append-only `events` log that
+later stages use for turns, saves and rewind. Each world gets its own folder so save slots
+and generated images can live beside the db.
+
+## Roadmap
+
+Version 1 stages, one pull request each:
+
+1. **Backend + world generation** (this stage)
+2. React UI: world creation wizard with live progress, hex map viewer (pan, zoom, fog of war)
+3. Lore codex UI: browse, write your own entries, ask the AI to expand, edit entries
+4. Character creation: point buy / rolled stats, the world's races and classes, alignment
+5. DM play screen: chat with the DM (Gemma 12B), code-driven dice and skill checks,
+   turn-based combat with initiative and HP
+6. Inventory and items with real stats, gold, shops and prices
+7. One AI companion with goals, alignment and opinions, who can disagree or leave
+8. Reputation: affinity and notoriety per NPC, faction and town, affecting prices,
+   dialogue and hostility
+9. Save slots and rewind to an earlier turn
+
+Version 2: full party of three companions, a living world (off-screen faction moves,
+pass time, long rests that update lore), reputation-gated content, deeper combat, world
+editor. Later: image generation and multiplayer.
