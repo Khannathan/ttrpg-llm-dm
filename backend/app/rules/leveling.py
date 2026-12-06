@@ -1,0 +1,198 @@
+"""Leveling up: the XP table, hit points, proficiency, ability increases and new features.
+
+All of it is code. A level-up never asks the model for anything, so it is instant and
+the numbers can't drift. Version 2 caps characters at level 10.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.rules.character import ABILITIES, SKILLS, modifier
+from app.rules.dice import Dice
+from app.rules.items import recompute
+
+MAX_LEVEL = 10
+# XP needed to reach each level (index 0 is level 1).
+XP_TABLE = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000]
+ASI_LEVELS = (4, 8)  # +2 to one ability or +1 to two
+SCORE_CAP = 20
+
+
+def proficiency_for(level: int) -> int:
+    return 2 + (max(1, level) - 1) // 4
+
+
+def level_for_xp(xp: int) -> int:
+    level = 1
+    for i, need in enumerate(XP_TABLE):
+        if xp >= need:
+            level = i + 1
+    return min(level, MAX_LEVEL)
+
+
+def feature_level(index: int) -> int:
+    """The class's generated features arrive one per level: the first at 1, the next at 2..."""
+    return index + 1
+
+
+def status(sheet: dict[str, Any]) -> dict[str, Any]:
+    """XP progress and whether a level-up is waiting."""
+    level = int(sheet.get("level", 1))
+    xp = int(sheet.get("xp", 0))
+    earned = level_for_xp(xp)
+    return {
+        "level": level,
+        "xp": xp,
+        "xp_this": XP_TABLE[min(level, MAX_LEVEL) - 1],
+        "xp_next": XP_TABLE[level] if level < MAX_LEVEL else None,
+        "pending": max(0, earned - level),
+        "max_level": MAX_LEVEL,
+    }
+
+
+class LevelUpChoice(BaseModel):
+    """What the player picks on the level-up screen."""
+
+    hp: Literal["average", "roll"] = "average"
+    increases: dict[str, int] = Field(
+        default_factory=dict,
+        description="At levels 4 and 8: +2 to one ability or +1 to two",
+    )
+
+    @field_validator("increases")
+    @classmethod
+    def legal(cls, v: dict[str, int]) -> dict[str, int]:
+        v = {a: n for a, n in v.items() if n}
+        if any(a not in ABILITIES for a in v):
+            raise ValueError("Unknown ability")
+        if v and (sum(v.values()) != 2 or any(n not in (1, 2) for n in v.values())):
+            raise ValueError("Add +2 to one ability or +1 to two")
+        return v
+
+
+class LevelUpError(ValueError):
+    pass
+
+
+def preview(sheet: dict[str, Any], klass: dict[str, Any]) -> dict[str, Any]:
+    """What the next level brings, before the player commits."""
+    level = int(sheet.get("level", 1)) + 1
+    con = sheet["abilities"]["CON"]["mod"]
+    die = int(sheet.get("hit_die", 8))
+    return {
+        "level": level,
+        "hit_die": die,
+        "hp_average": max(1, die // 2 + 1 + con),
+        "hp_roll_range": [max(1, 1 + con), max(1, die + con)],
+        "proficiency_bonus": proficiency_for(level),
+        "increase": level in ASI_LEVELS,
+        "features": new_features(sheet, klass, level),
+    }
+
+
+def new_features(sheet: dict[str, Any], klass: dict[str, Any], level: int) -> list[dict[str, str]]:
+    have = {f["name"] for f in sheet.get("features", [])}
+    out = []
+    for i, f in enumerate(klass.get("data", {}).get("features", [])):
+        if feature_level(i) == level and f["name"] not in have:
+            out.append({"name": f["name"], "description": f["description"], "source": klass["name"]})
+    return out
+
+
+def refresh(sheet: dict[str, Any]) -> None:
+    """Recompute everything derived from scores, level and gear."""
+    prof = proficiency_for(int(sheet.get("level", 1)))
+    sheet["proficiency_bonus"] = prof
+    for v in sheet["abilities"].values():
+        v["mod"] = modifier(v["score"])
+    mods = {a: sheet["abilities"][a]["mod"] for a in ABILITIES}
+    saves = sheet.get("save_proficiencies", [])
+    sheet["saving_throws"] = {a: mods[a] + (prof if a in saves else 0) for a in ABILITIES}
+    trained = sheet.get("skill_proficiencies", [])
+    sheet["skills"] = {s: mods[ab] + (prof if s in trained else 0) for s, ab in SKILLS.items()}
+    sheet["passive_perception"] = 10 + mods["WIS"] + (prof if "Perception" in trained else 0)
+    sheet["initiative"] = mods["DEX"]
+    recompute(sheet)
+
+
+def level_up(
+    sheet: dict[str, Any], klass: dict[str, Any], choice: LevelUpChoice, dice: Dice | None = None
+) -> dict[str, Any]:
+    """Raise the sheet one level in place. Returns what changed."""
+    st = status(sheet)
+    if st["level"] >= MAX_LEVEL:
+        raise LevelUpError(f"Level {MAX_LEVEL} is the cap for now")
+    if not st["pending"]:
+        raise LevelUpError(f"You need {st['xp_next']} XP to reach level {st['level'] + 1}")
+    level = st["level"] + 1
+    if level in ASI_LEVELS:
+        if not choice.increases:
+            raise LevelUpError("Choose your ability increase")
+        for a, n in choice.increases.items():
+            if sheet["abilities"][a]["score"] + n > SCORE_CAP:
+                raise LevelUpError(f"{a} can't go above {SCORE_CAP}")
+    elif choice.increases:
+        raise LevelUpError(f"Ability increases come at levels {' and '.join(map(str, ASI_LEVELS))}")
+
+    old_con = sheet["abilities"]["CON"]["mod"]
+    for a, n in choice.increases.items():
+        sheet["abilities"][a]["score"] += n
+        sheet["abilities"][a]["increase"] = sheet["abilities"][a].get("increase", 0) + n
+    sheet["level"] = level
+    refresh(sheet)
+    con = sheet["abilities"]["CON"]["mod"]
+
+    die = int(sheet.get("hit_die", 8))
+    rolled = None
+    if choice.hp == "roll":
+        rolled = (dice or Dice()).roll(f"1d{die}").total
+        gain = rolled + con
+    else:
+        gain = die // 2 + 1 + con
+    gain = max(1, gain)
+    gain += (con - old_con) * (level - 1)  # a higher CON counts for every earlier level too
+    sheet["max_hp"] += gain
+    sheet["hp"] = min(sheet["max_hp"], sheet["hp"] + gain)
+
+    feats = new_features(sheet, klass, level)
+    sheet.setdefault("features", []).extend(feats)
+    return {
+        "level": level,
+        "hp_gain": gain,
+        "rolled": rolled,
+        "max_hp": sheet["max_hp"],
+        "proficiency_bonus": sheet["proficiency_bonus"],
+        "increases": choice.increases,
+        "features": feats,
+    }
+
+
+def auto_choice(sheet: dict[str, Any], rng: random.Random | None = None) -> LevelUpChoice:
+    """A sensible pick for companions: average HP, increases to the key ability first."""
+    level = int(sheet.get("level", 1)) + 1
+    if level not in ASI_LEVELS:
+        return LevelUpChoice()
+    order = list(sheet.get("primary_abilities") or []) + ["CON", "DEX", "WIS"]
+    room = [a for a in dict.fromkeys(order) if a in ABILITIES and sheet["abilities"][a]["score"] < SCORE_CAP]
+    if not room:
+        room = [a for a in ABILITIES if sheet["abilities"][a]["score"] < SCORE_CAP] or [ABILITIES[0]]
+    first = room[0]
+    if sheet["abilities"][first]["score"] + 2 <= SCORE_CAP:
+        return LevelUpChoice(increases={first: 2})
+    second = room[1] if len(room) > 1 else None
+    return LevelUpChoice(increases={first: 1, second: 1} if second else {first: 1, "CON": 1})
+
+
+def auto_level(sheet: dict[str, Any], klass: dict[str, Any], target: int | None = None) -> list[dict[str, Any]]:
+    """Level a companion (or catch a new one up) without asking anyone."""
+    done = []
+    target = min(target or level_for_xp(int(sheet.get("xp", 0))), MAX_LEVEL)
+    while int(sheet.get("level", 1)) < target:
+        if level_for_xp(int(sheet.get("xp", 0))) <= int(sheet.get("level", 1)):
+            sheet["xp"] = XP_TABLE[int(sheet.get("level", 1))]
+        done.append(level_up(sheet, klass, auto_choice(sheet)))
+    return done

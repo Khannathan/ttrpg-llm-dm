@@ -1,9 +1,10 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatState, type Item, type PlayMessage, type PlayState, type SaveSlot } from "../api";
+import { api, type Character, type CombatState, type Item, type Leveling, type PlayMessage, type PlayState, type SaveSlot } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
+import { LevelUpView } from "./LevelUp";
 import { SavesView } from "./Saves";
 import { StandingView } from "./Standing";
 
@@ -16,7 +17,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const refreshSaves = () =>
@@ -77,10 +78,15 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up" }[panel]}>
         {panel === "saves" && (
           <div className="story-log">
             <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
+          </div>
+        )}
+        {panel === "level" && (
+          <div className="story-log">
+            <LevelUpView worldId={worldId} pc={state.character} busy={busy} onRun={run} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "pack" && (
@@ -131,7 +137,16 @@ export function Play({ worldId }: { worldId: string }) {
         )}
       </section>
       <aside className="sidebar play-side">
-        <CharacterPanel worldId={worldId} pc={state.character} day={state.clock.day} />
+        <CharacterPanel worldId={worldId} pc={state.character} day={state.clock.day} leveling={state.leveling} />
+        {!!state.leveling?.pending && !state.combat && (
+          <button
+            className="btn btn-primary level-cta"
+            aria-pressed={panel === "level"}
+            onClick={() => setPanel(panel === "level" ? "story" : "level")}
+          >
+            Level up to {state.leveling.level + 1}
+          </button>
+        )}
         <div className="side-actions">
           <button className="btn" aria-pressed={panel === "pack"} onClick={() => setPanel(panel === "pack" ? "story" : "pack")}>
             Your pack ({(state.character.inventory ?? []).length})
@@ -500,7 +515,7 @@ function HpBar({ hp, max, label }: { hp: number; max: number; label?: string }) 
   );
 }
 
-function CharacterPanel({ worldId, pc, day }: { worldId: string; pc: Character; day: number }) {
+function CharacterPanel({ worldId, pc, day, leveling }: { worldId: string; pc: Character; day: number; leveling: Leveling | null }) {
   return (
     <div className="pc-panel">
       <div className="kind">Day {day}</div>
@@ -522,7 +537,10 @@ function CharacterPanel({ worldId, pc, day }: { worldId: string; pc: Character; 
         <dt>Gold</dt>
         <dd>{pc.gold}</dd>
         <dt>Experience</dt>
-        <dd>{pc.xp} XP</dd>
+        <dd>
+          {pc.xp}
+          {leveling?.xp_next ? ` / ${leveling.xp_next}` : ""} XP
+        </dd>
       </dl>
     </div>
   );

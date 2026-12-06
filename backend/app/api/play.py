@@ -13,6 +13,7 @@ from app.api.worlds import _state
 from app.llm.client import LLMError
 from app.play import saves, session
 from app.rules.dice import Dice
+from app.rules.leveling import LevelUpChoice
 
 router = APIRouter(prefix="/api/worlds/{world_id}/play", tags=["play"])
 dice = Dice()
@@ -142,6 +143,22 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
         return session.long_rest(store)
 
     return await _run(world_id, go, store, "A long rest")
+
+
+@router.get("/level-up")
+def level_preview(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.level_preview(store))
+
+
+@router.post("/level-up")
+async def level_up(world_id: str, body: LevelUpChoice, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.level_up(store, body, dice)
+
+    return await _run(world_id, go, store, "Before leveling up")
 
 
 # ---- gear and shops ----------------------------------------------------------------
