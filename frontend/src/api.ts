@@ -257,7 +257,7 @@ export interface Character {
   xp: number;
   race: { id: string; name: string };
   class: { id: string; name: string };
-  abilities: Record<string, { base: number; bonus: number; score: number; mod: number }>;
+  abilities: Record<string, { base: number; bonus: number; increase?: number; score: number; mod: number }>;
   proficiency_bonus: number;
   hit_die: number;
   max_hp: number;
@@ -280,6 +280,29 @@ export interface Character {
   location: { settlement_id: string | null; hex: [number, number] | null };
   inventory: Item[];
   companion?: CompanionInfo;
+  leveling?: Leveling;
+}
+
+export interface Leveling {
+  level: number;
+  xp: number;
+  xp_this: number;
+  xp_next: number | null;
+  pending: number;
+  max_level: number;
+}
+
+export interface LevelPreview {
+  status: Leveling;
+  next: {
+    level: number;
+    hit_die: number;
+    hp_average: number;
+    hp_roll_range: [number, number];
+    proficiency_bonus: number;
+    increase: boolean;
+    features: { name: string; description: string; source: string }[];
+  } | null;
 }
 
 export interface PendingCheck {
@@ -291,7 +314,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level";
 
 export interface PlayMessage {
   id: number;
@@ -340,6 +363,7 @@ export interface PlayState {
   candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: { day: number };
+  leveling: Leveling | null;
   messages: PlayMessage[];
 }
 
@@ -511,6 +535,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ companion_id: companionId ?? null }),
     }),
+  levelPreview: (worldId: string) => call<LevelPreview>(`/api/worlds/${worldId}/play/level-up`),
+  levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),

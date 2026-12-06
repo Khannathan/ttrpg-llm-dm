@@ -28,6 +28,7 @@ from app.rules.character import (
     build_sheet,
 )
 from app.rules.items import starting_kit
+from app.rules.leveling import XP_TABLE, auto_level
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
 from app.worldgen.schemas import AlignmentField, Short, Text
@@ -150,7 +151,10 @@ async def draft_companion(
     )
     settings = store.get_meta("settings") or {}
     sheet = build_sheet(choices, race, klass, settings.get("ruleset", "5e_like"))
-    sheet["level"] = int(player.get("level", 1))
+    level = min(int(player.get("level", 1)), len(XP_TABLE))
+    if level > 1:  # catch up to the player with average hit points and sensible increases
+        sheet["xp"] = XP_TABLE[level - 1]
+        auto_level(sheet, klass, level)
     data: dict[str, Any] = {
         "pronouns": choices.pronouns,
         "alignment": alignment.value,

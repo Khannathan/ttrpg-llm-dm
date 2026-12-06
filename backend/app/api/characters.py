@@ -26,6 +26,7 @@ from app.rules.character import (
 )
 from app.rules.dice import Dice
 from app.rules.items import starting_kit
+from app.rules.leveling import status
 
 router = APIRouter(prefix="/api", tags=["characters"])
 dice = Dice()
@@ -139,7 +140,7 @@ def get_character(world_id: str, character_id: str, request: Request) -> dict[st
     character = _open(request, world_id).get_character(character_id)
     if not character:
         raise HTTPException(404, "No such character")
-    return character
+    return {**character, "leveling": status(character)}
 
 
 @router.delete("/worlds/{world_id}/characters/{character_id}", status_code=204)

@@ -101,7 +101,7 @@ function CharacterSheet({ worldId, id }: { worldId: string; id: string }) {
 
         <div className="stat-strip">
           {Object.entries(pc.abilities).map(([a, v]) => (
-            <div key={a} className="stat" title={`${ABILITY_NAMES[a]}: ${v.base} base${v.bonus ? ` ${signed(v.bonus)} from ${pc.race.name}` : ""}`}>
+            <div key={a} className="stat" title={`${ABILITY_NAMES[a]}: ${v.base} base${v.bonus ? ` ${signed(v.bonus)} from ${pc.race.name}` : ""}${v.increase ? ` ${signed(v.increase)} from leveling` : ""}`}>
               <span className="stat-label">{ABILITY_NAMES[a]}</span>
               <span className="stat-score">{v.score}</span>
               <span className="stat-mod">{signed(v.mod)}</span>
@@ -141,6 +141,13 @@ function CharacterSheet({ worldId, id }: { worldId: string; id: string }) {
               </p>
             ))}
             <dl className="facts">
+              <dt>Experience</dt>
+              <dd>
+                {pc.xp}
+                {pc.leveling?.xp_next ? ` of ${pc.leveling.xp_next} for level ${pc.level + 1}` : " (top level for now)"}
+              </dd>
+              <dt>Proficiency bonus</dt>
+              <dd>{signed(pc.proficiency_bonus)}</dd>
               <dt>Hit die</dt>
               <dd>d{pc.hit_die}</dd>
               <dt>Armor training</dt>

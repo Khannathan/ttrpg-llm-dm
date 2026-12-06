@@ -284,8 +284,25 @@ Version 1 stages, one pull request each:
 7. **One AI companion** (done): recruited in town, with goals, alignment and opinions; approval that moves with your choices; warns, then leaves; fights beside you
 8. **Reputation** (done): affinity and notoriety per NPC, faction and town, with
    word spreading; prices, refused trade, no recruits, and a DM briefed on how you're seen
-9. **Save slots and rewind** (this stage): named saves, an autosave before every action, rewind from the story log, every load undoable
+9. **Save slots and rewind** (done): named saves, an autosave before every action, rewind from the story log, every load undoable
 
-Version 2: full party of three companions, a living world (off-screen faction moves,
-pass time, long rests that update lore), reputation-gated content, deeper combat, world
-editor. Later: image generation and multiplayer.
+Version 2 stages (plan approved December 2026), one pull request each:
+
+1. **Leveling up** (this stage): XP table to level 10 (`app/rules/leveling.py`), average or
+   rolled hit points, proficiency by level, ability increases at 4 and 8 (a higher CON
+   counts for every level), one generated class feature per level; companions level on
+   their own and join at the player's level. All code, no model calls.
+   - Then a small speed and comfort PR: streamed narration, keep the DM model loaded,
+     "previously on" recap, action-worded suggestion chips, visible dice.
+2. **Abilities and spells**: generated class progressions; the model picks names, flavour,
+   an effect template and a tier, code sets the numbers; slots, points or uses per ruleset
+3. **Deeper combat**: conditions, range bands, enemy specials, morale, boss phases, balance
+   simulator; difficulty and permadeath
+4. **Quests and quest log**; NPCs met in play become codex entries
+5. **Party of two companions**; camp scenes
+6. **Reputation-gated content**; haggling
+7. **Living world**: the world ticks on every long rest; a world-creation setting decides
+   whether towns and NPCs can fall while the player is away
+8. **World editor**: structured editing, map painting, regenerate one piece, export and import
+
+Later: image generation and multiplayer.

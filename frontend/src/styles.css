@@ -1938,3 +1938,56 @@ button.combatant[aria-pressed="true"] {
     opacity: 1;
   }
 }
+
+/* ---- leveling --------------------------------------------------------------- */
+
+.level-cta {
+  width: 100%;
+  margin: 0.8rem 0 0.2rem;
+}
+.level-view .level-step {
+  margin: 1.4rem 0;
+}
+.level-view h3 {
+  margin-bottom: 0.6rem;
+}
+.ability-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+}
+.ability-pick {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5em 0.8em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.ability-pick[aria-pressed="true"] {
+  border-color: var(--brass);
+  color: var(--ink);
+  background: rgba(201, 166, 70, 0.12);
+}
+.ability-pick:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ability-pick:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+.level-gains {
+  padding-left: 1.1rem;
+}
+.level-gains li {
+  margin-bottom: 0.4rem;
+}
+.msg-level {
+  color: var(--brass);
+}

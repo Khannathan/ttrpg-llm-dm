@@ -30,6 +30,7 @@ from app.play.dm import (
 )
 from app.play.travel import Terrain, plan_ambush, reveal_route, roll_encounter
 from app.rules import items as itm
+from app.rules import leveling as lvl
 from app.rules.dice import Dice
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
@@ -111,6 +112,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         if play and play.get("candidate_id")
         else None,
         "clock": store.get_meta("clock") or {"day": 1},
+        "leveling": lvl.status(character) if character else None,
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
@@ -540,6 +542,7 @@ async def _end_combat(
         for ally in _party(store, play):
             ally["xp"] = int(ally.get("xp", 0)) + xp
             ally["hp"] = max(1, ally["hp"])
+            _companion_levels(store, play, ally)
             _save_character(store, ally)
         dice = dice or Dice()
         gold = sum(
@@ -551,6 +554,9 @@ async def _end_combat(
         taken = _take_loot(store, play, character, fight, dice)
         found = f"{gold} gold" + "".join(f", {i['name']}" for i in taken)
         result = f"Victory. You gain {xp} XP and find {found}."
+        ready = lvl.status(character)
+        if ready["pending"]:
+            result += f" You have enough experience to reach level {ready['level'] + 1}: level up when you're ready."
         task = (
             f"The player won the fight against {foes}. They have {character['hp']}/{character['max_hp']} HP left "
             f"and took {found} from the fallen (already settled by the game). In one short paragraph, describe "
@@ -884,6 +890,67 @@ async def travel(
     if fight and fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
+
+
+# ---- leveling ------------------------------------------------------------------
+
+
+def _class_of(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
+    return store.get_entity(character["class"]["id"]) or {
+        "name": character["class"]["name"],
+        "data": {},
+    }
+
+
+def _companion_levels(
+    store: WorldStore, play: dict[str, Any], ally: dict[str, Any]
+) -> None:
+    """Companions level up on their own as soon as they have the XP."""
+    for gained in lvl.auto_level(ally, _class_of(store, ally)):
+        feats = "".join(f" They learn {f['name']}." for f in gained["features"])
+        store.add_message(
+            "level",
+            f"{ally['name']} reaches level {gained['level']} (+{gained['hp_gain']} HP).{feats}",
+            {"id": ally["id"], **gained},
+            play["turn"],
+        )
+
+
+def level_preview(store: WorldStore) -> dict[str, Any]:
+    _, character = _require(store)
+    st = lvl.status(character)
+    return {
+        "status": st,
+        "next": lvl.preview(character, _class_of(store, character))
+        if st["pending"]
+        else None,
+    }
+
+
+def level_up(
+    store: WorldStore, choice: lvl.LevelUpChoice, dice: Dice | None = None
+) -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Finish the fight before you level up")
+    try:
+        gained = lvl.level_up(character, _class_of(store, character), choice, dice)
+    except lvl.LevelUpError as exc:
+        raise PlayError(str(exc)) from exc
+    play["turn"] += 1
+    parts = [f"+{gained['hp_gain']} HP" + (f" (rolled {gained['rolled']})" if gained["rolled"] else "")]
+    parts += [f"{a} +{n}" for a, n in gained["increases"].items()]
+    feats = "".join(f" You gain {f['name']}." for f in gained["features"])
+    store.add_message(
+        "level",
+        f"{character['name']} reaches level {gained['level']}: {', '.join(parts)}.{feats}",
+        gained,
+        play["turn"],
+    )
+    _save_character(store, character)
+    store.set_meta("play", play)
+    store.log_event("level_up", {"id": character["id"], "level": gained["level"]})
+    return view(store)
 
 
 def long_rest(store: WorldStore) -> dict[str, Any]:
