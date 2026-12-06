@@ -381,6 +381,9 @@ def character_brief(c: dict[str, Any]) -> str:
     abil = ", ".join(f"{a} {c['abilities'][a]['score']}" for a in ABILITIES)
     trained = ", ".join(c.get("skill_proficiencies", []))
     feats = "; ".join(f["name"] for f in c.get("features", []))
+    powers = "; ".join(p["name"] for p in c.get("powers", []))
+    if powers:
+        feats += f". Spells and abilities: {powers}"
     return (
         f"PLAYER CHARACTER: {c['name']} ({c.get('pronouns') or 'they/them'}), level {c.get('level', 1)} "
         f"{c['race']['name']} {c['class']['name']}, {c.get('alignment', '')}. HP {c['hp']}/{c['max_hp']}, "

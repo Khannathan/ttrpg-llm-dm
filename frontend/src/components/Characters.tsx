@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, type Character } from "../api";
 import { Markdown } from "../md";
+import { PowerList } from "./Powers";
 import { go } from "../router";
 import { ABILITY_NAMES, signed } from "../rules";
 import { CharacterCreator } from "./CharacterCreator";
@@ -134,6 +135,8 @@ function CharacterSheet({ worldId, id }: { worldId: string; id: string }) {
             </p>
           </section>
           <section>
+            <h3>Spells and abilities</h3>
+            <PowerList pc={pc} />
             <h3>Features and traits</h3>
             {pc.features.map((f) => (
               <p key={f.name}>

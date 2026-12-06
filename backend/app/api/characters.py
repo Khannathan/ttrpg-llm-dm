@@ -26,6 +26,7 @@ from app.rules.character import (
 )
 from app.rules.dice import Dice
 from app.rules.items import starting_kit
+from app.characters.powers import setup_powers
 from app.rules.leveling import status
 
 router = APIRouter(prefix="/api", tags=["characters"])
@@ -81,7 +82,7 @@ async def backstory(
 
 
 @router.post("/worlds/{world_id}/characters", status_code=201)
-def create_character(
+async def create_character(
     world_id: str, choices: CharacterChoices, request: Request
 ) -> dict[str, Any]:
     store = _ready(request, world_id)
@@ -121,6 +122,7 @@ def create_character(
         **sheet,
     }
     starting_kit(data)
+    await setup_powers(_state(request).llm, store, data)  # writes the class's spells the first time
     character_id = store.put_character(choices.name.strip(), data, owner="player")
     if choices.roll_id:
         store.delete_meta_prefix(f"roll:{choices.roll_id}")

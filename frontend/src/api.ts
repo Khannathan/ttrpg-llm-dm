@@ -281,6 +281,30 @@ export interface Character {
   inventory: Item[];
   companion?: CompanionInfo;
   leveling?: Leveling;
+  powers?: Power[];
+  resources?: Resources;
+}
+
+export interface Power {
+  id: string;
+  name: string;
+  level: number;
+  kind: "spell" | "technique";
+  effect: "attack" | "blast" | "heal" | "shield" | "strike" | "utility";
+  tier: number;
+  area: boolean;
+  description: string;
+  summary: string;
+}
+
+export interface Resources {
+  ruleset: string;
+  slots?: Record<string, number>;
+  slots_max?: Record<string, number>;
+  points?: number;
+  points_max?: number;
+  uses?: Record<string, number>;
+  fight_used?: string[];
 }
 
 export interface Leveling {
@@ -302,6 +326,8 @@ export interface LevelPreview {
     proficiency_bonus: number;
     increase: boolean;
     features: { name: string; description: string; source: string }[];
+    powers: { name: string; description: string; kind: string }[];
+    resources: string;
   } | null;
 }
 
@@ -314,7 +340,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power";
 
 export interface PlayMessage {
   id: number;
@@ -337,6 +363,9 @@ export interface Combatant {
   dodging: boolean;
   attack_name: string;
   description: string;
+  ward: number;
+  powers: { id: string; name: string; effect: Power["effect"]; area: boolean; summary: string; ready: boolean; why: string }[];
+  resources: Resources;
 }
 
 export interface CombatState {
@@ -498,10 +527,15 @@ export const api = {
   act: (worldId: string, text: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/act`, { method: "POST", body: JSON.stringify({ text }) }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
-  combatAction: (worldId: string, action: "attack" | "dodge" | "flee", targetId?: string) =>
+  combatAction: (worldId: string, action: "attack" | "dodge" | "flee" | "ability", targetId?: string, abilityId?: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/combat`, {
       method: "POST",
-      body: JSON.stringify({ action, target_id: targetId ?? null }),
+      body: JSON.stringify({ action, target_id: targetId ?? null, ability_id: abilityId ?? null }),
+    }),
+  useAbility: (worldId: string, abilityId: string, targetId?: string, text = "") =>
+    call<PlayState>(`/api/worlds/${worldId}/play/ability`, {
+      method: "POST",
+      body: JSON.stringify({ ability_id: abilityId, target_id: targetId ?? null, text }),
     }),
   route: (worldId: string, hex: [number, number]) =>
     call<RoutePreview>(`/api/worlds/${worldId}/play/route?col=${hex[0]}&row=${hex[1]}`),

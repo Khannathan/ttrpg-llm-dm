@@ -667,6 +667,7 @@ def test_companion_fights_beside_you(game):
         sides = [c["side"] for c in state["combat"]["combatants"]]
         assert sides.count("party") == 2
         for _ in range(60):
+            assert "play" in state, state
             if state["play"]["mode"] != "combat":
                 break
             assert state["combat"]["current"] == "pc"
@@ -677,11 +678,14 @@ def test_companion_fights_beside_you(game):
     log = [
         m
         for m in state["messages"]
-        if m["kind"] == "combat" and m["data"].get("type") == "attack"
+        if m["kind"] == "combat" and m["data"].get("type") in ("attack", "power")
     ]
     buddy = state["companions"][0]["name"] if state["companions"] else None
     if buddy:
-        assert any(m["data"]["attacker"] == buddy for m in log) or len(log) < 3
+        assert (
+            any(buddy in (m["data"].get("attacker"), m["data"].get("actor")) for m in log)
+            or len(log) < 3
+        )
     assert state["character"]["hp"] >= 1
     rested = client.post(f"/api/worlds/{wid}/play/rest").json()
     assert all(c["hp"] == c["max_hp"] for c in rested["companions"])

@@ -27,6 +27,7 @@ from app.rules.character import (
     CharacterChoices,
     build_sheet,
 )
+from app.characters.powers import setup_powers
 from app.rules.items import starting_kit
 from app.rules.leveling import XP_TABLE, auto_level
 from app.storage.world_store import WorldStore
@@ -183,6 +184,7 @@ async def draft_companion(
         "kit_given": True,
     }
     starting_kit(data)
+    await setup_powers(llm, store, data)
     data["gold"] = 0  # they bring their gear; the purse is the player's
     character_id = store.put_character(choices.name, data, owner="ai")
     return store.get_character(character_id)
