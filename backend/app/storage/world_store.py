@@ -8,6 +8,8 @@ Tables
 - ``roads``     road paths between settlements
 - ``lore``      the codex: generated, player-written, or AI-expanded entries
 - ``lore_revisions`` earlier versions of edited entries, so an edit can be undone
+- ``characters`` player characters (owner "player"); companions later (owner "ai"),
+                and other humans when multiplayer arrives
 - ``events``    append-only game log; later stages use it for turns, saves and rewind
 
 The folder per world leaves room for save slots and generated images next to the db.
@@ -81,6 +83,14 @@ CREATE TABLE IF NOT EXISTS lore_revisions (
     saved_at   REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lore_revisions_lore ON lore_revisions(lore_id);
+CREATE TABLE IF NOT EXISTS characters (
+    id         TEXT PRIMARY KEY,
+    owner      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    data       TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     turn       INTEGER NOT NULL,
@@ -313,6 +323,36 @@ class WorldStore:
         with self._conn() as db:
             db.execute("DELETE FROM lore WHERE source=?", (source,))
 
+    # ---- characters ----------------------------------------------------------
+
+    def put_character(self, name: str, data: dict[str, Any], owner: str = "player", character_id: str | None = None) -> str:
+        character_id = character_id or f"pc:{slugify(name)}-{uuid.uuid4().hex[:6]}"
+        now = time.time()
+        with self._conn() as db:
+            db.execute(
+                """INSERT INTO characters(id, owner, name, data, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data, updated_at=excluded.updated_at""",
+                (character_id, owner, name, json.dumps(data), now, now),
+            )
+        return character_id
+
+    def get_character(self, character_id: str) -> dict[str, Any] | None:
+        with self._conn() as db:
+            row = db.execute("SELECT * FROM characters WHERE id=?", (character_id,)).fetchone()
+        return _character(row) if row else None
+
+    def list_characters(self, owner: str | None = None) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            if owner:
+                rows = db.execute("SELECT * FROM characters WHERE owner=? ORDER BY created_at", (owner,))
+            else:
+                rows = db.execute("SELECT * FROM characters ORDER BY created_at")
+            return [_character(r) for r in rows.fetchall()]
+
+    def delete_character(self, character_id: str) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM characters WHERE id=?", (character_id,))
+
     # ---- events --------------------------------------------------------------
 
     def log_event(self, kind: str, payload: dict[str, Any], turn: int = 0) -> int:
@@ -331,6 +371,16 @@ def _entity(row: sqlite3.Row) -> dict[str, Any]:
         "name": row["name"],
         "data": json.loads(row["data"]),
         "image_path": row["image_path"],
+    }
+
+
+def _character(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "owner": row["owner"],
+        "name": row["name"],
+        **json.loads(row["data"]),
+        "created_at": row["created_at"],
     }
 
 

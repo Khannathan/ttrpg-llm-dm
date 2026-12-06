@@ -96,6 +96,21 @@ context. Code steps follow:
   text mentions, so new lore builds on existing facts.
 - Every add, edit, restore and delete goes into the `events` log for later rewind.
 
+## Rules engine and characters
+
+- `app/rules/dice.py` parses `NdS[kh|klN][+M]` and does d20 advantage/disadvantage with
+  the system RNG. Every roll returns the individual dice so the UI can show them.
+- `app/rules/character.py` validates ability methods (standard array, 27-point buy,
+  4d6-keep-3) and computes the level 1 sheet: racial bonuses (capped at 20), modifiers,
+  HP = hit die + CON, unarmored AC = 10 + DEX, proficiency +2, saves from the class,
+  18 skills with 3 proficiencies, passive perception, the race's traits and the class's
+  first feature.
+- Rolled abilities are rolled by the server and stored under a roll id; a character
+  using `method = roll` must use exactly those values, and each roll can be used once.
+- Characters live in the `characters` table with an `owner` (`player` now; `ai` for
+  companions, other players later), their sheet, location (the starting town), empty
+  inventory, and an `image_path` slot for portraits.
+
 ## Storage
 
 `data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
@@ -110,8 +125,8 @@ Version 1 stages, one pull request each:
 
 1. **Backend + world generation** (done)
 2. **React UI** (done): world creation wizard with live progress, hex map viewer (pan, zoom, fog of war), story and read-only codex, settings
-3. **Lore codex editing** (this stage): write your own entries, edit any entry with history and restore, AI drafts to expand an entry or write a new one
-4. Character creation: point buy / rolled stats, the world's races and classes, alignment
+3. **Lore codex editing** (done): write your own entries, edit any entry with history and restore, AI drafts to expand an entry or write a new one
+4. **Character creation** (this stage): the world's playable peoples and classes, standard array / point buy / 4d6 rolled server-side, alignment grid, 3 skills, AI backstory draft, computed level 1 sheet
 5. DM play screen: chat with the DM (Gemma 12B), code-driven dice and skill checks,
    turn-based combat with initiative and HP
 6. Inventory and items with real stats, gold, shops and prices
