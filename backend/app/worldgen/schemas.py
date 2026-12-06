@@ -1,0 +1,336 @@
+"""What the LLM must return at each world-building step.
+
+Each model is sent to LM Studio as a JSON schema. Field descriptions double as
+instructions to the model. Numbers are clamped by code, enums keep answers on the
+game's vocabulary, and names that point at other things (a settlement's region, an NPC's
+race) are matched up afterwards by the pipeline.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator, Field
+
+from app.domain import Ability, Alignment, ClampedInt
+
+_ALIGN_ABBR = {
+    "lg": "lawful good", "ng": "neutral good", "cg": "chaotic good",
+    "ln": "lawful neutral", "n": "true neutral", "neutral": "true neutral", "tn": "true neutral",
+    "cn": "chaotic neutral", "le": "lawful evil", "ne": "neutral evil", "ce": "chaotic evil",
+}  # fmt: skip
+
+
+def _norm_alignment(v):
+    if isinstance(v, str):
+        s = " ".join(v.lower().replace("-", " ").replace("_", " ").split())
+        return _ALIGN_ABBR.get(s, s)
+    return v
+
+
+def _norm_enum_text(v):
+    return v.strip().lower().replace(" ", "_").replace("-", "_") if isinstance(v, str) else v
+
+
+AlignmentField = Annotated[Alignment, BeforeValidator(_norm_alignment)]
+
+
+def LooseEnum(enum: type[Enum]):  # noqa: N802 - type factory
+    return Annotated[enum, BeforeValidator(_norm_enum_text)]
+
+
+def Text(limit: int):  # noqa: N802 - type factory
+    """A string trimmed to ``limit`` characters.
+
+    Length limits are enforced here by trimming instead of in the JSON schema: long
+    maxLength rules make llama.cpp's grammar slow to build, and an over-long description
+    isn't worth a retry.
+    """
+
+    def _trim(v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v if len(v) <= limit else v[: limit - 1].rstrip() + "…"
+        return v
+
+    return Annotated[str, BeforeValidator(_trim)]
+
+
+Short = Text(120)
+Para = Text(1500)
+
+
+# ---- step 1: overview -------------------------------------------------------
+
+
+class HistoryEra(BaseModel):
+    name: Short
+    summary: Para = Field(description="2-4 sentences on what happened in this era")
+
+
+class Deity(BaseModel):
+    name: Short
+    domain: Short = Field(description="What the deity rules over, e.g. 'storms and the sea'")
+    alignment: AlignmentField
+    description: Para
+
+
+class WorldOverview(BaseModel):
+    name: Short = Field(description="The world's name")
+    tagline: Short = Field(description="One evocative line that sums up the world")
+    premise: Text(2500) = Field(
+        description="2-3 paragraphs: what the world is like now and the central tension"
+    )
+    themes: list[Short] = Field(min_length=2, max_length=5)
+    history: list[HistoryEra] = Field(min_length=3, max_length=5, description="Oldest era first")
+    pantheon: list[Deity] = Field(min_length=0, max_length=6, description="Gods or powers; empty if none")
+    calendar_note: Short = Field(description="How people count years, e.g. 'Year 412 of the Ember Crown'")
+
+
+# ---- step 2: races ---------------------------------------------------------
+
+
+class Size(str, Enum):
+    small = "small"
+    medium = "medium"
+    large = "large"
+
+
+class AbilityBonus(BaseModel):
+    ability: Ability
+    bonus: ClampedInt(-2, 2)
+
+
+class Trait(BaseModel):
+    name: Short
+    description: Text(400)
+
+
+class Race(BaseModel):
+    name: Short
+    description: Para
+    appearance: Text(500)
+    culture: Text(600)
+    homeland: Short = Field(description="Where most of them live, in a few words")
+    size: LooseEnum(Size)
+    speed: ClampedInt(20, 40, "Walking speed in feet; 30 is typical")
+    lifespan_years: ClampedInt(20, 2000)
+    ability_bonuses: list[AbilityBonus] = Field(min_length=1, max_length=3)
+    traits: list[Trait] = Field(min_length=1, max_length=3)
+    typical_alignment: AlignmentField
+    playable: bool = Field(description="Can the player choose this race?")
+
+
+class RaceList(BaseModel):
+    races: list[Race] = Field(min_length=1, max_length=12)
+
+
+# ---- step 3: classes -------------------------------------------------------
+
+
+class ClassRole(str, Enum):
+    martial = "martial"
+    caster = "caster"
+    skirmisher = "skirmisher"
+    support = "support"
+    hybrid = "hybrid"
+
+
+class ArmorTraining(str, Enum):
+    none = "none"
+    light = "light"
+    medium = "medium"
+    heavy = "heavy"
+
+
+class CharClass(BaseModel):
+    name: Short
+    description: Para
+    role: LooseEnum(ClassRole)
+    hit_die: ClampedInt(6, 12, "One of 6, 8, 10 or 12")
+    primary_abilities: list[Ability] = Field(min_length=1, max_length=2)
+    saving_throws: list[Ability] = Field(min_length=2, max_length=2)
+    armor_training: LooseEnum(ArmorTraining)
+    uses_magic: bool
+    magic_source: Short = Field(description="Where their power comes from; empty if no magic")
+    features: list[Trait] = Field(min_length=2, max_length=4, description="Features gained at levels 1-3")
+
+
+class ClassList(BaseModel):
+    classes: list[CharClass] = Field(min_length=2, max_length=12)
+
+
+# ---- step 4: regions -------------------------------------------------------
+
+
+class Biome(str, Enum):
+    plains = "plains"
+    forest = "forest"
+    hills = "hills"
+    mountains = "mountains"
+    desert = "desert"
+    swamp = "swamp"
+    tundra = "tundra"
+    jungle = "jungle"
+    coast = "coast"
+    badlands = "badlands"
+
+
+class Compass(str, Enum):
+    north = "north"
+    northeast = "northeast"
+    east = "east"
+    southeast = "southeast"
+    south = "south"
+    southwest = "southwest"
+    west = "west"
+    northwest = "northwest"
+    center = "center"
+
+
+class Region(BaseModel):
+    name: Short
+    biome: LooseEnum(Biome)
+    location: LooseEnum(Compass) = Field(description="Rough place on the continent map")
+    description: Para
+    danger_level: ClampedInt(1, 5, "1 = safe farmland, 5 = deadly wilds")
+
+
+class RegionList(BaseModel):
+    regions: list[Region] = Field(min_length=2, max_length=12)
+
+
+# ---- step 5: factions ------------------------------------------------------
+
+
+class FactionKind(str, Enum):
+    kingdom = "kingdom"
+    guild = "guild"
+    cult = "cult"
+    religious_order = "religious_order"
+    tribe = "tribe"
+    company = "company"
+    secret_society = "secret_society"
+    military = "military"
+    other = "other"
+
+
+class Attitude(str, Enum):
+    hostile = "hostile"
+    wary = "wary"
+    neutral = "neutral"
+    friendly = "friendly"
+
+
+class Faction(BaseModel):
+    name: Short
+    kind: LooseEnum(FactionKind)
+    description: Para
+    goals: list[Short] = Field(min_length=1, max_length=3)
+    alignment: AlignmentField
+    home_region: Short = Field(description="Name of one of the listed regions")
+    leader_name: Short
+    leader_title: Short
+    attitude_to_outsiders: LooseEnum(Attitude)
+    rivals: list[Short] = Field(max_length=3, description="Names of other factions they oppose")
+
+
+class FactionList(BaseModel):
+    factions: list[Faction] = Field(min_length=1, max_length=12)
+
+
+# ---- step 6: settlements ---------------------------------------------------
+
+
+class SettlementKind(str, Enum):
+    hamlet = "hamlet"
+    village = "village"
+    town = "town"
+    city = "city"
+    fortress = "fortress"
+    outpost = "outpost"
+
+
+class Settlement(BaseModel):
+    name: Short
+    kind: LooseEnum(SettlementKind)
+    region: Short = Field(description="Name of the region it's in")
+    ruling_faction: Short = Field(description="Name of the faction in charge, or empty")
+    description: Para
+    notable_places: list[Short] = Field(min_length=1, max_length=4, description="Inns, temples, markets...")
+    main_races: list[Short] = Field(min_length=1, max_length=3, description="Names of races living there")
+
+
+class SettlementList(BaseModel):
+    settlements: list[Settlement] = Field(min_length=1, max_length=20)
+
+
+# ---- step 7: points of interest -------------------------------------------
+
+
+class PoiKind(str, Enum):
+    ruin = "ruin"
+    dungeon = "dungeon"
+    shrine = "shrine"
+    cave = "cave"
+    landmark = "landmark"
+    lair = "lair"
+    battlefield = "battlefield"
+    tower = "tower"
+
+
+class PointOfInterest(BaseModel):
+    name: Short
+    kind: LooseEnum(PoiKind)
+    region: Short = Field(description="Name of the region it's in")
+    description: Para
+    danger_level: ClampedInt(1, 5)
+    rumor: Text(300) = Field(description="What locals whisper about it")
+
+
+class PointList(BaseModel):
+    points: list[PointOfInterest] = Field(min_length=1, max_length=20)
+
+
+# ---- step 8: NPCs ------------------------------------------------------------
+
+
+class NPC(BaseModel):
+    name: Short
+    race: Short = Field(description="Name of one of the world's races")
+    occupation: Short
+    settlement: Short = Field(description="Name of the settlement they live in")
+    faction: Short = Field(description="Name of their faction, or empty")
+    alignment: AlignmentField
+    personality: Text(400)
+    appearance: Text(300)
+    wants: Text(300) = Field(description="What they want right now")
+    secret: Text(300) = Field(description="Something the player doesn't know yet")
+
+
+class NPCList(BaseModel):
+    npcs: list[NPC] = Field(min_length=1, max_length=20)
+
+
+# ---- step 9: opening ---------------------------------------------------------
+
+
+class Hook(BaseModel):
+    title: Short
+    summary: Text(500)
+
+
+class Legend(BaseModel):
+    title: Short
+    text: Para
+
+
+class Opening(BaseModel):
+    starting_settlement: Short = Field(description="Name of the settlement where the adventure begins")
+    title: Short
+    narration: Text(3000) = Field(
+        description="Second-person intro read to the player, 2-4 paragraphs"
+    )
+    hooks: list[Hook] = Field(min_length=2, max_length=4, description="Adventure leads the player can follow")
+    legends: list[Legend] = Field(min_length=1, max_length=4, description="Myths and tales common folk tell")

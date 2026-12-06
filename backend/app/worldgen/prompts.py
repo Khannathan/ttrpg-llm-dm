@@ -1,0 +1,144 @@
+"""Prompt text for each world-building step.
+
+Prompts stay short: the JSON schema (sent separately as ``response_format``) carries the
+field-by-field instructions, and each step only gets a compact brief of what already
+exists, so everything fits in an 8k context on a local model.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.domain import Ruleset
+from app.worldgen.settings import WorldSettings
+
+RATING_GUIDE = {
+    "family": "Keep everything family friendly: peril and mystery, no gore, no cruelty in detail.",
+    "teen": "Danger, death and dark themes are fine; avoid graphic gore and explicit content.",
+    "mature": "Mature, dark themes are fine where they serve the story; avoid gratuitous detail.",
+}
+
+RULESET_GUIDE = {
+    Ruleset.FIVE_E: "Rules are close to D&D 5th edition (d20, six abilities, levels, hit dice).",
+    Ruleset.HOMEBREW: "Rules are a simplified d20 homebrew: few numbers, simple resources.",
+    Ruleset.NARRATIVE: "Rules are story first with light dice; keep mechanics minimal and flavorful.",
+}
+
+
+def system_prompt(s: WorldSettings) -> str:
+    return (
+        "You are a master worldbuilder creating an original setting for a tabletop roleplaying game. "
+        "Invent fresh names; do not reuse names from existing books, games or films. "
+        "Be concrete and vivid, and keep every entry consistent with what is already established.\n"
+        f"Genre: {s.genre}. Tone: {s.tone}. Magic: {s.magic_level}. Technology: {s.tech_level}.\n"
+        f"{RULESET_GUIDE[s.ruleset]}\n{RATING_GUIDE[s.content_rating]}\n"
+        "Reply with a single JSON object that matches the required schema, and nothing else."
+    )
+
+
+def _bullets(items: list[str]) -> str:
+    return "\n".join(f"- {i}" for i in items) if items else "- (none yet)"
+
+
+def brief(state: dict[str, Any], *, include: tuple[str, ...]) -> str:
+    """Compact summary of what's been generated so far."""
+    parts: list[str] = []
+    ov = state.get("overview")
+    if ov and "overview" in include:
+        parts.append(f"WORLD: {ov['name']} - {ov['tagline']}\n{ov['premise'][:900]}")
+        if ov.get("pantheon"):
+            parts.append("GODS:\n" + _bullets([f"{d['name']} ({d['domain']})" for d in ov["pantheon"]]))
+    if state.get("races") and "races" in include:
+        parts.append("RACES:\n" + _bullets([f"{r['name']}: {r['description'][:120]}" for r in state["races"]["races"]]))
+    if state.get("classes") and "classes" in include:
+        parts.append("CLASSES:\n" + _bullets([c["name"] for c in state["classes"]["classes"]]))
+    if state.get("regions") and "regions" in include:
+        parts.append(
+            "REGIONS:\n"
+            + _bullets(
+                [f"{r['name']} ({r['biome']}, {r['location']}, danger {r['danger_level']})" for r in state["regions"]["regions"]]
+            )
+        )
+    if state.get("factions") and "factions" in include:
+        parts.append(
+            "FACTIONS:\n"
+            + _bullets([f"{f['name']} ({f['kind']}, based in {f['home_region']}): {f['goals'][0]}" for f in state["factions"]["factions"]])
+        )
+    if state.get("settlements") and "settlements" in include:
+        parts.append(
+            "SETTLEMENTS:\n"
+            + _bullets([f"{t['name']} ({t['kind']} in {t['region']})" for t in state["settlements"]["settlements"]])
+        )
+    return "\n\n".join(parts)
+
+
+def overview_task(s: WorldSettings) -> str:
+    extra = f"\nThe player also asks: {s.notes}" if s.notes else ""
+    return (
+        f"The player's pitch for the world:\n\"{s.prompt}\"{extra}\n\n"
+        "Create the world's overview: its name, a tagline, the premise, 2-5 themes, 3-5 eras of history "
+        "(oldest first), its gods or great powers (empty list if the setting has none), and how years are counted."
+    )
+
+
+def races_task(s: WorldSettings, n: int) -> str:
+    return (
+        f"Create exactly {n} peoples (races or ancestries) for this world. Most should be playable. "
+        "Give each a distinct culture, look and homeland, 1-3 ability bonuses (total no more than +3), "
+        "and 1-3 traits that matter in play."
+    )
+
+
+def classes_task(s: WorldSettings, n: int) -> str:
+    return (
+        f"Create exactly {n} adventurer classes that fit this world's magic ({s.magic_level}) and technology "
+        f"({s.tech_level}). Cover different roles. Hit die must be 6, 8, 10 or 12. Saving throws: exactly two abilities."
+    )
+
+
+def regions_task(s: WorldSettings, n: int) -> str:
+    return (
+        f"Divide the continent into exactly {n} regions. Spread them across different map locations "
+        "(north, southwest, center, ...) and give them varied biomes. At least one region should be fairly safe."
+    )
+
+
+def factions_task(s: WorldSettings, n: int) -> str:
+    return (
+        f"Create exactly {n} factions with clashing goals. Each has a home region from the list above, "
+        "a named leader, and rivals chosen from the other factions you create."
+    )
+
+
+def settlements_task(s: WorldSettings, n: int) -> str:
+    return (
+        f"Create exactly {n} settlements spread over the regions above (every region should have at least one "
+        "unless it is uninhabitable). Include at least one city or large town. Use region, faction and race "
+        "names exactly as listed."
+    )
+
+
+def points_task(s: WorldSettings, n: int) -> str:
+    return (
+        f"Create exactly {n} points of interest for adventure: ruins, dungeons, lairs, shrines and the like, "
+        "spread over the regions. Dangerous regions should hold the most dangerous places."
+    )
+
+
+def npcs_task(settlements: list[dict[str, Any]], per: int, races: list[str], factions: list[str]) -> str:
+    places = "\n".join(f"- {t['name']} ({t['kind']}): {t['description'][:160]}" for t in settlements)
+    return (
+        f"Create {per} memorable non-player characters for EACH of these settlements:\n{places}\n\n"
+        f"Race must be one of: {', '.join(races)}.\n"
+        f"Faction must be one of: {', '.join(factions)}, or empty.\n"
+        "Mix occupations (innkeepers, guards, scholars, merchants, rogues...). Give each a want and a secret."
+    )
+
+
+def opening_task(settlement_names: list[str]) -> str:
+    return (
+        "Write the opening of the campaign. Choose the starting settlement from this list: "
+        f"{', '.join(settlement_names)} (prefer a safe-ish town). Write a second-person narration that sets the "
+        "scene for a newly arrived adventurer, 2-4 adventure hooks rooted in the factions and places above, "
+        "and 1-4 legends that common folk tell."
+    )

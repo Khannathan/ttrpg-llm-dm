@@ -1,0 +1,316 @@
+"""One SQLite file per world: ``data/worlds/<world_id>/world.db``.
+
+Tables
+- ``meta``      key/value JSON: settings, overview, generation status, step outputs
+- ``entities``  every generated thing (race, class, faction, region, settlement, poi,
+                npc, deity) as JSON, with an ``image_path`` slot for future image gen
+- ``hexes``     the map grid; code-generated geometry, LLM-generated names
+- ``roads``     road paths between settlements
+- ``lore``      the codex: generated, player-written, or AI-expanded entries
+- ``events``    append-only game log; later stages use it for turns, saves and rewind
+
+The folder per world leaves room for save slots and generated images next to the db.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS entities (
+    id         TEXT PRIMARY KEY,
+    kind       TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    data       TEXT NOT NULL,
+    image_path TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS entities_kind ON entities(kind);
+CREATE TABLE IF NOT EXISTS hexes (
+    col        INTEGER NOT NULL,
+    row        INTEGER NOT NULL,
+    terrain    TEXT NOT NULL,
+    elevation  REAL NOT NULL,
+    region_id  TEXT,
+    feature_id TEXT,
+    road       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (col, row)
+);
+CREATE TABLE IF NOT EXISTS roads (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_id TEXT NOT NULL,
+    to_id   TEXT NOT NULL,
+    path    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lore (
+    id         TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    category   TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    entity_id  TEXT,
+    source     TEXT NOT NULL,
+    discovered INTEGER NOT NULL DEFAULT 1,
+    tags       TEXT NOT NULL DEFAULT '[]',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lore_category ON lore(category);
+CREATE TABLE IF NOT EXISTS events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    turn       INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+"""
+
+
+def slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:40] or "x"
+
+
+class WorldStore:
+    def __init__(self, path: Path):
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._conn() as db:
+            db.executescript(_SCHEMA)
+            if self.get_meta("schema_version") is None:
+                self._set_meta(db, "schema_version", SCHEMA_VERSION)
+
+    @contextmanager
+    def _conn(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path)
+        db.row_factory = sqlite3.Row
+        try:
+            yield db
+            db.commit()
+        finally:
+            db.close()
+
+    # ---- meta ----------------------------------------------------------------
+
+    @staticmethod
+    def _set_meta(db: sqlite3.Connection, key: str, value: Any) -> None:
+        db.execute(
+            "INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, json.dumps(value)),
+        )
+
+    def set_meta(self, key: str, value: Any) -> None:
+        with self._conn() as db:
+            self._set_meta(db, key, value)
+
+    def get_meta(self, key: str, default: Any = None) -> Any:
+        with self._conn() as db:
+            row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def delete_meta_prefix(self, prefix: str) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM meta WHERE key LIKE ?", (prefix + "%",))
+
+    # ---- entities ----------------------------------------------------------
+
+    def new_entity_id(self, kind: str, name: str) -> str:
+        base = f"{kind}:{slugify(name)}"
+        with self._conn() as db:
+            if not db.execute("SELECT 1 FROM entities WHERE id=?", (base,)).fetchone():
+                return base
+        return f"{base}-{uuid.uuid4().hex[:4]}"
+
+    def put_entity(self, kind: str, name: str, data: dict[str, Any], entity_id: str | None = None) -> str:
+        entity_id = entity_id or self.new_entity_id(kind, name)
+        now = time.time()
+        with self._conn() as db:
+            db.execute(
+                """INSERT INTO entities(id, kind, name, data, created_at, updated_at)
+                   VALUES(?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data,
+                   updated_at=excluded.updated_at""",
+                (entity_id, kind, name, json.dumps(data), now, now),
+            )
+        return entity_id
+
+    def get_entity(self, entity_id: str) -> dict[str, Any] | None:
+        with self._conn() as db:
+            row = db.execute("SELECT * FROM entities WHERE id=?", (entity_id,)).fetchone()
+        return _entity(row) if row else None
+
+    def list_entities(self, kind: str | None = None) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            if kind:
+                rows = db.execute("SELECT * FROM entities WHERE kind=? ORDER BY created_at, rowid", (kind,))
+            else:
+                rows = db.execute("SELECT * FROM entities ORDER BY kind, created_at, rowid")
+            return [_entity(r) for r in rows.fetchall()]
+
+    def clear_entities(self, kind: str) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM entities WHERE kind=?", (kind,))
+
+    # ---- map -----------------------------------------------------------------
+
+    def save_map(self, hexes: list[dict[str, Any]], roads: list[dict[str, Any]]) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM hexes")
+            db.execute("DELETE FROM roads")
+            db.executemany(
+                """INSERT INTO hexes(col, row, terrain, elevation, region_id, feature_id, road)
+                   VALUES(:col, :row, :terrain, :elevation, :region_id, :feature_id, :road)""",
+                hexes,
+            )
+            db.executemany(
+                "INSERT INTO roads(from_id, to_id, path) VALUES(?, ?, ?)",
+                [(r["from_id"], r["to_id"], json.dumps(r["path"])) for r in roads],
+            )
+
+    def load_map(self) -> dict[str, Any]:
+        with self._conn() as db:
+            hexes = [dict(r) for r in db.execute("SELECT * FROM hexes ORDER BY row, col")]
+            roads = [
+                {"from_id": r["from_id"], "to_id": r["to_id"], "path": json.loads(r["path"])}
+                for r in db.execute("SELECT * FROM roads ORDER BY id")
+            ]
+        for h in hexes:
+            h["road"] = bool(h["road"])
+        return {"hexes": hexes, "roads": roads}
+
+    # ---- lore ----------------------------------------------------------------
+
+    def add_lore(
+        self,
+        title: str,
+        category: str,
+        body: str,
+        *,
+        source: str = "generated",
+        entity_id: str | None = None,
+        discovered: bool = True,
+        tags: list[str] | None = None,
+    ) -> str:
+        lore_id = f"lore:{slugify(title)}-{uuid.uuid4().hex[:6]}"
+        now = time.time()
+        with self._conn() as db:
+            db.execute(
+                """INSERT INTO lore(id, title, category, body, entity_id, source, discovered, tags,
+                   created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (lore_id, title, category, body, entity_id, source, int(discovered), json.dumps(tags or []), now, now),
+            )
+        return lore_id
+
+    def list_lore(self, category: str | None = None, include_undiscovered: bool = False) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM lore WHERE 1=1"
+        args: list[Any] = []
+        if category:
+            sql += " AND category=?"
+            args.append(category)
+        if not include_undiscovered:
+            sql += " AND discovered=1"
+        sql += " ORDER BY category, title"
+        with self._conn() as db:
+            return [_lore(r) for r in db.execute(sql, args).fetchall()]
+
+    def get_lore(self, lore_id: str) -> dict[str, Any] | None:
+        with self._conn() as db:
+            row = db.execute("SELECT * FROM lore WHERE id=?", (lore_id,)).fetchone()
+        return _lore(row) if row else None
+
+    def clear_lore(self, source: str = "generated") -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM lore WHERE source=?", (source,))
+
+    # ---- events --------------------------------------------------------------
+
+    def log_event(self, kind: str, payload: dict[str, Any], turn: int = 0) -> int:
+        with self._conn() as db:
+            cur = db.execute(
+                "INSERT INTO events(turn, kind, payload, created_at) VALUES(?, ?, ?, ?)",
+                (turn, kind, json.dumps(payload), time.time()),
+            )
+            return int(cur.lastrowid)
+
+
+def _entity(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "name": row["name"],
+        "data": json.loads(row["data"]),
+        "image_path": row["image_path"],
+    }
+
+
+def _lore(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "category": row["category"],
+        "body": row["body"],
+        "entity_id": row["entity_id"],
+        "source": row["source"],
+        "discovered": bool(row["discovered"]),
+        "tags": json.loads(row["tags"]),
+    }
+
+
+class WorldRegistry:
+    """Finds the worlds on disk."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def create(self, name_hint: str = "world") -> tuple[str, WorldStore]:
+        world_id = f"{slugify(name_hint)[:24]}-{uuid.uuid4().hex[:8]}"
+        return world_id, self.open(world_id)
+
+    def path_for(self, world_id: str) -> Path:
+        if not re.fullmatch(r"[a-z0-9-]{1,64}", world_id):
+            raise KeyError(world_id)
+        return self.root / world_id / "world.db"
+
+    def exists(self, world_id: str) -> bool:
+        try:
+            return self.path_for(world_id).exists()
+        except KeyError:
+            return False
+
+    def open(self, world_id: str) -> WorldStore:
+        return WorldStore(self.path_for(world_id))
+
+    def delete(self, world_id: str) -> None:
+        shutil.rmtree(self.path_for(world_id).parent)
+
+    def list(self) -> list[dict[str, Any]]:
+        worlds = []
+        for db_path in sorted(self.root.glob("*/world.db")):
+            store = WorldStore(db_path)
+            overview = store.get_meta("overview") or {}
+            worlds.append(
+                {
+                    "id": db_path.parent.name,
+                    "name": overview.get("name") or store.get_meta("name_hint") or db_path.parent.name,
+                    "tagline": overview.get("tagline", ""),
+                    "status": store.get_meta("status", "unknown"),
+                    "created_at": store.get_meta("created_at"),
+                }
+            )
+        worlds.sort(key=lambda w: w["created_at"] or 0, reverse=True)
+        return worlds

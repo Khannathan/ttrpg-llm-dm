@@ -1,0 +1,77 @@
+"""App settings, stored as JSON in the data folder so the UI can edit them."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def data_dir() -> Path:
+    """Where worlds and settings live. Override with TTRPG_DATA_DIR."""
+    path = Path(os.environ.get("TTRPG_DATA_DIR", REPO_ROOT / "data"))
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+class ModelProfile(BaseModel):
+    """One LM Studio model and how to call it."""
+
+    model: str = Field(description="LM Studio model key, e.g. google/gemma-4-26b-a4b")
+    context_length: int = Field(8192, ge=1024, le=262144)
+    temperature: float = Field(0.8, ge=0.0, le=2.0)
+    max_tokens: int = Field(2048, ge=64, le=32768)
+
+
+class LLMSettings(BaseModel):
+    base_url: str = "http://localhost:1234"
+    api_token: str | None = Field(None, description="Only needed if LM Studio auth is turned on")
+    # With 8 GB of VRAM only one model fits, so the app unloads the other model before
+    # loading the one a task needs. Turn off to let LM Studio manage loading itself.
+    manage_models: bool = True
+    request_timeout_s: float = Field(900.0, ge=10)
+    max_retries: int = Field(3, ge=1, le=10)
+    worldgen: ModelProfile = ModelProfile(
+        model="google/gemma-4-26b-a4b", context_length=8192, temperature=0.9, max_tokens=4096
+    )
+    dm: ModelProfile = ModelProfile(
+        model="google/gemma-4-12b", context_length=8192, temperature=0.8, max_tokens=1024
+    )
+    # Use the built-in fake model instead of LM Studio (for tests and offline demos).
+    fake: bool = False
+
+
+class AppSettings(BaseModel):
+    llm: LLMSettings = LLMSettings()
+
+
+class SettingsStore:
+    """Loads and saves settings.json; env TTRPG_FAKE_LLM=1 forces the fake model."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or data_dir() / "settings.json"
+        self._lock = threading.Lock()
+        self._settings = self._load()
+
+    def _load(self) -> AppSettings:
+        settings = AppSettings()
+        if self.path.exists():
+            settings = AppSettings.model_validate(json.loads(self.path.read_text("utf-8")))
+        if os.environ.get("TTRPG_FAKE_LLM") == "1":
+            settings.llm.fake = True
+        return settings
+
+    def get(self) -> AppSettings:
+        return self._settings.model_copy(deep=True)
+
+    def save(self, settings: AppSettings) -> AppSettings:
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(settings.model_dump_json(indent=2), "utf-8")
+            self._settings = settings
+        return self.get()

@@ -1,0 +1,142 @@
+"""Create, list and read worlds: overview, hex map, entities and lore codex."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+
+from app.jobs import Job
+from app.storage.world_store import WorldStore
+from app.worldgen.pipeline import STEPS, WorldGenerator
+from app.worldgen.settings import WorldSettings
+
+router = APIRouter(prefix="/api", tags=["worlds"])
+
+ENTITY_KINDS = {"deity", "race", "class", "region", "faction", "settlement", "poi", "npc"}
+
+
+def _state(request: Request):
+    return request.app.state.app
+
+
+def _open(request: Request, world_id: str) -> WorldStore:
+    worlds = _state(request).worlds
+    if not worlds.exists(world_id):
+        raise HTTPException(404, f"No world '{world_id}'")
+    return worlds.open(world_id)
+
+
+def _start_generation(request: Request, world_id: str, store: WorldStore, settings: WorldSettings) -> Job:
+    state = _state(request)
+
+    async def work(job: Job) -> None:
+        await WorldGenerator(state.llm, store, settings, on_progress=job.progress).run()
+
+    return state.jobs.start("worldgen", world_id, STEPS, work)
+
+
+@router.post("/worlds", status_code=202)
+async def create_world(settings: WorldSettings, request: Request) -> dict[str, Any]:
+    """Start generating a new world. Poll ``/api/jobs/{job_id}`` for progress."""
+    world_id, store = _state(request).worlds.create(settings.prompt[:24] or "world")
+    store.set_meta("name_hint", settings.prompt[:60])
+    store.set_meta("created_at", time.time())
+    job = _start_generation(request, world_id, store, settings)
+    return {"world_id": world_id, "job_id": job.id}
+
+
+@router.post("/worlds/{world_id}/resume", status_code=202)
+async def resume_world(world_id: str, request: Request) -> dict[str, Any]:
+    """Continue a generation that failed or was interrupted; finished steps are reused."""
+    store = _open(request, world_id)
+    active = _state(request).jobs.active_for(world_id)
+    if active:
+        return {"world_id": world_id, "job_id": active.id}
+    if store.get_meta("status") == "ready":
+        raise HTTPException(409, "This world is already finished")
+    settings = WorldSettings.model_validate(store.get_meta("settings"))
+    job = _start_generation(request, world_id, store, settings)
+    return {"world_id": world_id, "job_id": job.id}
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str, request: Request) -> dict[str, Any]:
+    job = _state(request).jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such job")
+    return job.to_dict()
+
+
+@router.get("/worlds")
+def list_worlds(request: Request) -> list[dict[str, Any]]:
+    return _state(request).worlds.list()
+
+
+@router.get("/worlds/{world_id}")
+def get_world(world_id: str, request: Request) -> dict[str, Any]:
+    store = _open(request, world_id)
+    counts: dict[str, int] = {}
+    for e in store.list_entities():
+        counts[e["kind"]] = counts.get(e["kind"], 0) + 1
+    return {
+        "id": world_id,
+        "status": store.get_meta("status"),
+        "error": store.get_meta("error"),
+        "settings": store.get_meta("settings"),
+        "overview": store.get_meta("overview"),
+        "opening": store.get_meta("opening"),
+        "start": store.get_meta("start"),
+        "map_size": store.get_meta("map_size"),
+        "counts": counts,
+    }
+
+
+@router.delete("/worlds/{world_id}", status_code=204)
+def delete_world(world_id: str, request: Request) -> None:
+    _open(request, world_id)
+    if _state(request).jobs.active_for(world_id):
+        raise HTTPException(409, "This world is still generating")
+    _state(request).worlds.delete(world_id)
+
+
+@router.get("/worlds/{world_id}/map")
+def get_map(world_id: str, request: Request) -> dict[str, Any]:
+    store = _open(request, world_id)
+    features = {
+        e["id"]: {"id": e["id"], "kind": e["kind"], "name": e["name"], "type": e["data"].get("kind"), "hex": e["data"].get("hex")}
+        for kind in ("settlement", "poi")
+        for e in store.list_entities(kind)
+    }
+    regions = {e["id"]: {"id": e["id"], "name": e["name"], "biome": e["data"]["biome"]} for e in store.list_entities("region")}
+    return {"size": store.get_meta("map_size"), **store.load_map(), "features": features, "regions": regions}
+
+
+@router.get("/worlds/{world_id}/entities")
+def list_entities(world_id: str, request: Request, kind: str | None = None) -> list[dict[str, Any]]:
+    if kind and kind not in ENTITY_KINDS:
+        raise HTTPException(400, f"kind must be one of {sorted(ENTITY_KINDS)}")
+    return _open(request, world_id).list_entities(kind)
+
+
+@router.get("/worlds/{world_id}/entities/{entity_id}")
+def get_entity(world_id: str, entity_id: str, request: Request) -> dict[str, Any]:
+    entity = _open(request, world_id).get_entity(entity_id)
+    if not entity:
+        raise HTTPException(404, "No such entity")
+    return entity
+
+
+@router.get("/worlds/{world_id}/lore")
+def list_lore(world_id: str, request: Request, category: str | None = None) -> list[dict[str, Any]]:
+    """The player's codex: only entries they've discovered."""
+    return _open(request, world_id).list_lore(category)
+
+
+@router.get("/worlds/{world_id}/lore/{lore_id}")
+def get_lore(world_id: str, lore_id: str, request: Request) -> dict[str, Any]:
+    entry = _open(request, world_id).get_lore(lore_id)
+    if not entry or not entry["discovered"]:
+        raise HTTPException(404, "No such lore entry")
+    return entry
