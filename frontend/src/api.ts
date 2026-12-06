@@ -210,6 +210,17 @@ export interface Shop {
   sell_prices: Record<string, number>;
 }
 
+export interface CompanionInfo {
+  status: "candidate" | "active" | "left" | "parted";
+  voice: string;
+  goal: string;
+  likes: string[];
+  dislikes: string[];
+  pitch: string;
+  approval: number;
+  warned: boolean;
+}
+
 export interface Character {
   id: string;
   owner: string;
@@ -242,6 +253,7 @@ export interface Character {
   backstory: string;
   location: { settlement_id: string | null; hex: [number, number] | null };
   inventory: Item[];
+  companion?: CompanionInfo;
 }
 
 export interface PendingCheck {
@@ -253,7 +265,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn";
 
 export interface PlayMessage {
   id: number;
@@ -298,6 +310,8 @@ export interface PlayState {
   } | null;
   character: (Character & { class_role?: string }) | null;
   combat: CombatState | null;
+  companions: Character[];
+  candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: { day: number };
   messages: PlayMessage[];
@@ -452,6 +466,13 @@ export const api = {
       body: JSON.stringify({ item_id: itemId, qty }),
     }),
   shopSpecials: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop/specials`, { method: "POST" }),
+  findCompanion: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/companion/find`, { method: "POST" }),
+  recruit: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/companion/recruit`, { method: "POST" }),
+  partWays: (worldId: string, companionId?: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/companion/part`, {
+      method: "POST",
+      body: JSON.stringify({ companion_id: companionId ?? null }),
+    }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),

@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, type Character, type CombatState, type Item, type PlayMessage, type PlayState } from "../api";
 import { Paragraphs } from "../md";
+import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
 
 function signed(n: number) {
@@ -13,7 +14,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"story" | "pack" | "shop">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit">("story");
 
   useEffect(() => {
     api.play(worldId).then(setState).catch((e) => setError(e.message));
@@ -42,7 +43,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={panel === "story" ? "Story" : panel === "pack" ? "Pack" : "Shop"}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion" }[panel]}>
         {panel === "pack" && (
           <div className="story-log">
             <Pack
@@ -57,6 +58,11 @@ export function Play({ worldId }: { worldId: string }) {
         {panel === "shop" && (
           <div className="story-log">
             <ShopView worldId={worldId} pc={state.character} onState={setState} onClose={() => setPanel("story")} />
+          </div>
+        )}
+        {panel === "recruit" && (
+          <div className="story-log">
+            <Recruit worldId={worldId} state={state} busy={busy} onRun={run} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "story" && (
@@ -83,6 +89,11 @@ export function Play({ worldId }: { worldId: string }) {
               Visit the shop
             </button>
           )}
+          {state.character.location?.settlement_id && !state.combat && state.companions.length === 0 && (
+            <button className="btn" aria-pressed={panel === "recruit"} onClick={() => setPanel(panel === "recruit" ? "story" : "recruit")}>
+              {state.candidate ? `Talk to ${state.candidate.name}` : "Look for a companion"}
+            </button>
+          )}
         </div>
         {state.combat ? (
           <CombatPanel
@@ -107,6 +118,9 @@ export function Play({ worldId }: { worldId: string }) {
             </button>
           </div>
         )}
+        {state.companions.map((c) => (
+          <CompanionCard key={c.id} worldId={worldId} c={c} canPart={!state.combat && !busy} onState={setState} />
+        ))}
       </aside>
     </div>
   );
@@ -219,6 +233,13 @@ function Message({ m, name, first }: { m: PlayMessage; name: string; first: bool
       );
     case "roll":
       return <RollCard m={m} />;
+    case "companion":
+      return (
+        <div className="msg msg-player msg-companion">
+          <span className="speaker">{m.data.name}</span>
+          <p>{m.text}</p>
+        </div>
+      );
     case "combat":
       if (m.data.event === "start" || m.data.event === "end")
         return <p className={`msg-combat-mark ${m.data.status ?? "start"}`}>{m.text}</p>;
