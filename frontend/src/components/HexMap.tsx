@@ -46,6 +46,7 @@ interface Props {
   showAll: boolean;
   selected: [number, number] | null;
   onSelect: (hex: Hex | null) => void;
+  route?: [number, number][];
 }
 
 // Little pen strokes that give terrain texture, as one path per terrain.
@@ -247,7 +248,7 @@ const MapLayers = memo(function MapLayers({
   );
 });
 
-export function HexMap({ map, showAll, selected, onSelect }: Props) {
+export function HexMap({ map, showAll, selected, onSelect, route }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View | null>(null);
@@ -401,6 +402,14 @@ export function HexMap({ map, showAll, selected, onSelect }: Props) {
       >
         <g transform={`translate(${v.x},${v.y}) scale(${v.k})`}>
           <MapLayers map={map} showAll={showAll} detailed={detailed} />
+          {route && route.length > 1 && (
+            <polyline
+              className="route-line"
+              points={route.map(([c, r]) => hexCenter(c, r).join(",")).join(" ")}
+              fill="none"
+              pointerEvents="none"
+            />
+          )}
           {selected && (
             <polygon points={hexPoints(selected[0], selected[1], HEX_SIZE - 1.5)} fill="none" stroke="#c9a646" strokeWidth={3} />
           )}

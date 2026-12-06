@@ -5,9 +5,10 @@ A local, text-first tabletop RPG run entirely by language models on your own PC 
 classes, factions, regions, towns, NPCs, a hex map and a lore codex), then an AI Dungeon
 Master runs your adventure in it.
 
-> **Status:** stages 1–4 of version 1: world generation, the browser UI (world
-> creation, hex map, story), an editable lore codex, and character creation. Character creation and play with the AI DM come in
-> the next stages.
+> **Status:** stages 1–5 of version 1: world generation, the browser UI (world
+> creation, hex map, story), an editable lore codex, character creation, and play with
+> the AI DM (skill checks, turn-based combat, travel). Items, a companion, reputation and
+> saves come in the next stages.
 
 ## Requirements
 
@@ -38,8 +39,19 @@ In the game:
   ones you've downloaded.
 - **Create** is the world wizard. Steps tick off live while the model works; you can
   leave the page and come back.
-- A world opens on its **Map**: drag to pan, scroll or +/- to zoom, click a hex for
-  details. Fog covers what your party hasn't explored (a checkbox reveals it all).
+- A world opens on **Play**. Pick your hero and the DM reads the opening scene. Type
+  what you do; the DM answers. When an outcome is uncertain the DM names a check
+  ("Stealth, DC 15") and you press **Roll the d20**: the game rolls it with your bonus
+  and the DM narrates success or failure. When a fight breaks out, the game runs it turn
+  by turn with initiative and HP (attack, dodge or flee), and the DM tells the aftermath.
+  Losing a fight leaves you at 1 HP and robbed of half your gold, not dead. **Take a long
+  rest** heals you and passes a day. Codex entries for people and places appear as the
+  story reaches them.
+- The **Map**: drag to pan, scroll or +/- to zoom, click a hex for
+  details. Fog covers what your party hasn't explored (a checkbox reveals it all). Once
+  you're playing, click a hex you've seen to get the route and days on foot, then
+  **Travel here**. Roads are fast and safe; dangerous regions can bring an ambush on the
+  way. Travelling clears the fog around your path.
   **Story** has the premise, opening scene and history.
 - **Codex** is the lore wiki. Write your own entries, edit any entry (earlier versions
   are kept, so you can restore them), or ask the AI to expand an entry or write a new one.

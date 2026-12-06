@@ -26,8 +26,14 @@ backend/app/
     pipeline.py        the generation steps, name matching, resumability
     hexmap.py          procedural hex map from the LLM's regions/places
     codex.py           entities -> lore codex entries
+  rules/               dice engine and character sheet math
+  play/
+    dm.py              the DM's prompt, context builder, reply schema, rolling summary
+    combat.py          turn-based combat: threat tiers -> stat blocks, budget, initiative, attacks
+    travel.py          routes over the stored map, days on the road, encounters, fog reveal
+    session.py         the play loop: act, roll, fight, travel, rest; codex discovery
   jobs.py              background jobs with per-step progress for the UI
-  api/                 FastAPI routes (system, worlds)
+  api/                 FastAPI routes (system, worlds, lore, characters, play)
   cli.py               command-line tools
 frontend/                React + TypeScript (Vite), built into frontend/dist and served at /
   src/api.ts           typed API calls
@@ -38,12 +44,13 @@ frontend/                React + TypeScript (Vite), built into frontend/dist and
 
 ## UI
 
-A hash-routed single page (`#/`, `#/new`, `#/world/<id>/map|story|codex`, `#/settings`)
+A hash-routed single page (`#/`, `#/new`, `#/world/<id>/play|map|story|codex|characters`, `#/settings`)
 so the server only serves `index.html` and `/assets`. The map is one SVG: terrain polygons,
 pen-stroke terrain marks, region borders and coastlines merged into single paths, roads,
 region labels at each region's centroid, and place glyphs. Static layers are memoised so
 panning only changes one transform. Fog of war comes from the world's `revealed` hexes
-(radius 4 around the start for now; travel in stage 5 will reveal more). Model text is
+(radius 4 around the start, then 2 around every hex you travel through and 3 around
+where you stop). Model text is
 rendered with a tiny markdown renderer that builds React elements, never raw HTML.
 
 ## LM Studio
@@ -111,11 +118,45 @@ context. Code steps follow:
   companions, other players later), their sheet, location (the starting town), empty
   inventory, and an `image_path` slot for portraits.
 
+## Play
+
+Every action follows one shape: code settles anything with a number in it, then the DM
+(the "dm" model profile) is told what happened and writes the scene. Each reply is a
+`DMTurn` JSON object: narration, `needs_check` + a check (skill or ability, DC 5-25,
+advantage/disadvantage), `start_combat` + enemies (name, threat tier, count), names of
+established people and places it used, and up to 3 suggestions.
+
+- **Checks.** The check waits in `play.pending_check`. `POST /play/roll` rolls d20 + the
+  character's skill bonus, logs the roll, and asks the DM to narrate exactly that success
+  or failure (it can't ask for another check in the same reply).
+- **Combat** (`play/combat.py`) never calls the model mid-fight. The DM picks threat
+  tiers; the code turns them into stat blocks, trims the encounter to a budget (75 XP per
+  level per hero, more foes cost more, a wounded hero gets an easier fight), rolls
+  initiative, and runs enemy turns. The hero's attack comes from the class role until
+  items arrive in stage 6. Victory gives XP; defeat leaves the hero at 1 HP and takes half
+  their gold; fleeing is a d20 + Athletics/Acrobatics roll against 10 + 2 per extra foe.
+  The DM narrates the aftermath.
+- **Travel** (`play/travel.py`) routes with A* over the stored hexes (roads cost 0.5, plains
+  1, mountains 6; 6 points a day). Each day on the road rolls for an encounter: 7% per
+  point of region danger, one less on a road. An encounter stops the party there and lets
+  the DM start a fight; otherwise the DM narrates the arrival.
+- **Memory.** The prompt holds the rules, a world brief, the current place (its NPCs with
+  their secrets marked DM-only, what's nearby), the character, a rolling summary, and the
+  last 10 messages. After 18 unsummarized messages the older ones are folded into the
+  summary (meta `summary`), so the prompt stays inside an 8K context.
+- **Discovery.** Entity names the DM uses (or that appear in its narration) mark their codex
+  entries discovered; places on a travelled path and regions crossed are discovered too.
+
+State: meta `play` (character, turn, mode, pending check, combat, suggestions), `party`,
+`clock` (day), `summary`, and the `messages` table the Play screen shows. Only one DM call
+runs per world at a time; a second click gets a 409.
+
 ## Storage
 
 `data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
 `image_path` column ready for image generation), `hexes`, `roads`, `lore` (with `source`:
-generated / player / expanded, and `discovered`), and an append-only `events` log that
+generated / player / expanded, and `discovered`), `lore_revisions`, `characters`, the play
+`messages`, and an append-only `events` log that
 later stages use for turns, saves and rewind. Each world gets its own folder so save slots
 and generated images can live beside the db.
 
@@ -126,9 +167,9 @@ Version 1 stages, one pull request each:
 1. **Backend + world generation** (done)
 2. **React UI** (done): world creation wizard with live progress, hex map viewer (pan, zoom, fog of war), story and read-only codex, settings
 3. **Lore codex editing** (done): write your own entries, edit any entry with history and restore, AI drafts to expand an entry or write a new one
-4. **Character creation** (this stage): the world's playable peoples and classes, standard array / point buy / 4d6 rolled server-side, alignment grid, 3 skills, AI backstory draft, computed level 1 sheet
-5. DM play screen: chat with the DM (Gemma 12B), code-driven dice and skill checks,
-   turn-based combat with initiative and HP
+4. **Character creation** (done): the world's playable peoples and classes, standard array / point buy / 4d6 rolled server-side, alignment grid, 3 skills, AI backstory draft, computed level 1 sheet
+5. **Play with the AI DM** (this stage): DM chat with code-rolled skill checks, turn-based
+   combat with initiative and HP, travel on the hex map with encounters and fog, long rests
 6. Inventory and items with real stats, gold, shops and prices
 7. One AI companion with goals, alignment and opinions, who can disagree or leave
 8. Reputation: affinity and notoriety per NPC, faction and town, affecting prices,

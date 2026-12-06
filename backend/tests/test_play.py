@@ -54,6 +54,18 @@ def test_budget_downgrades_and_caps():
     assert (
         sum(cmb.THREATS[e["threat"]]["xp"] for e in fitted) <= cmb.XP_BUDGET_PER_LEVEL
     )
+
+    def tiers(specs, level=1, health=1.0):
+        return [e["threat"] for e in cmb.fit_budget(specs, level, health=health)]
+
+    # A lone level 1 hero faces two minions at most, or one standard foe.
+    assert tiers([{"name": "Rat", "threat": "minion", "count": 6}]) == ["minion"] * 2
+    assert tiers([{"name": "Ogre", "threat": "elite", "count": 1}]) == ["standard"]
+    # Wounded heroes get an easier fight; higher levels allow more.
+    assert tiers([{"name": "Ogre", "threat": "standard", "count": 1}], health=0.3) == [
+        "minion"
+    ]
+    assert len(tiers([{"name": "Rat", "threat": "minion", "count": 6}], level=4)) >= 5
     # Unknown tiers fall back to standard.
     assert (
         cmb.fit_budget([{"name": "X", "threat": "god", "count": 1}], 1)[0]["threat"]

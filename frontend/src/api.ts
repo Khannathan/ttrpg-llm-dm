@@ -209,6 +209,73 @@ export interface Character {
   location: { settlement_id: string | null; hex: [number, number] | null };
 }
 
+export interface PendingCheck {
+  skill: string;
+  label: string;
+  dc: number;
+  reason: string;
+  mode: "normal" | "advantage" | "disadvantage";
+  modifier: number;
+}
+
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery";
+
+export interface PlayMessage {
+  id: number;
+  turn: number;
+  kind: MessageKind;
+  text: string;
+  data: Record<string, any>;
+}
+
+export interface Combatant {
+  id: string;
+  name: string;
+  side: "party" | "enemy";
+  hp: number;
+  max_hp: number;
+  ac: number;
+  initiative: number;
+  threat: string | null;
+  alive: boolean;
+  dodging: boolean;
+  attack_name: string;
+  description: string;
+}
+
+export interface CombatState {
+  id: string;
+  round: number;
+  status: "active" | "victory" | "defeat" | "fled";
+  current: string | null;
+  order: string[];
+  combatants: Combatant[];
+}
+
+export interface PlayState {
+  active: boolean;
+  play: {
+    character_id: string;
+    turn: number;
+    mode: "explore" | "combat";
+    pending_check: PendingCheck | null;
+    suggestions: string[];
+  } | null;
+  character: (Character & { class_role?: string }) | null;
+  combat: CombatState | null;
+  party: { hex: [number, number] } | null;
+  clock: { day: number };
+  messages: PlayMessage[];
+}
+
+export interface RoutePreview {
+  path: [number, number][];
+  cost: number;
+  days: number;
+  regions: string[];
+  destination: string | null;
+}
+
 export interface ModelProfile {
   model: string;
   context_length: number;
@@ -319,6 +386,25 @@ export const api = {
   character: (worldId: string, id: string) => call<Character>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}`),
   deleteCharacter: (worldId: string, id: string) =>
     call<void>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  play: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play`),
+  startPlay: (worldId: string, characterId: string, restart = false) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/start`, {
+      method: "POST",
+      body: JSON.stringify({ character_id: characterId, restart }),
+    }),
+  act: (worldId: string, text: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/act`, { method: "POST", body: JSON.stringify({ text }) }),
+  rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
+  combatAction: (worldId: string, action: "attack" | "dodge" | "flee", targetId?: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/combat`, {
+      method: "POST",
+      body: JSON.stringify({ action, target_id: targetId ?? null }),
+    }),
+  route: (worldId: string, hex: [number, number]) =>
+    call<RoutePreview>(`/api/worlds/${worldId}/play/route?col=${hex[0]}&row=${hex[1]}`),
+  travel: (worldId: string, hex: [number, number]) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/travel`, { method: "POST", body: JSON.stringify({ hex }) }),
+  rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
   llmStatus: () => call<LLMStatus>("/api/llm/status"),

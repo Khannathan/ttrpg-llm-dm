@@ -16,22 +16,16 @@ from app.rules.dice import Dice
 
 Threat = Literal["minion", "standard", "elite", "boss"]
 
-# Stat blocks for a level 1 party; scaled by level below.
+# Tuned for a lone level 1 hero (8-12 HP, AC 11-14): a "standard" foe is a fair fight.
 THREATS: dict[str, dict[str, Any]] = {
-    "minion": {"hp": 7, "ac": 12, "attack": 3, "damage": "1d6+1", "init": 1, "xp": 25},
-    "standard": {
-        "hp": 15,
-        "ac": 13,
-        "attack": 4,
-        "damage": "1d8+2",
-        "init": 2,
-        "xp": 50,
-    },
-    "elite": {"hp": 30, "ac": 14, "attack": 5, "damage": "2d6+3", "init": 2, "xp": 100},
-    "boss": {"hp": 55, "ac": 15, "attack": 6, "damage": "2d8+3", "init": 3, "xp": 200},
-}
+    "minion": {"hp": 5, "ac": 11, "attack": 2, "damage": "1d4", "init": 1, "xp": 25},
+    "standard": {"hp": 10, "ac": 12, "attack": 3, "damage": "1d6+1", "init": 2, "xp": 50},
+    "elite": {"hp": 25, "ac": 13, "attack": 4, "damage": "1d8+2", "init": 2, "xp": 100},
+    "boss": {"hp": 45, "ac": 14, "attack": 5, "damage": "2d6+3", "init": 3, "xp": 200},
+}  # fmt: skip
 TIER_ORDER = ["minion", "standard", "elite", "boss"]
-XP_BUDGET_PER_LEVEL = 125  # per party member
+XP_BUDGET_PER_LEVEL = 75  # per party member: a "hard" fight for a lone level 1 hero
+CROWD_FACTOR = 0.2  # each enemy past the first makes the fight this much harder
 MAX_ENEMIES = 6
 
 
@@ -139,13 +133,14 @@ def player_attack_profile(sheet: dict[str, Any]) -> dict[str, Any]:
 
 
 def fit_budget(
-    specs: list[dict[str, Any]], level: int, party_size: int = 1
+    specs: list[dict[str, Any]], level: int, party_size: int = 1, health: float = 1.0
 ) -> list[dict[str, Any]]:
     """Downgrade or drop enemies until the fight is survivable for the party.
 
-    The DM picks *what* attacks; the code decides *how much*.
+    The DM picks *what* attacks; the code decides *how much*. Numbers count: two foes are
+    harder than one of twice the XP, and a wounded party gets an easier fight.
     """
-    budget = XP_BUDGET_PER_LEVEL * level * party_size
+    budget = XP_BUDGET_PER_LEVEL * level * party_size * max(0.4, min(1.0, health))
     specs = [
         dict(s, threat=s.get("threat") if s.get("threat") in THREATS else "standard")
         for s in specs
@@ -158,8 +153,10 @@ def fit_budget(
         )
     expanded = expanded[:MAX_ENEMIES]
 
-    def cost() -> int:
-        return sum(THREATS[e["threat"]]["xp"] for e in expanded)
+    def cost() -> float:
+        return sum(THREATS[e["threat"]]["xp"] for e in expanded) * (
+            1 + CROWD_FACTOR * (len(expanded) - 1)
+        )
 
     while cost() > budget and expanded:
         # Downgrade the strongest enemy first; drop minions last.
@@ -180,7 +177,9 @@ def start_combat(
     enemy_specs: list[dict[str, Any]],
 ) -> Combat:
     level = int(character.get("level", 1))
-    enemies = fit_budget(enemy_specs, level)
+    enemies = fit_budget(
+        enemy_specs, level, health=character["hp"] / max(1, character["max_hp"])
+    )
     scale = 1 + 0.5 * (level - 1)
     prof = player_attack_profile(character)
     combatants = [
