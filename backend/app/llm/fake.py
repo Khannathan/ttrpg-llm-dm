@@ -29,9 +29,12 @@ _WORDS = (
 _FLAG_ODDS = {"start_combat": 0.15, "needs_check": 0.4}
 
 # Lists the fake DM should usually leave empty (most scenes hand out nothing).
-_SPARSE_LISTS = {"items_found": 0.15, "loot": 0.6, "reputation": 0.35}
+_SPARSE_LISTS = {"items_found": 0.15, "loot": 0.6, "reputation": 0.35, "new_people": 0.3, "quest_updates": 0.3}
 
-_NAME_HINTS = ("name", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
+# Optional objects the fake DM should usually leave out.
+_SPARSE_OPTIONALS = {"quest_offer": 0.2}
+
+_NAME_HINTS = ("name", "giver", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
 
 
 class FakeLLMService:
@@ -80,6 +83,8 @@ class FakeLLMService:
 
     def _fill(self, node: dict[str, Any], key: str) -> Any:
         if "anyOf" in node:
+            if key in _SPARSE_OPTIONALS and self.rng.random() > _SPARSE_OPTIONALS[key]:
+                return None
             options = [o for o in node["anyOf"] if o.get("type") != "null"] or node["anyOf"]
             return self._fill(options[0], key)
         if "enum" in node:

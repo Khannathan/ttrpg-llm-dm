@@ -18,6 +18,7 @@ from app.llm.structured import LLMService
 from app.play import combat as cmb
 from app.play import tactics as tac
 from app.play import companion as comp
+from app.play import quests as qst
 from app.play import reputation as rep_
 from app.play import shop
 from app.play.dm import (
@@ -119,6 +120,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "clock": store.get_meta("clock") or {"day": 1},
         "leveling": lvl.status(character) if character else None,
         "recap": (store.get_meta("summary") or {}).get("text") if play else None,
+        "quests": qst.all_quests(store) if play else [],
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
@@ -232,6 +234,7 @@ async def start(
         _save_character(store, character)
     store.clear_messages()
     store.set_meta("summary", None)
+    store.set_meta("quests", [])
     start_meta = store.get_meta("start") or {}
     if start_meta.get("hex"):
         store.set_meta("party", {"hex": start_meta["hex"]})
@@ -308,11 +311,15 @@ def _apply_turn(
         }
         data["check"] = play["pending_check"]
     store.add_message("dm", turn.narration, data, play["turn"])
+    _meet(store, play, character, turn.new_people)
     discover(store, turn.names_used, turn.narration, play["turn"])
     play["suggestions"] = [s for s in turn.suggestions if s][:3]
     _take_items(store, play, character, turn.items_found, "found")
     _react(store, play, getattr(turn, "companion", None))
     _reputation(store, play, turn.reputation)
+    _quest_progress(store, play, character, turn.quest_updates)
+    if turn.quest_offer:
+        qst.offer(store, turn.quest_offer, int(character.get("level", 1)), play["turn"])
     if (
         allow_combat
         and turn.start_combat
@@ -324,6 +331,38 @@ def _apply_turn(
         _open_fight(store, play, character, fight)
         return fight
     return None
+
+
+def _meet(
+    store: WorldStore, play: dict[str, Any], character: dict[str, Any], people: list[Any]
+) -> None:
+    """People the DM named for the first time join the codex."""
+    if people:
+        where = (character.get("location") or {}).get("settlement_id")
+        qst.meet_people(store, people, where, play["turn"])
+
+
+def _quest_progress(
+    store: WorldStore, play: dict[str, Any], character: dict[str, Any], updates: list[Any]
+) -> None:
+    """Tick off quest steps; a finished quest pays out to the hero and companions."""
+    if not updates:
+        return
+    party = _party(store, play)
+    closed = qst.apply_updates(store, updates, character, party, play["turn"])
+    if not any(q["status"] == "completed" for q in closed):
+        return
+    for ally in party:
+        _companion_levels(store, play, ally)
+        _save_character(store, ally)
+    ready = lvl.status(character)
+    if ready["pending"]:
+        store.add_message(
+            "quest",
+            f"You have enough experience to reach level {ready['level'] + 1}: level up when you're ready.",
+            {"event": "level"},
+            play["turn"],
+        )
 
 
 def _new_fight(
@@ -691,6 +730,7 @@ async def _end_combat(
     discover(store, outcome.names_used, outcome.narration, play["turn"])
     _react(store, play, getattr(outcome, "companion", None))
     _reputation(store, play, outcome.reputation)
+    _quest_progress(store, play, character, outcome.quest_updates)
 
 
 async def _finish(
@@ -1385,3 +1425,19 @@ def part_ways(store: WorldStore, companion_id: str | None = None) -> dict[str, A
 def standings(store: WorldStore) -> list[dict[str, Any]]:
     _require(store)
     return rep_.all_standings(store)
+
+
+# ---- quests ------------------------------------------------------------------------
+
+
+def quest_action(store: WorldStore, quest_id: str, action: str) -> dict[str, Any]:
+    """Accept, decline or abandon a quest. No model call: the DM hears of it next turn."""
+    play, _ = _require(store)
+    fn = {"accept": qst.accept, "decline": qst.decline, "abandon": qst.abandon}.get(action)
+    if fn is None:
+        raise PlayError("Accept, decline or abandon")
+    try:
+        fn(store, quest_id, play["turn"])
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    return view(store)

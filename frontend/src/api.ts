@@ -341,7 +341,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest";
 
 export interface PlayMessage {
   id: number;
@@ -386,6 +386,20 @@ export interface CombatState {
   combatants: Combatant[];
 }
 
+export interface Quest {
+  id: string;
+  title: string;
+  giver: string;
+  giver_id: string | null;
+  summary: string;
+  objectives: { text: string; done: boolean }[];
+  size: "small" | "medium" | "large";
+  reward: { xp: number; gold: number };
+  status: "offered" | "active" | "completed" | "failed" | "abandoned";
+  day_offered: number;
+  day_closed: number | null;
+}
+
 export type Difficulty = "story" | "normal" | "hard";
 export type CombatActionKind = "attack" | "charge" | "dodge" | "flee" | "ability";
 
@@ -409,6 +423,7 @@ export interface PlayState {
   clock: { day: number };
   leveling: Leveling | null;
   recap: string | null;
+  quests: Quest[];
   messages: PlayMessage[];
 }
 
@@ -541,6 +556,11 @@ export const api = {
     }),
   act: (worldId: string, text: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/act`, { method: "POST", body: JSON.stringify({ text }) }),
+  questAction: (worldId: string, questId: string, action: "accept" | "decline" | "abandon") =>
+    call<PlayState>(`/api/worlds/${worldId}/play/quests/${encodeURIComponent(questId)}`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
   combatAction: (worldId: string, action: CombatActionKind, targetId?: string, abilityId?: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/combat`, {
