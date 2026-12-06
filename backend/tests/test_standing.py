@@ -84,9 +84,9 @@ def test_bounty_hunters_find_the_wanted(game, monkeypatch):
     ).json()
     travel = next(m for m in state["messages"] if m["kind"] == "travel")
     assert "bounty hunters" in travel["text"] and faction["name"] in travel["text"]
-    assert state["play"]["mode"] == "combat"
-    names = {c["name"] for c in state["combat"]["combatants"] if c["side"] == "enemy"}
-    assert names & {"Bounty hunter", "Hunt captain"} or any("Bounty" in n for n in names)
+    # The hunters attack (the fight may already be over if they act first and win).
+    start = next(m for m in state["messages"] if m["kind"] == "combat" and m["data"].get("event") == "start")
+    assert "Bounty hunter" in start["text"] or "Hunt captain" in start["text"]
 
 
 def test_hostile_towns_shut_their_gates(game, monkeypatch):
@@ -123,9 +123,8 @@ def test_the_watch_attacks_the_loathed_once_a_day(game):
     _set(store, town["id"], -85)
     dm.turns.append(quiet_turn("Heads turn in the square."))
     state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I look around"}).json()
-    assert state["play"]["mode"] == "combat"
-    foes = [c["name"] for c in state["combat"]["combatants"] if c["side"] == "enemy"]
-    assert any("guard" in n.lower() or "crossbow" in n.lower() for n in foes)
+    start = next(m for m in state["messages"] if m["kind"] == "combat" and m["data"].get("event") == "start")
+    assert "guard" in start["text"].lower() or "crossbow" in start["text"].lower()
     assert any(m["kind"] == "reputation" and "watch" in m["text"] for m in state["messages"])
     assert state["play"]["guards_day"] == state["clock"]["day"]
 
