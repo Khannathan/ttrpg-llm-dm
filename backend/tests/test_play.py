@@ -556,7 +556,7 @@ def test_hated_towns_refuse_trade_and_recruits(game):
     wary = client.get(f"/api/worlds/{wid}/play/shop")
     if wary.status_code == 200:
         assert wary.json()["terms"]["buy"] > 1
-    for _ in range(4):
+    for _ in range(2):  # hated, but not yet so hated that the watch attacks on sight
         dm.turns.append(rep_turn("Doors slam.", (town, -3, "you set fires")))
         client.post(f"/api/worlds/{wid}/play/act", json={"text": "I burn things"})
     refused = client.get(f"/api/worlds/{wid}/play/shop")

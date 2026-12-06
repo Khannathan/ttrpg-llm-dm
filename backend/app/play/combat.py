@@ -915,6 +915,43 @@ def _enemy_turn(dice: Dice, combat: Combat, actor: Combatant) -> None:
         _attack(dice, combat, actor, min(targets, key=lambda t: t.hp))
 
 
+def add_reinforcement(dice: Dice, combat: Combat, name: str, level: int) -> Combatant:
+    """Someone sent by a friendly faction joins the party's side, run by code."""
+    t = THREATS["standard"]
+    scale = 1 + HP_PER_LEVEL * (level - 1)
+    hp = max(1, round(t["hp"] * scale * 1.5))
+    helper = Combatant(
+        id=f"help{sum(c.id.startswith('help') for c in combat.combatants) + 1}",
+        name=name,
+        side="party",
+        hp=hp,
+        max_hp=hp,
+        ac=t["ac"] + 2 + (level - 1) // 4,
+        attack_bonus=t["attack"] + 1 + (level - 1) // 3,
+        damage=_scaled_damage("1d8+2", level),
+        attack_name="a blade",
+        init_bonus=t["init"],
+        controlled="ai",
+        role="martial",
+        attacks=2 if level >= EXTRA_ATTACK_LEVEL else 1,
+    )
+    helper.initiative = dice.d20(helper.init_bonus).total
+    combat.combatants.append(helper)
+    current = combat.order[combat.turn_index] if combat.order else None
+    combat.order = [
+        c.id
+        for c in sorted(
+            combat.combatants,
+            key=lambda c: (c.initiative, c.init_bonus, c.side == "party"),
+            reverse=True,
+        )
+    ]
+    if current:
+        combat.turn_index = combat.order.index(current)
+    combat.log.append({"type": "reinforcement", "actor": name})
+    return helper
+
+
 ORDERS = ("free", "focus", "hold")
 
 
@@ -1167,6 +1204,8 @@ def describe_log_entry(e: dict[str, Any]) -> str:
         return f"{e['actor']} is bloodied and fights with fury: two attacks a turn now."
     if e["type"] == "charge":
         return f"{e['actor']} charges past the line at {e['target']}."
+    if e["type"] == "reinforcement":
+        return f"{e['actor']} arrives to fight at your side."
     if e["type"] == "guard":
         return f"{e['actor']} stands over {e['target']}: attacks on them have disadvantage."
     if e["type"] == "stunned":

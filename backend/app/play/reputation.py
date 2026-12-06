@@ -234,4 +234,103 @@ def local_brief(
     notoriety = max((s["notoriety"] for s in book.values()), default=0)
     if notoriety >= 10:
         lines.append(f"The player is {fame(notoriety)} in these lands.")
+    ranks = standing_brief(store)
+    if ranks:
+        lines.append(ranks)
     return "STANDING:\n" + "\n".join(lines) if lines else ""
+
+
+# ---- what standing earns or costs you (version 2) -----------------------------------------
+
+TITLES = [(85, "Champion of"), (60, "Sworn ally of"), (30, "Friend of")]
+ALLY_AT = 60  # a faction sends help in your fights
+ALLY_ODDS = 0.25
+WANTED_AT = -60  # a faction or town that hates you puts a price on your head
+BOUNTY_ODDS = 0.25  # per journey, while wanted
+GATES_SHUT_AT = -60  # a town that hates you won't let you in
+GUARDS_AT = -80  # guards attack on sight
+NO_QUESTS_AT = -30  # people who dislike you don't ask you for help
+FAVOURED_AT = 30  # shops show you their better wares
+FINE_RELIEF = 40  # a fine moves affinity this far toward neutral
+FINE_COOLDOWN = 7  # days between fines to the same people
+FINE_BASE = 2  # gold per point of ill will, per two levels
+
+
+def title_for(affinity: int) -> str | None:
+    for floor, label in TITLES:
+        if affinity >= floor:
+            return label
+    return None
+
+
+def titles(store: WorldStore) -> list[dict[str, Any]]:
+    """Ranks the player holds with factions that think well of them."""
+    book = _book(store)
+    out = []
+    for f in store.list_entities("faction"):
+        if f["id"] not in book:
+            continue
+        a = book[f["id"]]["affinity"]
+        label = title_for(a)
+        if label:
+            out.append({"id": f["id"], "faction": f["name"], "title": f"{label} {f['name']}", "affinity": a})
+    return sorted(out, key=lambda t: -t["affinity"])
+
+
+def allies(store: WorldStore) -> list[dict[str, Any]]:
+    """Factions that will send someone to fight beside the player."""
+    return [t for t in titles(store) if t["affinity"] >= ALLY_AT]
+
+
+def wanted_by(store: WorldStore) -> list[dict[str, Any]]:
+    """Factions and towns that hate the player enough to hunt them."""
+    book = _book(store)
+    out = []
+    for kind in ("faction", "settlement"):
+        for e in store.list_entities(kind):
+            if e["id"] in book and book[e["id"]]["affinity"] <= WANTED_AT:
+                out.append({"id": e["id"], "name": e["name"], "kind": kind, "affinity": book[e["id"]]["affinity"]})
+    return sorted(out, key=lambda w: w["affinity"])
+
+
+def fine_cost(affinity: int, level: int) -> int:
+    return max(10, -affinity * FINE_BASE * max(1, (level + 1) // 2))
+
+
+def fine_terms(store: WorldStore, entity_id: str, level: int, day: int) -> dict[str, Any] | None:
+    """What it would take to buy back some goodwill, or None if a fine doesn't apply."""
+    entity = store.get_entity(entity_id)
+    if not entity or entity["kind"] not in ("faction", "settlement"):
+        return None
+    s = standing(store, entity_id)
+    if s["affinity"] >= 0:
+        return None
+    last = int(s.get("fined_day", -FINE_COOLDOWN))
+    return {
+        "cost": fine_cost(s["affinity"], level),
+        "after": min(0, s["affinity"] + FINE_RELIEF),
+        "ready": day - last >= FINE_COOLDOWN,
+        "next_day": last + FINE_COOLDOWN,
+    }
+
+
+def pay_fine(store: WorldStore, entity_id: str, level: int, day: int) -> dict[str, Any]:
+    terms = fine_terms(store, entity_id, level, day)
+    if terms is None:
+        raise ValueError("They don't hold anything against you that gold can settle")
+    if not terms["ready"]:
+        raise ValueError(f"You paid them recently. They'll hear you out again on day {terms['next_day']}.")
+    book = _book(store)
+    _bump(store, book, entity_id, terms["after"] - standing(store, entity_id, book)["affinity"], "paid a fine", day)
+    book[entity_id]["fined_day"] = day
+    store.set_meta("reputation", book)
+    return terms
+
+
+def standing_brief(store: WorldStore) -> str:
+    """Titles and bounties, for the DM: people treat a Champion and a wanted outlaw differently."""
+    lines = [f"The player is {t['title']}." for t in titles(store)[:3]]
+    wanted = wanted_by(store)[:3]
+    if wanted:
+        lines.append("Wanted by: " + ", ".join(w["name"] for w in wanted) + ". Their people may try to seize the player.")
+    return " ".join(lines)

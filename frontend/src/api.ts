@@ -208,7 +208,7 @@ export interface Shop {
   specials_written: boolean;
   can_write_specials: boolean;
   sell_prices: Record<string, number>;
-  terms?: { affinity: number; tier: string; buy: number; sell: number };
+  terms?: { affinity: number; tier: string; buy: number; sell: number; haggled?: boolean; deal?: number };
 }
 
 export interface SaveSlot {
@@ -234,6 +234,30 @@ export interface Standing {
   notoriety: number;
   fame: string;
   history: { day: number; change: number; note: string }[];
+  title?: string | null;
+  wanted?: boolean;
+  fine?: FineTerms | null;
+}
+
+export interface FineTerms {
+  cost: number;
+  after: number;
+  ready: boolean;
+  next_day: number;
+}
+
+export interface Title {
+  id: string;
+  faction: string;
+  title: string;
+  affinity: number;
+}
+
+export interface Wanted {
+  id: string;
+  name: string;
+  kind: "faction" | "settlement";
+  affinity: number;
 }
 
 export interface CompanionInfo {
@@ -431,6 +455,8 @@ export interface PlayState {
   leveling: Leveling | null;
   recap: string | null;
   quests: Quest[];
+  titles?: Title[];
+  wanted?: Wanted[];
   messages: PlayMessage[];
 }
 
@@ -608,6 +634,13 @@ export const api = {
     call<{ state: PlayState; shop: Shop }>(`/api/worlds/${worldId}/play/shop/${action}`, {
       method: "POST",
       body: JSON.stringify({ item_id: itemId, qty }),
+    }),
+  haggle: (worldId: string) =>
+    call<{ state: PlayState; shop: Shop }>(`/api/worlds/${worldId}/play/shop/haggle`, { method: "POST" }),
+  payFine: (worldId: string, entityId: string) =>
+    call<{ state: PlayState; standing: Standing[] }>(`/api/worlds/${worldId}/play/standing/fine`, {
+      method: "POST",
+      body: JSON.stringify({ entity_id: entityId }),
     }),
   shopSpecials: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop/specials`, { method: "POST" }),
   findCompanion: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/companion/find`, { method: "POST" }),

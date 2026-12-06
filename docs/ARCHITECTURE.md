@@ -331,7 +331,7 @@ Version 2 stages (plan approved December 2026), one pull request each:
    warms to you. People the DM names for the first time (`new_people`) become NPC
    entities with a codex entry (source `play`), so quest givers can be matched and
    remembered. A new story clears the log; met NPCs stay in the world.
-5. **Party of two companions** (this stage): up to two companions. One DM call still
+5. **Party of two companions** (done): up to two companions. One DM call still
    returns a reaction per companion (`companions`, matched by name), and with two each
    also nudges their view of the other (`toward_other`); bonds start from alignment, an
    ultimatum comes at -50 and at -80 the one who likes the player less walks. Each
@@ -342,7 +342,17 @@ Version 2 stages (plan approved December 2026), one pull request each:
    badly hurt friend if they're fighters (attacks on that friend have disadvantage), and
    the player can order each one: own judgment, focus a foe, or hold back (heal or ward,
    else dodge); `POST /play/combat/order` doesn't use a turn.
-6. **Reputation-gated content**; haggling
+6. **Reputation-gated content and haggling** (this stage): all code, no new model calls.
+   Factions at 30/60/85 give the titles Friend of / Sworn ally of / Champion of; at 60+
+   a sworn blade may join a fight on the party's side (25%). Towns at 30+ show an
+   uncommon item from the back room and at 60+ a rare one. Haggling is a Persuasion check
+   (DC 15, plus affinity/20 capped at +-5), once per shop per day: prices x0.9 (x0.85 on a
+   great roll) or x1.05 for the rest of the day. On the hostile side: a faction or town at
+   -60 or worse puts a price on the player's head (bounty hunters on 25% of journeys), a
+   town at -60 shuts its gates (travel stops outside), and at -80 the watch attacks once a
+   day. People at -30 or worse don't offer quests. Fines, from the Standing view, move a
+   faction or town 40 points toward neutral for 2 gold per point of ill will per two
+   levels, once a week. Titles and bounties are added to the DM's STANDING brief.
 7. **Living world**: the world ticks on every long rest; a world-creation setting decides
    whether towns and NPCs can fall while the player is away
 8. **World editor**: structured editing, map painting, regenerate one piece, export and import

@@ -1,6 +1,6 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot } from "../api";
+import { api, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
@@ -200,7 +200,12 @@ export function Play({ worldId }: { worldId: string }) {
         )}
         {panel === "standing" && (
           <div className="story-log">
-            <StandingView worldId={worldId} onClose={() => setPanel("story")} />
+            <StandingView
+              worldId={worldId}
+              gold={state.character?.gold ?? 0}
+              onState={setState}
+              onClose={() => setPanel("story")}
+            />
           </div>
         )}
         {panel === "recruit" && (
@@ -240,7 +245,14 @@ export function Play({ worldId }: { worldId: string }) {
         )}
       </section>
       <aside className="sidebar play-side">
-        <CharacterPanel worldId={worldId} pc={state.character} day={state.clock.day} leveling={state.leveling} />
+        <CharacterPanel
+          worldId={worldId}
+          pc={state.character}
+          day={state.clock.day}
+          leveling={state.leveling}
+          titles={state.titles ?? []}
+          wanted={state.wanted ?? []}
+        />
         <p className="muted small play-mode">{modeLine(state.play.difficulty, state.play.permadeath)}</p>
         {!!state.leveling?.pending && !state.combat && !over && (
           <button
@@ -897,7 +909,21 @@ function HpBar({ hp, max, label }: { hp: number; max: number; label?: string }) 
   );
 }
 
-function CharacterPanel({ worldId, pc, day, leveling }: { worldId: string; pc: Character; day: number; leveling: Leveling | null }) {
+function CharacterPanel({
+  worldId,
+  pc,
+  day,
+  leveling,
+  titles,
+  wanted,
+}: {
+  worldId: string;
+  pc: Character;
+  day: number;
+  leveling: Leveling | null;
+  titles: Title[];
+  wanted: Wanted[];
+}) {
   return (
     <div className="pc-panel">
       <div className="kind">Day {day}</div>
@@ -907,6 +933,10 @@ function CharacterPanel({ worldId, pc, day, leveling }: { worldId: string; pc: C
       <p className="muted small">
         Level {pc.level} {pc.race.name} {pc.class.name}
       </p>
+      {titles.length > 0 && <p className="pc-title">{titles[0].title}</p>}
+      {wanted.length > 0 && (
+        <p className="pc-wanted small">Wanted by {wanted.map((w) => w.name).join(", ")}</p>
+      )}
       <div className="hp-line num">
         <span>
           <strong>{pc.hp}</strong>/{pc.max_hp} HP

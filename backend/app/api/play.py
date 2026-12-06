@@ -337,3 +337,20 @@ class OrderRequest(BaseModel):
 def combat_order(world_id: str, body: OrderRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     return _sync(lambda: session.combat_order(store, body.ally_id, body.order, body.target_id))
+
+
+
+@router.post("/shop/haggle")
+def haggle(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.shop_haggle(store, dice))
+
+
+class FineRequest(BaseModel):
+    entity_id: str
+
+
+@router.post("/standing/fine")
+def fine(world_id: str, body: FineRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.pay_fine(store, body.entity_id))
