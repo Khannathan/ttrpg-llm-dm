@@ -154,7 +154,7 @@ runs per world at a time; a second click gets a 409.
 
 ## Items and shops
 
-Every item is a base type from `rules/items.py` (31 of them: weapons with a damage die and
+Every item is a base type from `rules/items.py` (30 of them: weapons with a damage die and
 properties, armor with base AC, DEX cap and training, shields, potions, everyday gear)
 plus a rarity: uncommon adds +1, rare +2 to attack and damage or to AC, and adds to the
 price. The model only ever supplies a name, the closest base type and a description.
