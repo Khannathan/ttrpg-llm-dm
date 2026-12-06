@@ -16,6 +16,7 @@ from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.play import combat as cmb
+from app.play import tactics as tac
 from app.play import companion as comp
 from app.play import reputation as rep_
 from app.play import shop
@@ -56,6 +57,8 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     play = get_play(store)
     if not play:
         raise PlayError("Start an adventure first")
+    if play.get("over"):
+        raise PlayError("This story has ended. Rewind from Saves, or begin again with another hero.")
     character = store.get_character(play["character_id"])
     if not character:
         raise PlayError("The character for this adventure was deleted")
@@ -122,6 +125,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
 
 def combat_view(c: dict[str, Any]) -> dict[str, Any]:
     fight = cmb.Combat.from_dict(c)
+    pc = next((x for x in fight.combatants if x.id == "pc"), None)
     return {
         "id": fight.id,
         "round": fight.round,
@@ -143,6 +147,17 @@ def combat_view(c: dict[str, Any]) -> dict[str, Any]:
                 "attack_name": x.attack_name,
                 "description": x.description,
                 "ward": x.ward,
+                "conditions": [
+                    {"name": c["name"], "rounds": c["rounds"], "text": tac.CONDITIONS.get(c["name"], "")}
+                    for c in x.conditions
+                ],
+                "reachable": x.side == "enemy" and pc is not None and cmb.reachable(fight, pc, x),
+                "attacks": x.attacks,
+                "band": x.band,
+                "ranged": x.ranged,
+                "out": x.out,
+                "phase": x.phase,
+                "special": x.special["label"] if x.special else None,
                 "powers": [
                     {
                         "id": p["id"],
@@ -197,11 +212,18 @@ def discover(store: WorldStore, names: list[str], text: str, turn: int) -> list[
 
 
 async def start(
-    llm: LLMService, store: WorldStore, character_id: str, restart: bool = False
+    llm: LLMService,
+    store: WorldStore,
+    character_id: str,
+    restart: bool = False,
+    difficulty: str = "normal",
+    permadeath: bool = False,
 ) -> dict[str, Any]:
     character = store.get_character(character_id)
     if not character:
         raise PlayError("No such character")
+    if character.get("dead"):
+        raise PlayError(f"{character['name']} is dead. Their story is over.")
     if get_play(store) and not restart:
         raise PlayError("An adventure is already under way in this world")
     if "powers" not in character:  # heroes made before spells and abilities existed
@@ -241,6 +263,9 @@ async def start(
             "pending_check": None,
             "combat": None,
             "suggestions": hooks,
+            "difficulty": difficulty if difficulty in cmb.DIFFICULTY else "normal",
+            "permadeath": bool(permadeath),
+            "over": False,
         },
     )
     if start_meta.get("settlement_id"):
@@ -310,7 +335,13 @@ def _new_fight(
 ) -> cmb.Combat:
     """Roll initiative for the party and the foes; the code sets how many foes there are."""
     allies = [_combat_sheet(store, c) for c in _party(store, play)]
-    return cmb.start_combat(dice, _combat_sheet(store, character), specs, allies)
+    return cmb.start_combat(
+        dice,
+        _combat_sheet(store, character),
+        specs,
+        allies,
+        difficulty=play.get("difficulty", "normal"),
+    )
 
 
 def _foe_roster(fight: cmb.Combat) -> str:
@@ -587,6 +618,9 @@ async def _end_combat(
         taken = _take_loot(store, play, character, fight, dice)
         found = f"{gold} gold" + "".join(f", {i['name']}" for i in taken)
         result = f"Victory. You gain {xp} XP and find {found}."
+        gone = [c for c in fight.combatants if c.side == "enemy" and c.out]
+        yielded = [c.name for c in gone if c.out == "surrendered"]
+        ran = [c.name for c in gone if c.out == "fled"]
         ready = lvl.status(character)
         if ready["pending"]:
             result += f" You have enough experience to reach level {ready['level'] + 1}: level up when you're ready."
@@ -595,6 +629,22 @@ async def _end_combat(
             f"and took {found} from the fallen (already settled by the game). In one short paragraph, describe "
             "the scene after the fight and one telling detail: a clue, a consequence, or something about who these "
             "foes were."
+            + (
+                f" {', '.join(yielded)} surrendered and kneel before the player, waiting to see what happens to them; "
+                "end there so the player can decide (question them, let them go, or worse)."
+                if yielded
+                else ""
+            )
+            + (f" {', '.join(ran)} fled and may spread word or return." if ran else "")
+        )
+    elif fight.status == "defeat" and play.get("permadeath"):
+        character["hp"] = 0
+        character["dead"] = True
+        play["over"] = True
+        result = f"Defeat. {character['name']} falls, and does not rise again."
+        task = (
+            f"The player character {character['name']} was killed by {foes}. This is the end of their story. "
+            "Write a short, dignified epilogue: how they fell, and what the world remembers of them."
         )
     elif fight.status == "defeat":
         lost = int(character.get("gold", 0)) // 2

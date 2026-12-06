@@ -1,6 +1,6 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatState, type Item, type Leveling, type PlayMessage, type PlayState, type SaveSlot } from "../api";
+import { api, type Character, type CombatActionKind, type CombatState, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type SaveSlot } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
@@ -18,6 +18,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
+  const [beginAgain, setBeginAgain] = useState(false);
   const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -134,9 +135,22 @@ export function Play({ worldId }: { worldId: string }) {
   };
 
   if (!state) return error ? <div className="page error">{error}</div> : <div className="page muted">Opening the adventure…</div>;
-  if (!state.active || !state.play || !state.character) {
-    return <Begin worldId={worldId} onStart={(id) => run("Setting the scene…", () => api.startPlay(worldId, id))} error={error} />;
+  if (!state.active || !state.play || !state.character || beginAgain) {
+    const restart = !!state.active;
+    return (
+      <Begin
+        worldId={worldId}
+        restart={restart}
+        busy={!!busy}
+        onCancel={restart ? () => setBeginAgain(false) : undefined}
+        onStart={async (id, difficulty, permadeath) => {
+          if (await run("Setting the scene…", () => api.startPlay(worldId, id, restart, difficulty, permadeath))) setBeginAgain(false);
+        }}
+        error={error}
+      />
+    );
   }
+  const over = !!state.play.over;
 
   return (
     <div className="play-layout">
@@ -197,19 +211,24 @@ export function Play({ worldId }: { worldId: string }) {
               autos={autos}
               onRewind={busy ? undefined : rewind}
             />
-            <Composer
-              state={state}
-              busy={busy}
-              error={error}
-              onSay={(text) => run("The DM is writing…", () => api.act(worldId, text), text)}
-              onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
-            />
+            {over ? (
+              <StoryOver name={state.character.name} onRewind={() => setPanel("saves")} onBegin={() => setBeginAgain(true)} />
+            ) : (
+              <Composer
+                state={state}
+                busy={busy}
+                error={error}
+                onSay={(text) => run("The DM is writing…", () => api.act(worldId, text), text)}
+                onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
+              />
+            )}
           </>
         )}
       </section>
       <aside className="sidebar play-side">
         <CharacterPanel worldId={worldId} pc={state.character} day={state.clock.day} leveling={state.leveling} />
-        {!!state.leveling?.pending && !state.combat && (
+        <p className="muted small play-mode">{modeLine(state.play.difficulty, state.play.permadeath)}</p>
+        {!!state.leveling?.pending && !state.combat && !over && (
           <button
             className="btn btn-primary level-cta"
             aria-pressed={panel === "level"}
@@ -219,7 +238,7 @@ export function Play({ worldId }: { worldId: string }) {
           </button>
         )}
         <div className="side-actions">
-          {!!state.character.powers?.length && !state.combat && (
+          {!!state.character.powers?.length && !state.combat && !over && (
             <button className="btn" aria-pressed={panel === "abilities"} onClick={() => setPanel(panel === "abilities" ? "story" : "abilities")}>
               Spells and abilities
             </button>
@@ -233,18 +252,18 @@ export function Play({ worldId }: { worldId: string }) {
           <button className="btn" aria-pressed={panel === "standing"} onClick={() => setPanel(panel === "standing" ? "story" : "standing")}>
             Your standing
           </button>
-          {state.character.location?.settlement_id && !state.combat && (
+          {state.character.location?.settlement_id && !state.combat && !over && (
             <button className="btn" aria-pressed={panel === "shop"} onClick={() => setPanel(panel === "shop" ? "story" : "shop")}>
               Visit the shop
             </button>
           )}
-          {state.character.location?.settlement_id && !state.combat && state.companions.length === 0 && (
+          {state.character.location?.settlement_id && !state.combat && !over && state.companions.length === 0 && (
             <button className="btn" aria-pressed={panel === "recruit"} onClick={() => setPanel(panel === "recruit" ? "story" : "recruit")}>
               {state.candidate ? `Talk to ${state.candidate.name}` : "Look for a companion"}
             </button>
           )}
         </div>
-        {state.combat ? (
+        {over ? null : state.combat ? (
           <CombatPanel
             fight={state.combat}
             busy={!!busy}
@@ -277,52 +296,133 @@ export function Play({ worldId }: { worldId: string }) {
 
 // ---- before the adventure -----------------------------------------------------
 
-function Begin({ worldId, onStart, error }: { worldId: string; onStart: (id: string) => void; error: string | null }) {
+const DIFFICULTIES: { key: Difficulty; name: string; text: string }[] = [
+  { key: "story", name: "Story", text: "Smaller fights. For when you're here for the tale." },
+  { key: "normal", name: "Normal", text: "Fights a lone hero usually wins, and bosses that can kill." },
+  { key: "hard", name: "Hard", text: "More foes and tougher ones. Plan, retreat, rest." },
+];
+
+function modeLine(difficulty: Difficulty | undefined, permadeath: boolean | undefined) {
+  const name = DIFFICULTIES.find((d) => d.key === (difficulty ?? "normal"))?.name ?? "Normal";
+  return `${name} difficulty${permadeath ? ", one life" : ""}`;
+}
+
+function Begin({
+  worldId,
+  restart,
+  busy,
+  onStart,
+  onCancel,
+  error,
+}: {
+  worldId: string;
+  restart: boolean;
+  busy: boolean;
+  onStart: (id: string, difficulty: Difficulty, permadeath: boolean) => void;
+  onCancel?: () => void;
+  error: string | null;
+}) {
   const [list, setList] = useState<Character[] | null>(null);
   const [pick, setPick] = useState<string | null>(null);
+  const [difficulty, setDifficulty] = useState<Difficulty>("normal");
+  const [permadeath, setPermadeath] = useState(false);
   useEffect(() => {
     api.characters(worldId).then((cs) => {
       const players = cs.filter((c) => c.owner === "player");
       setList(players);
-      if (players.length) setPick(players[players.length - 1].id);
+      const living = players.filter((c) => !c.dead);
+      if (living.length) setPick(living[living.length - 1].id);
     });
   }, [worldId]);
 
   if (!list) return <div className="page muted">Gathering your heroes…</div>;
+  const living = list.filter((c) => !c.dead);
   return (
     <div className="page">
       <div className="measure">
-        <h1>Who sets out?</h1>
-        {list.length === 0 ? (
+        <h1>{restart ? "Begin a new story" : "Who sets out?"}</h1>
+        {living.length === 0 ? (
           <>
-            <p className="lede">You'll need a hero first.</p>
-            <a className="btn btn-primary" href={`#/world/${worldId}/characters/new`}>
-              Create a character
-            </a>
+            <p className="lede">{list.length ? "Every hero in this world has fallen. Make a new one." : "You'll need a hero first."}</p>
+            <p className="begin-row">
+              <a className="btn btn-primary" href={`#/world/${worldId}/characters/new`}>
+                Create a character
+              </a>
+              {onCancel && (
+                <button className="btn" onClick={onCancel}>
+                  Back to the story
+                </button>
+              )}
+            </p>
           </>
         ) : (
           <>
-            <p className="lede">Pick your hero. The DM opens with the scene written when this world was made.</p>
+            <p className="lede">
+              {restart
+                ? "This starts over from the world's opening scene. The story so far stays in your saves."
+                : "Pick your hero. The DM opens with the scene written when this world was made."}
+            </p>
             <div className="pick-list" role="radiogroup" aria-label="Character">
               {list.map((c) => (
-                <label key={c.id} className="pick" data-selected={pick === c.id || undefined}>
-                  <input type="radio" name="hero" checked={pick === c.id} onChange={() => setPick(c.id)} />
+                <label key={c.id} className="pick" data-selected={pick === c.id || undefined} data-dead={c.dead || undefined}>
+                  <input type="radio" name="hero" checked={pick === c.id} disabled={c.dead} onChange={() => setPick(c.id)} />
                   <span className="pick-name">{c.name}</span>
                   <span className="pick-facts">
-                    Level {c.level} {c.race.name} {c.class.name}
+                    {c.dead ? "Fallen" : `Level ${c.level} ${c.race.name} ${c.class.name}`}
                   </span>
                 </label>
               ))}
             </div>
+            <fieldset className="begin-settings">
+              <legend>How hard should fights be?</legend>
+              <div className="pick-list" role="radiogroup" aria-label="Difficulty">
+                {DIFFICULTIES.map((d) => (
+                  <label key={d.key} className="pick" data-selected={difficulty === d.key || undefined}>
+                    <input type="radio" name="difficulty" checked={difficulty === d.key} onChange={() => setDifficulty(d.key)} />
+                    <span className="pick-name">{d.name}</span>
+                    <span className="pick-facts">{d.text}</span>
+                  </label>
+                ))}
+              </div>
+              <label className="check-row">
+                <input type="checkbox" checked={permadeath} onChange={(e) => setPermadeath(e.target.checked)} />
+                <span>
+                  <strong>One life.</strong> If your hero falls in battle, they die and this story ends. Saves can still take you back.
+                  Without it, a lost fight leaves you beaten, robbed and alive.
+                </span>
+              </label>
+            </fieldset>
             {error && <div className="error">{error}</div>}
             <p className="begin-row">
-              <button className="btn btn-primary" disabled={!pick} onClick={() => pick && onStart(pick)}>
+              <button className="btn btn-primary" disabled={!pick || busy} onClick={() => pick && onStart(pick, difficulty, permadeath)}>
                 Begin the adventure
               </button>
+              {onCancel && (
+                <button className="btn" onClick={onCancel}>
+                  Back to the story
+                </button>
+              )}
             </p>
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function StoryOver({ name, onRewind, onBegin }: { name: string; onRewind: () => void; onBegin: () => void }) {
+  return (
+    <div className="story-over" role="status">
+      <h2>{name}'s story is over</h2>
+      <p>They died in battle. Go back to a save from before the fight, or begin again with another hero.</p>
+      <p className="begin-row">
+        <button className="btn btn-primary" onClick={onRewind}>
+          Rewind from a save
+        </button>
+        <button className="btn" onClick={onBegin}>
+          Begin with another hero
+        </button>
+      </p>
     </div>
   );
 }
@@ -548,6 +648,7 @@ function CombatLine({ m, fresh }: { m: PlayMessage; fresh: boolean }) {
             {d.damage ? <DiceMath roll={d.damage} extra={d.crit_extra} /> : null}{" "}
             <strong className="num">{d.damage_total}</strong> damage
             {d.target_down && <span className="down"> · {d.target} falls</span>}
+            {d.rider && <Rider name={d.target} r={d.rider} />}
           </>
         ) : (
           <span className="muted">miss</span>
@@ -606,13 +707,26 @@ function CombatLine({ m, fresh }: { m: PlayMessage; fresh: boolean }) {
                 </>
               )}
               {t.down && <span className="down"> · falls</span>}
+              {t.condition && <span className="cond"> · now {t.condition}</span>}
+              {t.rider && <Rider name="" r={t.rider} />}
             </li>
           ))}
         </ul>
       </div>
     );
   }
-  return <p className="msg-combat">{m.text}</p>;
+  const loud = ["special", "phase", "morale", "charge"].includes(d.type);
+  return <p className={`msg-combat${loud ? ` event ev-${d.type}` : ""}${fresh ? " fresh" : ""}`}>{m.text}</p>;
+}
+
+function Rider({ name, r }: { name: string; r: { label: string; condition: string; save: any; dc: number; saved: boolean } }) {
+  return (
+    <span className="cond">
+      {" "}
+      · {r.label}: {name ? `${name} ` : ""}saves <DiceMath roll={r.save} /> <span className="muted">vs DC {r.dc}</span>{" "}
+      {r.saved ? "and shrugs it off" : <strong>{`and is ${r.condition}`}</strong>}
+    </span>
+  );
 }
 
 // ---- what the player says ------------------------------------------------------
@@ -767,7 +881,7 @@ function CombatPanel({
   fight: CombatState;
   busy: boolean;
   potion: Item | null;
-  onAction: (action: "attack" | "dodge" | "flee" | "ability", target?: string, ability?: string) => void;
+  onAction: (action: CombatActionKind, target?: string, ability?: string) => void;
   onPotion: (itemId: string) => void;
 }) {
   const byId = Object.fromEntries(fight.combatants.map((c) => [c.id, c]));
@@ -779,6 +893,7 @@ function CombatPanel({
   }, [enemies, target]);
   const myTurn = fight.current === "pc";
   const me = byId["pc"];
+  const foe = target ? byId[target] : undefined;
   const allies = fight.combatants.filter((c) => c.side === "party" && c.alive);
   // Heals and wards go to whoever needs them most.
   const hurt = allies.some((c) => c.hp < c.max_hp);
@@ -812,13 +927,26 @@ function CombatPanel({
         })}
       </ol>
       <div className="combat-actions">
-        <button
-          className="btn btn-primary attack"
-          disabled={busy || !myTurn || !target}
-          onClick={() => onAction("attack", target ?? undefined)}
-        >
-          Attack {target ? byId[target]?.name : ""}
-        </button>
+        {foe && !foe.reachable ? (
+          <button
+            className="btn btn-primary attack"
+            disabled={busy || !myTurn}
+            onClick={() => onAction("charge", foe.id)}
+            title="Push past the front line to reach them. This first blow has disadvantage."
+          >
+            Charge {foe.name}
+          </button>
+        ) : (
+          <button
+            className="btn btn-primary attack"
+            disabled={busy || !myTurn || !foe}
+            onClick={() => onAction("attack", foe?.id)}
+            title={me && me.attacks > 1 ? `You swing ${me.attacks} times; later swings move on if the first foe falls` : undefined}
+          >
+            Attack {foe?.name ?? ""}
+            {me && me.attacks > 1 ? <span className="muted"> ×{me.attacks}</span> : null}
+          </button>
+        )}
         <button className="btn" disabled={busy || !myTurn} onClick={() => onAction("dodge")} title="Attacks against you have disadvantage until your next turn">
           Dodge
         </button>
@@ -827,7 +955,7 @@ function CombatPanel({
         </button>
         {(me?.powers ?? []).map((p) => {
           const friendly = p.effect === "heal" || p.effect === "shield";
-          const who = friendly ? (p.area ? "everyone" : neediest?.name) : p.area ? "a group" : target ? byId[target]?.name : "";
+          const who = friendly ? (p.area ? "everyone" : neediest?.name) : p.area ? "a group" : foe?.name ?? "";
           return (
             <button
               key={p.id}
@@ -849,23 +977,37 @@ function CombatPanel({
         )}
       </div>
       {me?.resources && <ResourceLine res={me.resources} />}
-      <p className="muted small">Pick a foe in the list, then attack or use an ability. The game rolls every die; the DM tells the story when the fight ends.</p>
+      <p className="muted small">
+        Pick a foe in the list, then attack or use an ability. Foes behind the line can only be reached by a charge, a ranged weapon or a
+        spell. The game rolls every die; the DM tells the story when the fight ends.
+      </p>
     </div>
   );
 }
 
 function CombatantRow({ c }: { c: CombatState["combatants"][number] }) {
+  const state = c.out ? c.out : c.alive ? `${c.hp}/${c.max_hp}` : "down";
   return (
     <>
       <span className="init num">{c.initiative}</span>
       <span className="c-name">
         {c.name}
         {c.threat && <span className="threat"> {c.threat}</span>}
-        {c.dodging && <span className="threat"> dodging</span>}
-        {c.ward > 0 && <span className="threat"> ward {c.ward}</span>}
+        {c.alive && c.side === "enemy" && c.band === "back" && <span className="tag back"> behind the line</span>}
+        {c.alive && c.phase > 1 && <span className="tag phase"> enraged</span>}
+        {c.alive && c.special && <span className="tag special" title="A special attack this foe can use"> {c.special}</span>}
+        {c.dodging && <span className="tag"> dodging</span>}
+        {c.ward > 0 && <span className="tag"> ward {c.ward}</span>}
+        {c.alive &&
+          c.conditions.map((k) => (
+            <span key={k.name} className="tag condition" title={`${k.text} (${k.rounds} more ${k.rounds === 1 ? "round" : "rounds"})`}>
+              {" "}
+              {k.name}
+            </span>
+          ))}
       </span>
-      <span className="c-hp num">{c.alive ? `${c.hp}/${c.max_hp}` : "down"}</span>
-      <HpBar hp={c.hp} max={c.max_hp} label={`${c.name} hit points`} />
+      <span className="c-hp num">{state}</span>
+      <HpBar hp={c.out ? 0 : c.hp} max={c.max_hp} label={`${c.name} hit points`} />
     </>
   );
 }

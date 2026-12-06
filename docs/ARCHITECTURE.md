@@ -148,7 +148,7 @@ established people and places it used, and up to 3 suggestions.
   level per hero, more foes cost more, a wounded hero gets an easier fight), rolls
   initiative, and runs enemy turns. The hero's attack comes from the class role until
   items arrive in stage 6. Victory gives XP; defeat leaves the hero at 1 HP and takes half
-  their gold; fleeing is a d20 + Athletics/Acrobatics roll against 10 + 2 per extra foe.
+  their gold (or, with one-life permadeath, kills them and ends the story); fleeing is a d20 + Athletics/Acrobatics roll against 10 + 2 per extra foe.
   The DM narrates the aftermath.
 - **Travel** (`play/travel.py`) routes with A* over the stored hexes (roads cost 0.5, plains
   1, mountains 6; 6 points a day). Each day on the road rolls for an encounter: 7% per
@@ -298,7 +298,7 @@ Version 2 stages (plan approved December 2026), one pull request each:
      messages the game has already settled, like a roll); the Play page loads the DM
      model on open (`POST /api/llm/warm`); a "previously" recap from the rolling summary;
      suggestion chips worded as actions; dice faces and modifiers in rolls and combat.
-2. **Abilities and spells** (this stage): each class's list (6-12 abilities, levels 1-10) is
+2. **Abilities and spells** (done): each class's list (6-12 abilities, levels 1-10) is
    written by the DM model the first time a hero of that class is made, and kept on the
    class (`app/characters/powers.py`). The model picks name, flavour, level, an effect
    template (attack, blast, heal, shield, strike, utility), a tier and area;
@@ -308,8 +308,20 @@ Version 2 stages (plan approved December 2026), one pull request each:
    martial techniques recharge every fight. Usable in fights (`use_power`, companions
    heal the wounded and spend big spells on big fights) and outside them (heals in code,
    the rest narrated by the DM with the cost paid). Long rests restore everything.
-3. **Deeper combat**: conditions, range bands, enemy specials, morale, boss phases, balance
-   simulator; difficulty and permadeath
+3. **Deeper combat** (this stage): seven conditions (poisoned, frightened, blinded,
+   restrained, prone, stunned, burning) with advantage/disadvantage, saves and durations
+   (`app/play/tactics.py`); a front line and a back line (melee must charge, at
+   disadvantage, to reach archers while the front holds); enemy specials chosen from the
+   foe's own words (an active blast, web, roar, flash or daze that recharges on a 5-6, or
+   a venom, knockdown or fire rider on hits); morale (foes flee or surrender when half are
+   gone or their leader falls; fled foes give half XP, the DM handles the surrendered);
+   bosses enrage below half HP; abilities can carry a condition. Weapon roles (martial,
+   skirmisher, hybrid) swing twice from level 5. Foes scale with level (HP, damage,
+   attack, AC) and cost more budget as they do. Difficulty (story 0.7x, normal, hard
+   1.35x budget) and one-life permadeath are chosen when an adventure begins.
+   `tests/balance.py` plays a lone hero of each role through typical fights with the
+   companion AI; `tests/test_balance.py` keeps ordinary fights winnable and a lone boss
+   dangerous.
 4. **Quests and quest log**; NPCs met in play become codex entries
 5. **Party of two companions**; camp scenes
 6. **Reputation-gated content**; haggling

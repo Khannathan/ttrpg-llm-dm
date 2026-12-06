@@ -26,6 +26,8 @@ _live: dict[str, str] = {}
 class StartRequest(BaseModel):
     character_id: str
     restart: bool = False
+    difficulty: Literal["story", "normal", "hard"] = "normal"
+    permadeath: bool = False
 
 
 class ActRequest(BaseModel):
@@ -33,7 +35,7 @@ class ActRequest(BaseModel):
 
 
 class CombatRequest(BaseModel):
-    action: Literal["attack", "dodge", "flee", "ability"]
+    action: Literal["attack", "dodge", "flee", "ability", "charge"]
     target_id: str | None = None
     ability_id: str | None = None
 
@@ -102,7 +104,14 @@ async def start(world_id: str, body: StartRequest, request: Request) -> dict[str
     if body.restart:
         saves.autosave(store, "Before starting over")
     return await _run(
-        world_id, lambda: session.start(llm, store, body.character_id, restart=body.restart)
+        world_id, lambda: session.start(
+            llm,
+            store,
+            body.character_id,
+            restart=body.restart,
+            difficulty=body.difficulty,
+            permadeath=body.permadeath,
+        )
     )
 
 

@@ -60,7 +60,7 @@ def test_numbers_come_from_the_sheet():
     s = caster()
     spark = next(p for p in s["powers"] if p["name"] == "Spark")
     burst = next(p for p in s["powers"] if p["name"] == "Searing Burst")
-    assert abl.numbers(spark, s) == {"ability": "INT", "mod": 3, "dice": "1d10+3", "bonus": 5}
+    assert abl.numbers(spark, s) == {"ability": "INT", "mod": 3, "dc": 13, "dice": "1d10+3", "bonus": 5}
     n = abl.numbers(burst, s)
     assert n["dc"] == 13 and n["dice"] == "3d6" and n["save"] == "DEX"
     assert "Uses a 1st-tier slot" in burst["summary"]
@@ -137,7 +137,7 @@ def test_casting_in_a_fight():
 
 def test_wards_soak_damage_and_heals_cap():
     a = cmb.Combatant(id="a", name="A", side="party", hp=5, max_hp=10, ac=10, attack_bonus=0, damage="1d4", attack_name="x", init_bonus=0, ward=4)
-    assert cmb._hurt(a, 6) == 4 and a.hp == 3 and a.ward == 0
+    assert cmb._hurt(None, a, 6) == 4 and a.hp == 3 and a.ward == 0
     s = caster(level=1, role="support")
     dice, f = fight_with(s, foes=1)
     pc = f.get("pc")

@@ -32,6 +32,17 @@ class EffectKind(str, Enum):
     utility = "utility"
 
 
+class ConditionKind(str, Enum):
+    none = "none"
+    poisoned = "poisoned"
+    frightened = "frightened"
+    blinded = "blinded"
+    restrained = "restrained"
+    prone = "prone"
+    stunned = "stunned"
+    burning = "burning"
+
+
 class AbilityDraft(BaseModel):
     name: Short
     level: ClampedInt(1, 10, "Character level when it's learned")
@@ -41,6 +52,9 @@ class AbilityDraft(BaseModel):
     )
     tier: ClampedInt(0, 5, "Power: 0 at will, 1 minor, 3 major, 5 legendary")
     area: bool = Field(description="True if it affects several foes or the whole party")
+    condition: LooseEnum(ConditionKind) = Field(
+        description="A condition it can inflict on foes it hits, or none"
+    )
     description: Text(240) = Field(description="One sentence of flavour: what it looks and feels like")
 
 
@@ -75,7 +89,9 @@ def _messages(store: WorldStore, klass: dict[str, Any]) -> list[dict[str, str]]:
             f"Power source: {d.get('magic_source') or 'training and grit'}. Features: {feats[:500]}\n\n"
             f"List 8 abilities for this class from level 1 to 10: {ROLE_HINT.get(role, '')}. "
             "Give one tier 0 ability at level 1 that can be used at will. Tiers rise with level: "
-            "at most tier 1 by level 2, 2 by level 4, 3 by level 6, 4 by level 8, 5 by level 10.",
+            "at most tier 1 by level 2, 2 by level 4, 3 by level 6, 4 by level 8, 5 by level 10. "
+            "Two or three damaging abilities may leave foes with a condition that fits their flavour; "
+            "the rest use none.",
         },
     ]
 

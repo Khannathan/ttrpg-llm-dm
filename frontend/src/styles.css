@@ -1519,6 +1519,9 @@ button.combatant[aria-pressed="true"] {
 }
 .begin-row {
   margin-top: 1.5rem;
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
 }
 @media (max-width: 860px) {
   .play-side {
@@ -2133,4 +2136,80 @@ button.combatant[aria-pressed="true"] {
 }
 .abilities-view .field {
   margin-bottom: 0.8rem;
+}
+
+/* deeper combat: conditions, the front line, specials */
+.tag {
+  font-weight: 400;
+  font-size: var(--t-sm);
+  color: var(--ink-dim);
+}
+.tag.condition {
+  color: var(--seal);
+  cursor: help;
+}
+.tag.phase {
+  color: var(--seal);
+  font-style: italic;
+}
+.tag.back {
+  font-style: italic;
+}
+.tag.special {
+  color: var(--brass-dim);
+}
+.msg-combat .cond {
+  color: var(--ink-dim);
+}
+.msg-combat.event {
+  font-style: italic;
+}
+.msg-combat.ev-special,
+.msg-combat.ev-phase {
+  color: var(--seal);
+}
+.msg-combat.ev-morale {
+  color: var(--brass);
+}
+.begin-settings {
+  border: 0;
+  padding: 0;
+  margin: 2rem 0 0;
+}
+.begin-settings legend {
+  font-family: var(--serif);
+  font-size: var(--t-md);
+  margin-bottom: 0.6rem;
+}
+.check-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin-top: 1rem;
+  max-width: 62ch;
+  cursor: pointer;
+}
+.check-row input {
+  margin-top: 0.3rem;
+  accent-color: var(--brass);
+}
+.pick[data-dead] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.play-mode {
+  margin: 0.2rem 0 0.8rem;
+}
+.story-over {
+  border-top: 1px solid var(--seal);
+  padding: 1.2rem 2rem 1.6rem;
+  background: var(--panel);
+}
+.story-over h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  margin: 0 0 0.4rem;
+}
+.story-over .begin-row {
+  margin-top: 1rem;
 }
