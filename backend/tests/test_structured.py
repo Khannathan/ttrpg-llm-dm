@@ -176,3 +176,104 @@ async def test_unreachable_server_says_how_to_fix():
     with pytest.raises(LLMUnavailable, match="start its local server"):
         await svc.generate_text("dm", [{"role": "user", "content": "hi"}])
     await svc.aclose()
+
+
+# ---- thinking models ------------------------------------------------------------------
+
+
+def thinking_reply(content: str, reasoning: str, finish: str = "stop") -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "choices": [
+                {
+                    "message": {"content": content, "reasoning_content": reasoning},
+                    "finish_reason": finish,
+                }
+            ],
+            "usage": {"completion_tokens": 10},
+        },
+    )
+
+
+def loaded_worldgen():
+    respx.get(f"{BASE}/api/v1/models").mock(
+        return_value=httpx.Response(200, json=models_payload({"google/gemma-4-26b-a4b": True}))
+    )
+
+
+def test_strip_thinking_handles_gemma_and_think_tags():
+    from app.llm.structured import strip_thinking
+
+    assert strip_thinking('<|channel>thought\nLet me plan<channel|>{"a": 1}') == '{"a": 1}'
+    assert strip_thinking('<think>hm</think>\n{"a": 2}') == '{"a": 2}'
+    assert strip_thinking('half a thought</think>{"a": 3}') == '{"a": 3}'
+    assert extract_json('<|channel>thought {"x": 0} <channel|>{"a": 4}') == {"a": 4}
+
+
+@respx.mock
+async def test_answer_in_the_reasoning_field_is_used(tmp_path):
+    from app.llm.structured import ReplyLog
+
+    loaded_worldgen()
+    chat = respx.post(f"{BASE}/v1/chat/completions").mock(
+        return_value=thinking_reply("", '{"name": "Bram", "level": 2, "tags": ["a"]}')
+    )
+    log = ReplyLog(tmp_path / "replies.jsonl")
+    svc = LMStudioService(settings(), reply_log=log)
+    result = await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert result.name == "Bram" and chat.call_count == 1
+    entry = json.loads(log.path.read_text().splitlines()[0])
+    assert entry["schema"] == "Mini" and entry["content"] == "" and "Bram" in entry["reasoning"]
+
+
+@respx.mock
+async def test_out_of_tokens_while_thinking_retries_with_room_and_no_grammar(tmp_path):
+    from app.llm.structured import ReplyLog
+
+    loaded_worldgen()
+    chat = respx.post(f"{BASE}/v1/chat/completions").mock(
+        side_effect=[
+            thinking_reply("", "Let me think about races... " * 50, finish="length"),
+            thinking_reply('{"name": "Bram", "level": 9, "tags": ["a"]}', "short plan"),
+        ]
+    )
+    svc = LMStudioService(settings(), reply_log=ReplyLog(tmp_path / "r.jsonl"))
+    result = await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert result.level == 5
+    first, second = (json.loads(c.request.content) for c in chat.calls)
+    assert "response_format" in first and "response_format" not in second
+    assert second["max_tokens"] > first["max_tokens"]
+    assert "JSON schema" in second["messages"][-1]["content"]
+    # The empty reply isn't fed back to the model as if it were an answer.
+    assert all(m["role"] != "assistant" for m in second["messages"])
+
+
+@respx.mock
+async def test_empty_replies_explain_and_point_to_the_log(tmp_path):
+    from app.llm.structured import ReplyLog
+
+    loaded_worldgen()
+    respx.post(f"{BASE}/v1/chat/completions").mock(
+        return_value=thinking_reply("", "", finish="length")
+    )
+    log = ReplyLog(tmp_path / "r.jsonl")
+    svc = LMStudioService(settings(max_retries=3), reply_log=log)
+    with pytest.raises(StructuredOutputError) as err:
+        await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert "max_tokens" in str(err.value) and str(log.path) in str(err.value)
+    assert len(log.path.read_text().splitlines()) == 3
+
+
+@respx.mock
+async def test_plain_text_falls_back_to_reasoning():
+    loaded_worldgen()
+    respx.post(f"{BASE}/v1/chat/completions").mock(
+        return_value=thinking_reply("", "The tavern is warm.")
+    )
+    svc = LMStudioService(settings())
+    assert await svc.generate_text("worldgen", [{"role": "user", "content": "go"}]) == "The tavern is warm."
+    await svc.aclose()

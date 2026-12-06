@@ -88,6 +88,7 @@ From a terminal you can also use **`cli.bat`**:
 
 ```bat
 cli check                                   :: is LM Studio up, and are the models found?
+cli check --try                             :: ...and does each model answer properly?
 cli generate "a drowned empire ruled by pirate queens" --size small
 cli list                                    :: your worlds
 cli show <world-id>                         :: summary, ASCII hex map and the opening scene
@@ -121,6 +122,22 @@ model that needs no LM Studio. Its worlds are gibberish, but every feature works
 | `npcs_per_settlement` | 1–4 |
 | `notes` | Anything the world must include or avoid |
 | `seed` | Fixes the map layout |
+
+## If the model's replies fail
+
+Errors like "The model failed to produce valid RaceList" mean the model's reply couldn't
+be read. Every raw reply is saved in `data/logs/llm-replies.jsonl`, which is the file to
+look at (or send along) when that happens. `cli check --try` asks each model for a small
+test answer and says whether it worked.
+
+Gemma 4 can think before it answers. The game looks for the answer in LM Studio's
+separate reasoning field too, gives the model more room when it runs out of tokens while
+thinking, and retries without LM Studio's JSON constraint if a reply comes back empty.
+If replies still fail:
+
+- In LM Studio, turn thinking off for the model (in the model's settings) if it offers it.
+- Raise `max_tokens` and `context_length` for that model in `data/settings.json`, for
+  example 8192 and 16384, if your VRAM allows the longer context.
 
 ## Development
 
