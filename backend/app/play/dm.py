@@ -121,6 +121,44 @@ class EnemySpec(BaseModel):
     ranged: bool
 
 
+class QuestSize(str, Enum):
+    small = "small"
+    medium = "medium"
+    large = "large"
+
+
+class QuestOffer(BaseModel):
+    title: Short = Field(description="A short name for the task, e.g. 'The drowned bell'")
+    giver: Short = Field(description="Who asks: a named person, faction or town")
+    summary: Text(300) = Field(description="One or two sentences: what they want and why")
+    objectives: list[Short] = Field(
+        min_length=1, max_length=3, description="1-3 concrete steps, in order"
+    )
+    size: LooseEnum(QuestSize) = Field(
+        description="small: an errand; medium: a day or two of danger; large: a major undertaking"
+    )
+
+
+class QuestOutcome(str, Enum):
+    step_done = "step_done"
+    completed = "completed"
+    failed = "failed"
+
+
+class QuestUpdate(BaseModel):
+    quest: Short = Field(description="The title of an ACTIVE QUEST")
+    step: ClampedInt(0, 3, "The number of the step finished in this scene, or 0")
+    outcome: LooseEnum(QuestOutcome) = Field(
+        description="step_done: one step finished; completed: the whole goal is done; failed: it can no longer be done"
+    )
+
+
+class NewPerson(BaseModel):
+    name: Short
+    role: Short = Field(description="What they are, e.g. 'ferryman' or 'cult deacon'")
+    description: Text(240) = Field(description="One sentence: look and manner")
+
+
 class DMTurn(BaseModel):
     narration: Text(2500) = Field(
         description="What happens next, in second person, 1-3 short paragraphs. End where the player decides."
@@ -146,6 +184,20 @@ class DMTurn(BaseModel):
     names_used: list[Short] = Field(
         max_length=6,
         description="Established people, places and factions that appear in this narration",
+    )
+    new_people: list[NewPerson] = Field(
+        default_factory=list,
+        max_length=2,
+        description="People given a name for the first time in this narration; usually empty",
+    )
+    quest_offer: QuestOffer | None = Field(
+        None,
+        description="Only when someone asks the player to take on a task in this scene; otherwise null",
+    )
+    quest_updates: list[QuestUpdate] = Field(
+        default_factory=list,
+        max_length=2,
+        description="Progress on ACTIVE QUESTS made in this scene; usually empty",
     )
     suggestions: list[Short] = Field(
         max_length=3,
@@ -194,6 +246,16 @@ class Outcome(BaseModel):
         description="People, factions or towns whose view of the player changed; usually empty",
     )
     names_used: list[Short] = Field(max_length=6)
+    new_people: list[NewPerson] = Field(
+        default_factory=list,
+        max_length=2,
+        description="People given a name for the first time in this narration; usually empty",
+    )
+    quest_updates: list[QuestUpdate] = Field(
+        default_factory=list,
+        max_length=2,
+        description="Progress on ACTIVE QUESTS made in this scene; usually empty",
+    )
     suggestions: list[Short] = Field(
         max_length=3,
         description="2-3 short actions the player might take next, each a command that "
@@ -225,6 +287,11 @@ class Aftermath(BaseModel):
         description="People, factions or towns whose view of the player changed; usually empty",
     )
     names_used: list[Short] = Field(max_length=6)
+    quest_updates: list[QuestUpdate] = Field(
+        default_factory=list,
+        max_length=2,
+        description="Progress on ACTIVE QUESTS this fight made; usually empty",
+    )
 
 
 class PartyAftermath(Aftermath):
@@ -270,6 +337,10 @@ def system_prompt(store: WorldStore) -> str:
         "the game sets its stats. Shops and prices are run by the game: describe them, don't name prices.\n"
         "- When the player's deeds change how a person, faction or town sees them, list it in reputation. Respect the "
         "STANDING notes: people who dislike the player act like it.\n"
+        "- When someone asks the player to take on a task, fill quest_offer; the player accepts or declines in their "
+        "quest log, and the game sets the reward. Report progress on ACTIVE QUESTS in quest_updates, by step number; "
+        "mark a quest completed only when its goal is truly done.\n"
+        "- When you give someone a name for the first time, list them in new_people so the player's codex remembers them.\n"
         "- Start combat only when someone actually attacks. Name the foes and pick a threat tier; the game runs the fight.\n"
         "- Never speak or act for the player character beyond what they said they do.\n"
         "- Keep it short: 1-3 paragraphs. End at a point where the player can act.\n"
@@ -432,6 +503,7 @@ def build_messages(
             else "",
             location_brief(store, hex_),
             character_brief(character),
+            quest_brief(store),
             *[companion_text(c) for c in companions or []],
             f"STORY SO FAR:\n{summary['text']}" if summary.get("text") else "",
             "RECENT EVENTS:\n" + "\n".join(_message_line(m) for m in recent)
@@ -444,6 +516,12 @@ def build_messages(
         {"role": "system", "content": system_prompt(store)},
         {"role": "user", "content": f"{context}\n\nNOW:\n{task}"},
     ]
+
+
+def quest_brief(store: WorldStore) -> str:
+    from app.play.quests import brief  # quests.py imports this module
+
+    return brief(store)
 
 
 def companion_text(c: dict[str, Any]) -> str:

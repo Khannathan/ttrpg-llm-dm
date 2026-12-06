@@ -313,3 +313,13 @@ def part(world_id: str, body: PartRequest, request: Request) -> dict[str, Any]:
 def standing(world_id: str, request: Request) -> list[dict[str, Any]]:
     store = _ready(request, world_id)
     return _sync(lambda: session.standings(store))
+
+
+class QuestRequest(BaseModel):
+    action: Literal["accept", "decline", "abandon"]
+
+
+@router.post("/quests/{quest_id}")
+def quest(world_id: str, quest_id: str, body: QuestRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.quest_action(store, quest_id, body.action))

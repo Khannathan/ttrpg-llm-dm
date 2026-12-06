@@ -308,7 +308,7 @@ Version 2 stages (plan approved December 2026), one pull request each:
    martial techniques recharge every fight. Usable in fights (`use_power`, companions
    heal the wounded and spend big spells on big fights) and outside them (heals in code,
    the rest narrated by the DM with the cost paid). Long rests restore everything.
-3. **Deeper combat** (this stage): seven conditions (poisoned, frightened, blinded,
+3. **Deeper combat** (done): seven conditions (poisoned, frightened, blinded,
    restrained, prone, stunned, burning) with advantage/disadvantage, saves and durations
    (`app/play/tactics.py`); a front line and a back line (melee must charge, at
    disadvantage, to reach archers while the front holds); enemy specials chosen from the
@@ -322,7 +322,15 @@ Version 2 stages (plan approved December 2026), one pull request each:
    `tests/balance.py` plays a lone hero of each role through typical fights with the
    companion AI; `tests/test_balance.py` keeps ordinary fights winnable and a lone boss
    dangerous.
-4. **Quests and quest log**; NPCs met in play become codex entries
+4. **Quests and quest log** (this stage): the DM's turn can carry a `quest_offer` (title,
+   giver, 1-3 steps, size) and `quest_updates` (quest title, step number, step_done /
+   completed / failed); `app/play/quests.py` does the rest. Offers wait in the quest log
+   (meta `quests`) until the player accepts or declines, with no model call; up to 4 run at
+   once and the DM sees them as ACTIVE QUESTS. The reward is code: 75/150/300 XP and
+   15/40/100 gold per level for small/medium/large, shared XP for companions, and the giver
+   warms to you. People the DM names for the first time (`new_people`) become NPC
+   entities with a codex entry (source `play`), so quest givers can be matched and
+   remembered. A new story clears the log; met NPCs stay in the world.
 5. **Party of two companions**; camp scenes
 6. **Reputation-gated content**; haggling
 7. **Living world**: the world ticks on every long rest; a world-creation setting decides

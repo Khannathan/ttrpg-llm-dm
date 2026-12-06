@@ -1,12 +1,13 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatActionKind, type CombatState, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type SaveSlot } from "../api";
+import { api, type Character, type CombatActionKind, type CombatState, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
 import { LevelUpView } from "./LevelUp";
 import { AbilitiesView, ResourceLine } from "./Powers";
 import { SavesView } from "./Saves";
+import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 
 function signed(n: number) {
@@ -19,7 +20,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -134,6 +135,9 @@ export function Play({ worldId }: { worldId: string }) {
     }
   };
 
+  const questAct = (q: Quest, action: "accept" | "decline" | "abandon") =>
+    run(action === "accept" ? "Taking it on…" : action === "decline" ? "Declining…" : "Abandoning…", () => api.questAction(worldId, q.id, action));
+
   if (!state) return error ? <div className="page error">{error}</div> : <div className="page muted">Opening the adventure…</div>;
   if (!state.active || !state.play || !state.character || beginAgain) {
     const restart = !!state.active;
@@ -151,10 +155,13 @@ export function Play({ worldId }: { worldId: string }) {
     );
   }
   const over = !!state.play.over;
+  const quests = state.quests ?? [];
+  const underWay = quests.filter((q) => q.status === "active").length;
+  const offerWaiting = quests.some((q) => q.status === "offered");
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests" }[panel]}>
         {panel === "saves" && (
           <div className="story-log">
             <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
@@ -186,6 +193,11 @@ export function Play({ worldId }: { worldId: string }) {
             <ShopView worldId={worldId} pc={state.character} onState={setState} onClose={() => setPanel("story")} />
           </div>
         )}
+        {panel === "quests" && (
+          <div className="story-log">
+            <QuestLog quests={state.quests ?? []} busy={!!busy} onAct={questAct} onClose={() => setPanel("story")} />
+          </div>
+        )}
         {panel === "standing" && (
           <div className="story-log">
             <StandingView worldId={worldId} onClose={() => setPanel("story")} />
@@ -207,6 +219,8 @@ export function Play({ worldId }: { worldId: string }) {
               live={live}
               freshAfter={freshAfter}
               recap={recap && state.messages.length > 1 ? recapText(state) : null}
+              quests={quests}
+              onQuest={busy || over ? undefined : questAct}
               day={state.clock.day}
               autos={autos}
               onRewind={busy ? undefined : rewind}
@@ -246,6 +260,15 @@ export function Play({ worldId }: { worldId: string }) {
           <button className="btn" aria-pressed={panel === "pack"} onClick={() => setPanel(panel === "pack" ? "story" : "pack")}>
             Your pack ({(state.character.inventory ?? []).length})
           </button>
+          {(quests.length > 0 || !over) && (
+            <button
+              className={`btn${offerWaiting ? " btn-attention" : ""}`}
+              aria-pressed={panel === "quests"}
+              onClick={() => setPanel(panel === "quests" ? "story" : "quests")}
+            >
+              {`Quests${underWay ? ` (${underWay} under way)` : ""}${offerWaiting ? ", an offer waits" : ""}`}
+            </button>
+          )}
           <button className="btn" aria-pressed={panel === "saves"} onClick={() => setPanel(panel === "saves" ? "story" : "saves")}>
             Saves and rewind
           </button>
@@ -441,7 +464,11 @@ function StoryLog({
   day,
   autos,
   onRewind,
+  quests,
+  onQuest,
 }: {
+  quests: Quest[];
+  onQuest?: (q: Quest, action: "accept" | "decline" | "abandon") => void;
   messages: PlayMessage[];
   character: Character;
   pendingText: string | null;
@@ -474,6 +501,8 @@ function StoryLog({
               first={i === 0}
               fresh={m.id > freshAfter}
               onRewind={slot && onRewind ? () => onRewind(slot) : undefined}
+              quests={quests}
+              onQuest={onQuest}
             />
           );
         })}
@@ -514,14 +543,28 @@ function Message({
   first,
   fresh,
   onRewind,
+  quests,
+  onQuest,
 }: {
   m: PlayMessage;
   name: string;
   first: boolean;
   fresh: boolean;
   onRewind?: () => void;
+  quests: Quest[];
+  onQuest?: (q: Quest, action: "accept" | "decline" | "abandon") => void;
 }) {
   switch (m.kind) {
+    case "quest": {
+      // An offer still waiting for an answer gets its card right in the story.
+      const q = m.data.event === "offered" ? quests.find((x) => x.id === m.data.quest?.id && x.status === "offered") : undefined;
+      if (q && onQuest) return <QuestCard q={q} busy={false} onAct={onQuest} compact />;
+      return (
+        <p className={`msg-mark msg-quest ${m.data.event ?? ""}`}>
+          <span>{m.text}</span>
+        </p>
+      );
+    }
     case "dm":
       return (
         <div className={`msg msg-dm${first ? " narration" : ""}`}>
