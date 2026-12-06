@@ -16,6 +16,7 @@ from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.play import combat as cmb
+from app.play import tactics as tac
 from app.play import companion as comp
 from app.play import reputation as rep_
 from app.play import shop
@@ -124,6 +125,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
 
 def combat_view(c: dict[str, Any]) -> dict[str, Any]:
     fight = cmb.Combat.from_dict(c)
+    pc = next((x for x in fight.combatants if x.id == "pc"), None)
     return {
         "id": fight.id,
         "round": fight.round,
@@ -145,7 +147,12 @@ def combat_view(c: dict[str, Any]) -> dict[str, Any]:
                 "attack_name": x.attack_name,
                 "description": x.description,
                 "ward": x.ward,
-                "conditions": [c["name"] for c in x.conditions],
+                "conditions": [
+                    {"name": c["name"], "rounds": c["rounds"], "text": tac.CONDITIONS.get(c["name"], "")}
+                    for c in x.conditions
+                ],
+                "reachable": x.side == "enemy" and pc is not None and cmb.reachable(fight, pc, x),
+                "attacks": x.attacks,
                 "band": x.band,
                 "ranged": x.ranged,
                 "out": x.out,

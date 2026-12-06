@@ -280,6 +280,7 @@ export interface Character {
   location: { settlement_id: string | null; hex: [number, number] | null };
   inventory: Item[];
   companion?: CompanionInfo;
+  dead?: boolean;
   leveling?: Leveling;
   powers?: Power[];
   resources?: Resources;
@@ -364,6 +365,14 @@ export interface Combatant {
   attack_name: string;
   description: string;
   ward: number;
+  conditions: { name: string; rounds: number; text: string }[];
+  band: "front" | "back";
+  ranged: boolean;
+  reachable: boolean;
+  out: "" | "fled" | "surrendered";
+  phase: number;
+  special: string | null;
+  attacks: number;
   powers: { id: string; name: string; effect: Power["effect"]; area: boolean; summary: string; ready: boolean; why: string }[];
   resources: Resources;
 }
@@ -377,6 +386,9 @@ export interface CombatState {
   combatants: Combatant[];
 }
 
+export type Difficulty = "story" | "normal" | "hard";
+export type CombatActionKind = "attack" | "charge" | "dodge" | "flee" | "ability";
+
 export interface PlayState {
   active: boolean;
   play: {
@@ -385,6 +397,9 @@ export interface PlayState {
     mode: "explore" | "combat";
     pending_check: PendingCheck | null;
     suggestions: string[];
+    difficulty?: Difficulty;
+    permadeath?: boolean;
+    over?: boolean;
   } | null;
   character: (Character & { class_role?: string }) | null;
   combat: CombatState | null;
@@ -519,15 +534,15 @@ export const api = {
   deleteCharacter: (worldId: string, id: string) =>
     call<void>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}`, { method: "DELETE" }),
   play: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play`),
-  startPlay: (worldId: string, characterId: string, restart = false) =>
+  startPlay: (worldId: string, characterId: string, restart = false, difficulty: Difficulty = "normal", permadeath = false) =>
     call<PlayState>(`/api/worlds/${worldId}/play/start`, {
       method: "POST",
-      body: JSON.stringify({ character_id: characterId, restart }),
+      body: JSON.stringify({ character_id: characterId, restart, difficulty, permadeath }),
     }),
   act: (worldId: string, text: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/act`, { method: "POST", body: JSON.stringify({ text }) }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
-  combatAction: (worldId: string, action: "attack" | "dodge" | "flee" | "ability", targetId?: string, abilityId?: string) =>
+  combatAction: (worldId: string, action: CombatActionKind, targetId?: string, abilityId?: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/combat`, {
       method: "POST",
       body: JSON.stringify({ action, target_id: targetId ?? null, ability_id: abilityId ?? null }),
