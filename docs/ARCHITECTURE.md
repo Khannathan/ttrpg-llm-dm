@@ -224,6 +224,26 @@ a list, so version 2's three companions need no new storage; version 1 allows on
 
 `GET /api/worlds/{id}/play/standing` lists every standing you have, for the Standing view.
 
+## Saves and rewind
+
+`app/play/saves.py` copies the whole world database (story, characters, codex,
+standings, shops) into `data/worlds/<id>/saves/<save-id>.db` with SQLite's online backup,
+so a copy is consistent even while the game runs. `saves/index.json` lists them with a
+summary: day, place, hero, HP, the last DM text.
+
+- **Manual saves** are named by the player and kept until deleted (50 at most).
+- **Autosaves** are taken under the play lock just before each action the DM answers:
+  saying something, a roll, a journey, a rest, starting over. They are named after the
+  action ("“I pull the lever”"), and the last 30 are kept. Nothing is saved twice if no
+  message was added since the last autosave.
+- **Loading** (or rewinding) first autosaves the present, then copies the save over the
+  live database and brings its tables up to date, so every load can be undone. Keeping an
+  autosave turns it into a manual save.
+- The story log offers "Rewind to here" on each thing you said that has an autosave.
+
+Routes: `GET/POST /api/worlds/{id}/saves`, `POST .../saves/{save_id}/load`,
+`PATCH .../saves/{save_id}` (rename), `DELETE .../saves/{save_id}`.
+
 ## Storage
 
 `data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
@@ -245,9 +265,9 @@ Version 1 stages, one pull request each:
    combat with initiative and HP, travel on the hex map with encounters and fog, long rests
 6. **Inventory and shops** (done): code-set stats for AI-named gear, equipping, starting kits, loot and gold, potions, shops with weekly stock and special wares
 7. **One AI companion** (done): recruited in town, with goals, alignment and opinions; approval that moves with your choices; warns, then leaves; fights beside you
-8. **Reputation** (this stage): affinity and notoriety per NPC, faction and town, with
+8. **Reputation** (done): affinity and notoriety per NPC, faction and town, with
    word spreading; prices, refused trade, no recruits, and a DM briefed on how you're seen
-9. Save slots and rewind to an earlier turn
+9. **Save slots and rewind** (this stage): named saves, an autosave before every action, rewind from the story log, every load undoable
 
 Version 2: full party of three companions, a living world (off-screen faction moves,
 pass time, long rests that update lore), reputation-gated content, deeper combat, world

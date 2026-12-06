@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from app.api.lore import _ready
 from app.api.worlds import _state
 from app.llm.client import LLMError
-from app.play import session
+from app.play import saves, session
 from app.rules.dice import Dice
 
 router = APIRouter(prefix="/api/worlds/{world_id}/play", tags=["play"])
@@ -37,18 +37,28 @@ class TravelRequest(BaseModel):
     hex: tuple[int, int]
 
 
-async def _run(world_id: str, coro_fn) -> dict[str, Any]:
-    """One DM call per world at a time; a second click while the DM writes gets a 409."""
+async def _run(world_id: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
+    """One DM call per world at a time; a second click while the DM writes gets a 409.
+
+    With ``before``, the world is autosaved first so the player can rewind to this moment.
+    """
     lock = _locks.setdefault(world_id, asyncio.Lock())
     if lock.locked():
         raise HTTPException(409, "The DM is still answering")
     async with lock:
+        if before and store is not None:
+            saves.autosave(store, before)
         try:
             return await coro_fn()
         except session.PlayError as exc:
             raise HTTPException(400, str(exc)) from exc
         except LLMError as exc:
             raise HTTPException(502, f"The DM couldn't answer: {exc}") from exc
+
+
+def _clip(text: str, n: int = 70) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
 @router.get("")
@@ -60,6 +70,8 @@ def get_play(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
 @router.post("/start")
 def start(world_id: str, body: StartRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
+    if body.restart:
+        saves.autosave(store, "Before starting over")
     try:
         return session.start(store, body.character_id, restart=body.restart)
     except session.PlayError as exc:
@@ -70,14 +82,21 @@ def start(world_id: str, body: StartRequest, request: Request) -> dict[str, Any]
 async def act(world_id: str, body: ActRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(world_id, lambda: session.act(llm, dice, store, body.text))
+    return await _run(
+        world_id,
+        lambda: session.act(llm, dice, store, body.text),
+        store,
+        f"“{_clip(body.text)}”",
+    )
 
 
 @router.post("/roll")
 async def roll(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(world_id, lambda: session.roll_check(llm, dice, store))
+    return await _run(
+        world_id, lambda: session.roll_check(llm, dice, store), store, "A roll"
+    )
 
 
 @router.post("/combat")
@@ -108,7 +127,10 @@ async def travel(
     store = _ready(request, world_id)
     llm = _state(request).llm
     return await _run(
-        world_id, lambda: session.travel(llm, dice, store, list(body.hex))
+        world_id,
+        lambda: session.travel(llm, dice, store, list(body.hex)),
+        store,
+        "A journey",
     )
 
 
@@ -119,7 +141,7 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
     async def go() -> dict[str, Any]:
         return session.long_rest(store)
 
-    return await _run(world_id, go)
+    return await _run(world_id, go, store, "A long rest")
 
 
 # ---- gear and shops ----------------------------------------------------------------

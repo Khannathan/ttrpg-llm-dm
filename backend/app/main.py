@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import characters, lore, play, system, worlds
+from app.api import characters, lore, play, saves, system, worlds
 from app.config import REPO_ROOT
 from app.state import AppState
 
@@ -34,6 +34,7 @@ app.include_router(worlds.router)
 app.include_router(lore.router)
 app.include_router(characters.router)
 app.include_router(play.router)
+app.include_router(saves.router)
 
 if (UI_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=UI_DIR / "assets"), name="assets")

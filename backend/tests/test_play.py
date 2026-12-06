@@ -718,3 +718,95 @@ def test_combat_with_an_ally_in_code():
             assert fight.current.id == "pc"
             cmb.player_action(dice, fight, "attack")
         assert fight.status in ("victory", "defeat")
+
+
+# ---- saves and rewind -----------------------------------------------------------------
+
+
+def test_save_and_load_a_game(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    dm.turns.append(quiet_turn("You find a quiet inn."))
+    client.post(f"/api/worlds/{wid}/play/act", json={"text": "I look for an inn"})
+    made = client.post(f"/api/worlds/{wid}/saves", json={"name": "  At the   inn "})
+    assert made.status_code == 201, made.text
+    slot = made.json()
+    assert slot["name"] == "At the inn" and slot["kind"] == "manual"
+    assert slot["character"]["name"] == "Ysolde" and slot["day"] == 1
+    assert "quiet inn" in slot["scene"]
+
+    dm.turns.append(quiet_turn("You burn the inn down."))
+    client.post(f"/api/worlds/{wid}/play/act", json={"text": "I burn it"})
+    client.post(f"/api/worlds/{wid}/play/rest")
+    assert client.get(f"/api/worlds/{wid}/play").json()["clock"]["day"] == 2
+
+    done = client.post(f"/api/worlds/{wid}/saves/{slot['id']}/load")
+    assert done.status_code == 200, done.text
+    state = done.json()["state"]
+    assert state["clock"]["day"] == 1
+    assert state["messages"][-1]["text"] == "You find a quiet inn."
+    # Loading autosaved the present first, so the load itself can be undone.
+    names = [s["name"] for s in done.json()["saves"]]
+    assert names[0] == "Before loading “At the inn”"
+    back = client.post(f"/api/worlds/{wid}/saves/{done.json()['saves'][0]['id']}/load")
+    assert back.json()["state"]["clock"]["day"] == 2
+
+    # Rename and delete.
+    renamed = client.patch(
+        f"/api/worlds/{wid}/saves/{slot['id']}", json={"name": "Inn"}
+    ).json()
+    assert renamed["name"] == "Inn"
+    assert client.delete(f"/api/worlds/{wid}/saves/{slot['id']}").status_code == 204
+    assert slot["id"] not in [
+        s["id"] for s in client.get(f"/api/worlds/{wid}/saves").json()
+    ]
+    assert client.post(f"/api/worlds/{wid}/saves/{slot['id']}/load").status_code == 400
+
+
+def test_rewind_to_before_an_action(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    for text in ("I open the door", "I step inside", "I pull the lever"):
+        dm.turns.append(quiet_turn(f"You do it: {text}."))
+        client.post(f"/api/worlds/{wid}/play/act", json={"text": text})
+    autos = [
+        s for s in client.get(f"/api/worlds/{wid}/saves").json() if s["kind"] == "auto"
+    ]
+    assert [s["name"] for s in autos] == [
+        "“I pull the lever”",
+        "“I step inside”",
+        "“I open the door”",
+    ]
+    state = client.post(f"/api/worlds/{wid}/saves/{autos[1]['id']}/load").json()[
+        "state"
+    ]
+    texts = [m["text"] for m in state["messages"]]
+    assert "You do it: I open the door." in texts
+    assert not any("step inside" in t for t in texts)
+    # Each new action adds one autosave; a refused action twice in a row adds just one.
+    before = len(client.get(f"/api/worlds/{wid}/saves").json())
+    dm.turns.append(quiet_turn("Again."))
+    client.post(f"/api/worlds/{wid}/play/act", json={"text": "I try again"})
+    assert len(client.get(f"/api/worlds/{wid}/saves").json()) == before + 1
+    for _ in range(2):  # no check is waiting, so the roll is refused
+        assert client.post(f"/api/worlds/{wid}/play/roll").status_code == 400
+    assert len(client.get(f"/api/worlds/{wid}/saves").json()) == before + 2
+
+
+def test_autosaves_are_capped(game, monkeypatch):
+    from app.play import saves
+
+    monkeypatch.setattr(saves, "MAX_AUTO", 3)
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    for i in range(5):
+        dm.turns.append(quiet_turn(f"Step {i}."))
+        client.post(f"/api/worlds/{wid}/play/act", json={"text": f"Step {i}"})
+    listed = client.get(f"/api/worlds/{wid}/saves").json()
+    assert len(listed) == 3
+    folder = app_saves_dir(client, wid)
+    assert len(list(folder.glob("*.db"))) == 3
+
+
+def app_saves_dir(client, wid):
+    return client.app.state.app.worlds.path_for(wid).parent / "saves"

@@ -211,6 +211,20 @@ export interface Shop {
   terms?: { affinity: number; tier: string; buy: number; sell: number };
 }
 
+export interface SaveSlot {
+  id: string;
+  kind: "manual" | "auto";
+  name: string;
+  created_at: number;
+  day: number;
+  turn: number;
+  character: { name: string; level: number; hp: number; max_hp: number } | null;
+  place: string | null;
+  in_combat: boolean;
+  scene: string;
+  message_id: number;
+}
+
 export interface Standing {
   id: string;
   name: string;
@@ -472,6 +486,14 @@ export const api = {
   dropItem: (worldId: string, itemId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/drop`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
   shop: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop`),
+  saves: (worldId: string) => call<SaveSlot[]>(`/api/worlds/${worldId}/saves`),
+  saveGame: (worldId: string, name: string) =>
+    call<SaveSlot>(`/api/worlds/${worldId}/saves`, { method: "POST", body: JSON.stringify({ name }) }),
+  loadSave: (worldId: string, saveId: string) =>
+    call<{ loaded: SaveSlot; state: PlayState; saves: SaveSlot[] }>(`/api/worlds/${worldId}/saves/${saveId}/load`, { method: "POST" }),
+  renameSave: (worldId: string, saveId: string, name: string) =>
+    call<SaveSlot>(`/api/worlds/${worldId}/saves/${saveId}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  deleteSave: (worldId: string, saveId: string) => call<void>(`/api/worlds/${worldId}/saves/${saveId}`, { method: "DELETE" }),
   standing: (worldId: string) => call<Standing[]>(`/api/worlds/${worldId}/play/standing`),
   trade: (worldId: string, action: "buy" | "sell", itemId: string, qty = 1) =>
     call<{ state: PlayState; shop: Shop }>(`/api/worlds/${worldId}/play/shop/${action}`, {

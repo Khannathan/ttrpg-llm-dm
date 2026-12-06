@@ -1827,3 +1827,114 @@ button.combatant[aria-pressed="true"] {
 .standing-history .down {
   color: var(--seal);
 }
+
+/* ---- saves and rewind ------------------------------------------------------- */
+.save-new {
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+.save-new input {
+  flex: 1;
+  padding: 0.55em 0.7em;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel);
+}
+.notice {
+  color: #8fc79a;
+  margin: 0.4rem 0;
+}
+.save-list,
+.rewind-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.save-list > li,
+.rewind-list > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.save-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.save-name {
+  font-family: var(--serif);
+  font-size: var(--t-md);
+}
+.rewind-list .save-name {
+  font-size: var(--t-base);
+  font-family: var(--sans);
+}
+.save-scene {
+  margin: 0.2rem 0;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--ink-dim);
+  max-width: 60ch;
+}
+.save-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+/* The rewind timeline: a thread down the left, newest at the top. */
+.rewind-list {
+  border-left: 2px solid var(--line);
+  margin-left: 0.35rem;
+}
+.rewind-list > li {
+  position: relative;
+  padding-left: 1.1rem;
+}
+.rewind-list > li::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 1.2rem;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--table);
+  border: 2px solid var(--brass-dim);
+}
+.msg-notice {
+  color: var(--brass);
+}
+.msg-player {
+  position: relative;
+}
+.rewind-here {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--ink-dim);
+  font-size: var(--t-sm);
+  opacity: 0;
+  cursor: pointer;
+}
+.msg-player:hover .rewind-here,
+.rewind-here:focus-visible {
+  opacity: 1;
+}
+.rewind-here:hover {
+  color: var(--ink);
+  border-color: var(--ink-dim);
+}
+@media (hover: none) {
+  .rewind-here {
+    opacity: 1;
+  }
+}
