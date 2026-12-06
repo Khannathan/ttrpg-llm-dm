@@ -1,9 +1,10 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatState, type Item, type PlayMessage, type PlayState } from "../api";
+import { api, type Character, type CombatState, type Item, type PlayMessage, type PlayState, type SaveSlot } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
+import { SavesView } from "./Saves";
 import { StandingView } from "./Standing";
 
 function signed(n: number) {
@@ -15,18 +16,50 @@ export function Play({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves">("story");
+  const [autos, setAutos] = useState<SaveSlot[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const refreshSaves = () =>
+    api
+      .saves(worldId)
+      .then((l) => setAutos(l.filter((x) => x.kind === "auto")))
+      .catch(() => {});
 
   useEffect(() => {
     api.play(worldId).then(setState).catch((e) => setError(e.message));
+    refreshSaves();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId]);
+
+  const loaded = (s: PlayState, slot: SaveSlot) => {
+    setState(s);
+    setPanel("story");
+    setNotice(
+      `${slot.kind === "auto" ? "Rewound" : `Loaded “${slot.name}”`}. Changed your mind? The game you left is at the top of the rewind list in Saves.`,
+    );
+    refreshSaves();
+  };
+  const rewind = async (slot: SaveSlot) => {
+    setBusy("Rewinding…");
+    setError(null);
+    try {
+      const done = await api.loadSave(worldId, slot.id);
+      loaded(done.state, done.loaded);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const run = async (label: string, fn: () => Promise<PlayState>, said?: string) => {
     setBusy(label);
     setError(null);
     setPendingText(said ?? null);
+    setNotice(null);
     try {
       setState(await fn());
+      refreshSaves();
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -44,7 +77,12 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves" }[panel]}>
+        {panel === "saves" && (
+          <div className="story-log">
+            <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
+          </div>
+        )}
         {panel === "pack" && (
           <div className="story-log">
             <Pack
@@ -73,7 +111,15 @@ export function Play({ worldId }: { worldId: string }) {
         )}
         {panel === "story" && (
           <>
-            <StoryLog messages={state.messages} character={state.character} pendingText={pendingText} busy={busy} />
+            <StoryLog
+              messages={state.messages}
+              character={state.character}
+              pendingText={pendingText}
+              busy={busy}
+              notice={notice}
+              autos={autos}
+              onRewind={busy ? undefined : rewind}
+            />
             <Composer
               state={state}
               busy={busy}
@@ -89,6 +135,9 @@ export function Play({ worldId }: { worldId: string }) {
         <div className="side-actions">
           <button className="btn" aria-pressed={panel === "pack"} onClick={() => setPanel(panel === "pack" ? "story" : "pack")}>
             Your pack ({(state.character.inventory ?? []).length})
+          </button>
+          <button className="btn" aria-pressed={panel === "saves"} onClick={() => setPanel(panel === "saves" ? "story" : "saves")}>
+            Saves and rewind
           </button>
           <button className="btn" aria-pressed={panel === "standing"} onClick={() => setPanel(panel === "standing" ? "story" : "standing")}>
             Your standing
@@ -194,12 +243,20 @@ function StoryLog({
   character,
   pendingText,
   busy,
+  notice,
+  autos,
+  onRewind,
 }: {
   messages: PlayMessage[];
   character: Character;
   pendingText: string | null;
   busy: string | null;
+  notice: string | null;
+  autos: SaveSlot[];
+  onRewind?: (slot: SaveSlot) => void;
 }) {
+  // The autosave taken just before each thing the player said.
+  const before = new Map(autos.map((a) => [a.message_id, a]));
   const end = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -208,9 +265,19 @@ function StoryLog({
   return (
     <div className="story-log" aria-live="polite">
       <div className="story-col">
-        {messages.map((m, i) => (
-          <Message key={m.id} m={m} name={character.name} first={i === 0} />
-        ))}
+        {messages.map((m, i) => {
+          const slot = m.kind === "player" && i > 0 ? before.get(messages[i - 1].id) : undefined;
+          return (
+            <Message
+              key={m.id}
+              m={m}
+              name={character.name}
+              first={i === 0}
+              onRewind={slot && onRewind ? () => onRewind(slot) : undefined}
+            />
+          );
+        })}
+        {notice && <p className="msg-mark msg-notice"><span>{notice}</span></p>}
         {pendingText && (
           <div className="msg msg-player">
             <span className="speaker">{character.name}</span>
@@ -224,7 +291,7 @@ function StoryLog({
   );
 }
 
-function Message({ m, name, first }: { m: PlayMessage; name: string; first: boolean }) {
+function Message({ m, name, first, onRewind }: { m: PlayMessage; name: string; first: boolean; onRewind?: () => void }) {
   switch (m.kind) {
     case "dm":
       return (
@@ -238,6 +305,11 @@ function Message({ m, name, first }: { m: PlayMessage; name: string; first: bool
         <div className="msg msg-player">
           <span className="speaker">{name}</span>
           <p>{m.text}</p>
+          {onRewind && (
+            <button className="rewind-here" onClick={onRewind} title="Go back to just before you did this">
+              Rewind to here
+            </button>
+          )}
         </div>
       );
     case "roll":
