@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 from app.rules.dice import Dice
+from app.rules.items import average, equipped, weapon_profile
 
 Threat = Literal["minion", "standard", "elite", "boss"]
 
@@ -102,7 +103,26 @@ class Combat:
 
 
 def player_attack_profile(sheet: dict[str, Any]) -> dict[str, Any]:
-    """How a character fights before they have gear: derived from their class role."""
+    """How a character fights: their wielded weapon, or their class's knack if that's better.
+
+    A caster's spell usually beats the staff in their hand; a fighter's sword beats
+    bare instinct. The better average hit wins.
+    """
+    innate = innate_attack(sheet)
+    weapon = equipped(sheet.get("inventory", []), "weapon")
+    if not weapon:
+        return innate
+    armed = weapon_profile(sheet, weapon)
+    score = lambda p: (average(p["damage"]), p["attack_bonus"])
+    return (
+        armed
+        if score(armed) >= score(innate) or sheet.get("class_role") != "caster"
+        else innate
+    )
+
+
+def innate_attack(sheet: dict[str, Any]) -> dict[str, Any]:
+    """How a character fights without gear: derived from their class role."""
     abil = sheet["abilities"]
     mod = lambda a: abil[a]["mod"]
     role = sheet.get("class_role") or "martial"
@@ -374,6 +394,30 @@ def player_action(
     advance_to_player(dice, combat)
 
 
+def use_item(dice: Dice, combat: Combat, item_name: str, heal: str) -> int:
+    """Drink a potion on your turn: heal, then the enemies act. Returns HP healed."""
+    if combat.status != "active":
+        raise ValueError("The fight is over")
+    actor = combat.current
+    if actor.side != "party":
+        raise ValueError("It isn't your turn")
+    roll = dice.roll(heal)
+    healed = min(roll.total, actor.max_hp - actor.hp)
+    actor.hp += healed
+    combat.log.append(
+        {
+            "type": "item",
+            "actor": actor.name,
+            "item": item_name,
+            "roll": roll.to_dict(),
+            "healed": healed,
+        }
+    )
+    _next_turn(combat)
+    advance_to_player(dice, combat)
+    return healed
+
+
 def describe_log_entry(e: dict[str, Any]) -> str:
     """One line of plain text for the play log."""
     if e["type"] == "initiative":
@@ -396,4 +440,6 @@ def describe_log_entry(e: dict[str, Any]) -> str:
         r = e["roll"]
         outcome = "gets away!" if e["success"] else "can't break away."
         return f"{e['actor']} tries to flee: {r['detail']} vs DC {e['dc']}, {outcome}"
+    if e["type"] == "item":
+        return f"{e['actor']} uses {e['item']}: {e['roll']['detail']}, healing {e['healed']} HP."
     return str(e)

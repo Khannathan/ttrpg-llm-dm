@@ -28,6 +28,9 @@ _WORDS = (
 # Flags the fake DM should raise only sometimes, so offline play isn't a fight every turn.
 _FLAG_ODDS = {"start_combat": 0.15, "needs_check": 0.4}
 
+# Lists the fake DM should usually leave empty (most scenes hand out nothing).
+_SPARSE_LISTS = {"items_found": 0.15, "loot": 0.6}
+
 _NAME_HINTS = ("name", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
 
 
@@ -72,6 +75,8 @@ class FakeLLMService:
         if kind == "object":
             return {k: self._fill(v, k) for k, v in node.get("properties", {}).items()}
         if kind == "array":
+            if key in _SPARSE_LISTS and self.rng.random() > _SPARSE_LISTS[key]:
+                return []
             lo = node.get("minItems", 1)
             hi = node.get("maxItems", lo + 2)
             return [self._fill(node["items"], key) for _ in range(self.rng.randint(lo, max(lo, min(hi, lo + 3))))]

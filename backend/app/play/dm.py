@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from app.domain import ClampedInt
 from app.llm.structured import LLMService
 from app.rules.character import ABILITIES, SKILLS
+from app.rules.items import BASES, describe_stats
 from app.storage.world_store import WorldStore
 from app.worldgen.hexmap import hex_distance
 from app.worldgen.schemas import LooseEnum, Short, Text
@@ -73,6 +74,21 @@ class Threat(str, Enum):
     boss = "boss"
 
 
+ItemBase = Enum("ItemBase", {b: b for b in BASES}, type=str)  # type: ignore[misc]
+
+
+class FoundItem(BaseModel):
+    name: Short = Field(
+        description="Its name in the world, e.g. 'Grandmother's bone-handled knife'"
+    )
+    base: LooseEnum(ItemBase) = Field(
+        description="The kind of item; the game sets its stats from this"
+    )
+    description: Text(300) = Field(
+        description="One or two sentences: look, history, who made it"
+    )
+
+
 class CheckRequest(BaseModel):
     skill: LooseEnum(CheckSkill) = Field(
         description="The skill (or plain ability) being tested"
@@ -113,6 +129,10 @@ class DMTurn(BaseModel):
     enemies: list[EnemySpec] = Field(
         max_length=4, description="Who fights; empty unless start_combat"
     )
+    items_found: list[FoundItem] = Field(
+        max_length=2,
+        description="Items the player actually picks up or is handed in this scene. Usually empty. No gold.",
+    )
     names_used: list[Short] = Field(
         max_length=6,
         description="Established people, places and factions that appear in this narration",
@@ -126,8 +146,19 @@ class Outcome(BaseModel):
     """The DM's narration of something the code already decided (a roll result, a fight's end)."""
 
     narration: Text(2000)
+    loot: list[FoundItem] = Field(
+        max_length=2, description="Items worth taking from the fallen foes, if any"
+    )
     names_used: list[Short] = Field(max_length=6)
     suggestions: list[Short] = Field(max_length=3)
+
+
+class ShopSpecials(BaseModel):
+    items: list[FoundItem] = Field(
+        min_length=1,
+        max_length=3,
+        description="Unusual wares, each with a name and story",
+    )
 
 
 class StorySummary(BaseModel):
@@ -156,7 +187,9 @@ def system_prompt(store: WorldStore) -> str:
         "RULES YOU MUST FOLLOW:\n"
         "- Never decide the result of an uncertain action yourself. Set needs_check and describe the attempt, "
         "stopping before the outcome. The game rolls the dice.\n"
-        "- Never roll dice, state hit points, deal damage numbers, or give the player items or gold. The game does that.\n"
+        "- Never roll dice, state hit points, deal damage numbers, or hand out gold. The game does that.\n"
+        "- List an item in items_found only when the player really takes or is given it; pick the closest kind and "
+        "the game sets its stats. Shops and prices are run by the game: describe them, don't name prices.\n"
         "- Start combat only when someone actually attacks. Name the foes and pick a threat tier; the game runs the fight.\n"
         "- Never speak or act for the player character beyond what they said they do.\n"
         "- Keep it short: 1-3 paragraphs. End at a point where the player can act.\n"
@@ -258,9 +291,21 @@ def character_brief(c: dict[str, Any]) -> str:
     return (
         f"PLAYER CHARACTER: {c['name']} ({c.get('pronouns') or 'they/them'}), level {c.get('level', 1)} "
         f"{c['race']['name']} {c['class']['name']}, {c.get('alignment', '')}. HP {c['hp']}/{c['max_hp']}, "
-        f"AC {c['armor_class']}. {abil}. Trained in: {trained}. Features: {feats}.\n"
+        f"AC {c['armor_class']}, {c.get('gold', 0)} gold. {abil}. Trained in: {trained}. Features: {feats}.\n"
+        f"{gear_brief(c)}\n"
         f"Personality: {(c.get('personality') or '')[:240]}\nBackstory: {(c.get('backstory') or '')[:400]}"
     )
+
+
+def gear_brief(c: dict[str, Any]) -> str:
+    inv = c.get("inventory", [])
+    worn = [f"{i['name']} ({describe_stats(i)})" for i in inv if i["equipped"]]
+    pack = [
+        f"{i['name']}" + (f" x{i['qty']}" if i["qty"] > 1 else "")
+        for i in inv
+        if not i["equipped"]
+    ]
+    return f"Equipped: {', '.join(worn) or 'nothing'}. Pack: {', '.join(pack[:12]) or 'empty'}."
 
 
 def _message_line(m: dict[str, Any]) -> str:

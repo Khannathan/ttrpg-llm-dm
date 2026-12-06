@@ -15,6 +15,7 @@ from typing import Any
 
 from app.llm.structured import LLMService
 from app.play import combat as cmb
+from app.play import shop
 from app.play.dm import (
     DMTurn,
     check_label,
@@ -24,6 +25,7 @@ from app.play.dm import (
     maybe_summarize,
 )
 from app.play.travel import Terrain, reveal_route, roll_encounter
+from app.rules import items as itm
 from app.rules.dice import Dice
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
@@ -178,6 +180,10 @@ def start(
         0,
     )
     character["hp"] = character["max_hp"]
+    if not character.get("inventory") and not character.get("kit_given"):
+        character.update(_combat_sheet(store, character))  # heroes made before stage 6
+        itm.starting_kit(character)
+    character["kit_given"] = True
     character["location"] = {
         "settlement_id": start_meta.get("settlement_id"),
         "hex": start_meta.get("hex"),
@@ -230,6 +236,7 @@ def _apply_turn(
     store.add_message("dm", turn.narration, data, play["turn"])
     discover(store, turn.names_used, turn.narration, play["turn"])
     play["suggestions"] = [s for s in turn.suggestions if s][:3]
+    _take_items(store, play, character, turn.items_found, "found")
     if (
         allow_combat
         and turn.start_combat
@@ -251,6 +258,59 @@ def _apply_turn(
     return None
 
 
+FIND_PRICE_LIMIT = 75  # a found item worth more than this is the DM getting generous
+
+
+def _take_items(
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    found: list[Any],
+    source: str,
+    rarities: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Add items the DM described, with stats from the item rules. Returns what was added."""
+    added = []
+    for i, f in enumerate(found[:2]):
+        base = f.base.value
+        rarity = (rarities or [])[i] if rarities and i < len(rarities) else "common"
+        if source == "found" and itm.BASES[base]["price"] > FIND_PRICE_LIMIT:
+            continue
+        item = itm.add_item(
+            character, itm.make_item(base, f.name, rarity, f.description, source=source)
+        )
+        added.append(item)
+    if added:
+        names = ", ".join(
+            a["name"] + (f" ({a['rarity']})" if a["rarity"] != "common" else "")
+            for a in added
+        )
+        store.add_message(
+            "loot",
+            f"You take: {names}.",
+            {"items": [a["id"] for a in added]},
+            play["turn"],
+        )
+    return added
+
+
+LOOT_GOLD = {"minion": "1d6", "standard": "2d6", "elite": "4d6+10", "boss": "10d10+20"}
+
+
+def _loot_rarities(dice: Dice, fight: cmb.Combat) -> list[str]:
+    """Better foes carry better gear: a boss always has something special."""
+    tiers = [c.threat for c in fight.combatants if c.side == "enemy" and c.threat]
+    out = []
+    for _ in range(2):
+        if "boss" in tiers:
+            out.append("rare" if dice.roll("1d4").total == 4 else "uncommon")
+        elif "elite" in tiers and dice.roll("1d10").total >= 8:
+            out.append("uncommon")
+        else:
+            out.append("common")
+    return out
+
+
 def _log_combat(
     store: WorldStore, play: dict[str, Any], fight: cmb.Combat, start_at: int
 ) -> None:
@@ -269,17 +329,26 @@ async def _end_combat(
     play: dict[str, Any],
     character: dict[str, Any],
     fight: cmb.Combat,
+    dice: Dice | None = None,
 ) -> None:
     """Settle the fight's results in code, then let the DM narrate the aftermath."""
     foes = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
     if fight.status == "victory":
         xp = fight.xp_total
         character["xp"] = int(character.get("xp", 0)) + xp
-        result = f"Victory. You gain {xp} XP."
+        dice = dice or Dice()
+        gold = sum(
+            dice.roll(LOOT_GOLD[c.threat]).total
+            for c in fight.combatants
+            if c.side == "enemy" and c.threat
+        )
+        character["gold"] = int(character.get("gold", 0)) + gold
+        result = f"Victory. You gain {xp} XP and find {gold} gold."
         task = (
-            f"The player won the fight against {foes}. They have {character['hp']}/{character['max_hp']} HP left. "
-            "Narrate the aftermath in one or two paragraphs: the fallen foes, what can be seen or searched. "
-            "Do not give items or gold."
+            f"The player won the fight against {foes}. They have {character['hp']}/{character['max_hp']} HP left "
+            f"and found {gold} gold on the fallen. Narrate the aftermath in one or two paragraphs: the fallen foes, "
+            "what can be seen. In loot, list up to two items worth taking that these foes would really carry "
+            "(their weapons, armor, a keepsake), or none."
         )
     elif fight.status == "defeat":
         lost = int(character.get("gold", 0)) // 2
@@ -310,6 +379,15 @@ async def _end_combat(
     outcome = await dm_outcome(llm, store, character, _party_hex(store), task)
     store.add_message("dm", outcome.narration, {}, play["turn"])
     discover(store, outcome.names_used, outcome.narration, play["turn"])
+    if fight.status == "victory" and outcome.loot:
+        _take_items(
+            store,
+            play,
+            character,
+            outcome.loot,
+            "loot",
+            _loot_rarities(dice or Dice(), fight),
+        )
     play["suggestions"] = [s for s in outcome.suggestions if s][:3]
 
 
@@ -348,7 +426,7 @@ async def act(
         store, play, character, turn, dice, allow_check=True, allow_combat=True
     )
     if fight and fight.status != "active":
-        await _end_combat(llm, store, play, character, fight)
+        await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
 
 
@@ -398,7 +476,7 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
         store, play, character, turn, dice, allow_check=False, allow_combat=True
     )
     if fight and fight.status != "active":
-        await _end_combat(llm, store, play, character, fight)
+        await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
 
 
@@ -420,7 +498,7 @@ async def combat_action(
     _sync_hp(character, fight)
     play["combat"] = fight.to_dict()
     if fight.status != "active":
-        await _end_combat(llm, store, play, character, fight)
+        await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
 
 
@@ -554,7 +632,7 @@ async def travel(
         allow_combat=bool(encounter),
     )
     if fight and fight.status != "active":
-        await _end_combat(llm, store, play, character, fight)
+        await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
 
 
@@ -580,3 +658,128 @@ def long_rest(store: WorldStore) -> dict[str, Any]:
     store.set_meta("play", play)
     store.log_event("long_rest", {"healed": healed, "day": clock["day"]})
     return view(store)
+
+
+# ---- gear ------------------------------------------------------------------------------
+
+
+def equip(store: WorldStore, item_id: str, on: bool) -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("No time to change gear in the middle of a fight")
+    try:
+        note = itm.equip(character, item_id, on)
+    except ValueError as exc:
+        raise PlayError(str(exc)) from exc
+    _save_character(store, character)
+    store.log_event("equip", {"item_id": item_id, "on": on, "note": note})
+    return view(store)
+
+
+async def use_item(
+    llm: LLMService, dice: Dice, store: WorldStore, item_id: str
+) -> dict[str, Any]:
+    play, character = _require(store)
+    item = next((i for i in character.get("inventory", []) if i["id"] == item_id), None)
+    if item is None:
+        raise PlayError("You don't have that")
+    if item["kind"] != "consumable":
+        raise PlayError(
+            "You can't use that here; tell the DM what you do with it instead"
+        )
+    if character["hp"] >= character["max_hp"]:
+        raise PlayError("You're already at full health")
+    in_fight = play["mode"] == "combat" and play.get("combat")
+    if in_fight:
+        fight = cmb.Combat.from_dict(play["combat"])
+        if fight.current.side != "party":
+            raise PlayError("It isn't your turn")
+    itm.remove_item(character, item_id, 1)
+    play["turn"] += 1
+    if in_fight:
+        before = len(fight.log)
+        cmb.use_item(dice, fight, item["name"], item["heal"])
+        _log_combat(store, play, fight, before)
+        _sync_hp(character, fight)
+        play["combat"] = fight.to_dict()
+        if fight.status != "active":
+            await _end_combat(llm, store, play, character, fight, dice)
+        return await _finish(llm, store, play, character)
+    roll = dice.roll(item["heal"])
+    healed = min(roll.total, character["max_hp"] - character["hp"])
+    character["hp"] += healed
+    store.add_message(
+        "loot",
+        f"You drink {item['name']}: {roll.detail}, healing {healed} HP.",
+        {"roll": roll.to_dict()},
+        play["turn"],
+    )
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return view(store)
+
+
+def drop_item(store: WorldStore, item_id: str) -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    try:
+        gone = itm.remove_item(character, item_id, 10**6)
+    except ValueError as exc:
+        raise PlayError(str(exc)) from exc
+    store.add_message("loot", f"You leave {_count(gone)} behind.", {}, play["turn"])
+    _save_character(store, character)
+    return view(store)
+
+
+# ---- shops -----------------------------------------------------------------------------
+
+
+def _trading(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("The shops are shut while you're fighting for your life")
+    return play, character
+
+
+def shop_view(store: WorldStore) -> dict[str, Any]:
+    _, character = _trading(store)
+    try:
+        return shop.view(store, character)
+    except shop.ShopError as exc:
+        raise PlayError(str(exc)) from exc
+
+
+def shop_trade(
+    store: WorldStore, action: str, item_id: str, qty: int = 1
+) -> dict[str, Any]:
+    play, character = _trading(store)
+    try:
+        if action == "buy":
+            done = shop.buy(store, character, item_id, qty)
+            text = f"You buy {_count(done['item'])} for {done['cost']} gold."
+        else:
+            done = shop.sell(store, character, item_id, qty)
+            text = f"You sell {_count(done['item'])} for {done['earned']} gold."
+    except ValueError as exc:  # ShopError is a ValueError
+        raise PlayError(str(exc)) from exc
+    store.add_message("trade", text, {"action": action}, play["turn"])
+    store.log_event(
+        "trade",
+        {"action": action, "item": done["item"]["name"], "qty": done["item"]["qty"]},
+    )
+    _save_character(store, character)
+    return {"state": view(store), "shop": shop.view(store, character)}
+
+
+async def shop_specials(llm: LLMService, store: WorldStore) -> dict[str, Any]:
+    _, character = _trading(store)
+    try:
+        await shop.write_specials(llm, store)
+        return shop.view(store, character)
+    except shop.ShopError as exc:
+        raise PlayError(str(exc)) from exc
+
+
+def _count(item: dict[str, Any]) -> str:
+    return f"{item['qty']} × {item['name']}" if item["qty"] > 1 else item["name"]

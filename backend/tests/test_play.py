@@ -144,6 +144,7 @@ def quiet_turn(text, **kw):
         },
         "start_combat": False,
         "enemies": [],
+        "items_found": [],
         "names_used": [],
         "suggestions": ["Look around"],
     }
@@ -276,7 +277,8 @@ def test_a_fight_from_start_to_finish(game):
         assert state["character"]["xp"] == 25
     else:
         assert state["character"]["hp"] == 1
-    assert state["messages"][-1]["kind"] == "dm"  # the DM narrates the aftermath
+    # The DM narrates the aftermath (any loot is listed after it).
+    assert [m for m in state["messages"] if m["kind"] != "loot"][-1]["kind"] == "dm"
     assert (
         client.post(
             f"/api/worlds/{wid}/play/combat", json={"action": "attack"}
@@ -383,3 +385,94 @@ def test_older_events_fold_into_a_summary(game):
     assert summary and summary["text"] and summary["upto_id"] > 0
     # The prompt now carries the summary instead of every old message.
     assert "STORY SO FAR" in dm.prompts[-1] and "thing 0" not in dm.prompts[-1]
+
+
+def test_heroes_start_with_gear_and_can_equip_it(game):
+    client, wid, pc, _ = game
+    state = client.post(
+        f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]}
+    ).json()
+    inv = state["character"]["inventory"]
+    assert any(i["equipped"] and i["kind"] == "weapon" for i in inv)
+    weapon = next(i for i in inv if i["equipped"] and i["kind"] == "weapon")
+    state = client.post(
+        f"/api/worlds/{wid}/play/equip", json={"item_id": weapon["id"], "equip": False}
+    ).json()
+    assert not any(
+        i["equipped"] and i["kind"] == "weapon" for i in state["character"]["inventory"]
+    )
+    bad = client.post(f"/api/worlds/{wid}/play/use", json={"item_id": weapon["id"]})
+    assert bad.status_code == 400
+
+
+def test_the_dm_can_hand_over_items_but_not_treasure_hoards(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    dm.turns.append(
+        quiet_turn(
+            "The old soldier presses a blade and a suit of plate into your hands.",
+            items_found=[
+                {
+                    "name": "Corporal's dagger",
+                    "base": "dagger",
+                    "description": "Worn smooth.",
+                },
+                {
+                    "name": "Royal plate",
+                    "base": "plate",
+                    "description": "Far too fine.",
+                },
+            ],
+        )
+    )
+    state = client.post(
+        f"/api/worlds/{wid}/play/act", json={"text": "I help the soldier"}
+    ).json()
+    names = [i["name"] for i in state["character"]["inventory"]]
+    assert "Corporal's dagger" in names and "Royal plate" not in names
+    dagger = next(
+        i for i in state["character"]["inventory"] if i["name"] == "Corporal's dagger"
+    )
+    assert dagger["damage"] == "1d4" and dagger["rarity"] == "common"
+    assert state["messages"][-1]["kind"] == "loot"
+
+
+def test_shopping_in_town(game):
+    client, wid, pc, _ = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    shop = client.get(f"/api/worlds/{wid}/play/shop")
+    assert shop.status_code == 200, shop.text
+    shop = shop.json()
+    assert shop["items"] and shop["name"]
+    rations = next(i for i in shop["items"] if i["base"] == "rations")
+    state = client.get(f"/api/worlds/{wid}/play").json()
+    gold = state["character"]["gold"]
+    done = client.post(
+        f"/api/worlds/{wid}/play/shop/buy", json={"item_id": rations["id"], "qty": 3}
+    ).json()
+    assert done["state"]["character"]["gold"] == gold - 3
+    assert (
+        done["state"]["messages"][-1]["text"]
+        == "You buy 3 × Rations (1 day) for 3 gold."
+    )
+    expensive = max(shop["items"], key=lambda i: i["price"])
+    if expensive["price"] > gold:
+        assert (
+            client.post(
+                f"/api/worlds/{wid}/play/shop/buy", json={"item_id": expensive["id"]}
+            ).status_code
+            == 400
+        )
+    # Sell the starting weapon at half price.
+    weapon = next(
+        i for i in done["state"]["character"]["inventory"] if i["kind"] == "weapon"
+    )
+    sold = client.post(
+        f"/api/worlds/{wid}/play/shop/sell", json={"item_id": weapon["id"]}
+    ).json()
+    assert sold["state"]["character"]["gold"] == gold - 3 + weapon["price"] // 2
+    assert any(i["name"] == weapon["name"] for i in sold["shop"]["items"])
+    if shop["can_write_specials"]:
+        specials = client.post(f"/api/worlds/{wid}/play/shop/specials").json()
+        assert specials["items"][0]["rarity"] in ("uncommon", "rare")
+        assert client.post(f"/api/worlds/{wid}/play/shop/specials").status_code == 400
