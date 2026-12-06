@@ -1,0 +1,257 @@
+// The pack (what you carry and wear) and the shop of the town you're in.
+import { useEffect, useState } from "react";
+import { api, type Character, type Item, type PlayState, type Shop } from "../api";
+
+export function itemStats(i: Item): string {
+  if (i.kind === "weapon") {
+    const props = (i.props ?? []).map((p) => p.replace(/_/g, "-"));
+    const bonus = i.bonus ? `, +${i.bonus} to hit and damage` : "";
+    return `${i.damage} damage${bonus}${props.length ? ` · ${props.join(", ")}` : ""}`;
+  }
+  if (i.kind === "armor") {
+    const dex = i.dex_cap === null || i.dex_cap === undefined ? " + DEX" : i.dex_cap ? ` + DEX (max ${i.dex_cap})` : "";
+    return `AC ${(i.ac ?? 0) + i.bonus}${dex} · ${i.training} armor`;
+  }
+  if (i.kind === "shield") return `+${(i.ac ?? 0) + i.bonus} AC · needs ${i.training} training`;
+  if (i.kind === "consumable") return `Heals ${i.heal} HP`;
+  return i.type_label === i.name ? "" : i.type_label;
+}
+
+const GROUPS: [string, (i: Item) => boolean][] = [
+  ["Worn and wielded", (i) => i.equipped],
+  ["Weapons and armor", (i) => !i.equipped && ["weapon", "armor", "shield"].includes(i.kind)],
+  ["Potions", (i) => i.kind === "consumable"],
+  ["Other things", (i) => i.kind === "gear"],
+];
+
+function ItemLine({ item, children }: { item: Item; children?: React.ReactNode }) {
+  return (
+    <li className={`item ${item.rarity}`}>
+      <div className="item-main">
+        <div className="item-name">
+          {item.name}
+          {item.qty > 1 && <span className="qty num"> × {item.qty}</span>}
+          {item.rarity !== "common" && <span className="rarity"> {item.rarity}</span>}
+        </div>
+        {itemStats(item) && <div className="item-stats num">{itemStats(item)}</div>}
+        {item.description && <p className="item-desc">{item.description}</p>}
+      </div>
+      {children && <div className="item-actions">{children}</div>}
+    </li>
+  );
+}
+
+export function Pack({
+  worldId,
+  pc,
+  inCombat,
+  onState,
+  onClose,
+}: {
+  worldId: string;
+  pc: Character;
+  inCombat: boolean;
+  onState: (s: PlayState) => void;
+  onClose: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const act = async (fn: () => Promise<PlayState>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      onState(await fn());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const inv = pc.inventory ?? [];
+
+  return (
+    <div className="gear-view">
+      <header className="gear-head">
+        <div>
+          <h2>Your pack</h2>
+          <p className="muted num">
+            {pc.gold} gold · armor class {pc.armor_class}
+          </p>
+        </div>
+        <button className="btn" onClick={onClose}>
+          Back to the story
+        </button>
+      </header>
+      {error && <div className="error">{error}</div>}
+      {inv.length === 0 && <p className="muted">You carry nothing but the clothes on your back.</p>}
+      {GROUPS.map(([label, test]) => {
+        const items = inv.filter(test);
+        if (!items.length) return null;
+        return (
+          <section key={label}>
+            <h3>{label}</h3>
+            <ul className="item-list">
+              {items.map((i) => (
+                <ItemLine key={i.id} item={i}>
+                  {["weapon", "armor", "shield"].includes(i.kind) && (
+                    <button
+                      className="btn"
+                      disabled={busy || inCombat}
+                      onClick={() => act(() => api.equip(worldId, i.id, !i.equipped))}
+                    >
+                      {i.equipped ? "Take off" : i.kind === "weapon" ? "Wield" : "Wear"}
+                    </button>
+                  )}
+                  {i.kind === "consumable" && (
+                    <button
+                      className="btn"
+                      disabled={busy || pc.hp >= pc.max_hp}
+                      title={pc.hp >= pc.max_hp ? "You're at full health" : undefined}
+                      onClick={() => act(() => api.useItem(worldId, i.id))}
+                    >
+                      Drink
+                    </button>
+                  )}
+                  {!i.equipped && (
+                    <button
+                      className="btn btn-quiet"
+                      disabled={busy || inCombat}
+                      onClick={() => {
+                        if (window.confirm(`Leave ${i.name} behind? It's gone for good.`)) act(() => api.dropItem(worldId, i.id));
+                      }}
+                    >
+                      Drop
+                    </button>
+                  )}
+                </ItemLine>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {inCombat && <p className="muted small">You can drink a potion mid-fight, but changing gear has to wait.</p>}
+    </div>
+  );
+}
+
+export function ShopView({
+  worldId,
+  pc,
+  onState,
+  onClose,
+}: {
+  worldId: string;
+  pc: Character;
+  onState: (s: PlayState) => void;
+  onClose: () => void;
+}) {
+  const [shop, setShop] = useState<Shop | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.shop(worldId).then(setShop).catch((e) => setError(e.message));
+  }, [worldId]);
+
+  const trade = async (action: "buy" | "sell", item: Item) => {
+    setBusy(item.id);
+    setError(null);
+    try {
+      const done = await api.trade(worldId, action, item.id, 1);
+      setShop(done.shop);
+      onState(done.state);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const specials = async () => {
+    setBusy("specials");
+    setError(null);
+    try {
+      setShop(await api.shopSpecials(worldId));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!shop)
+    return (
+      <div className="gear-view">
+        {error ? <div className="error">{error}</div> : <p className="muted">Finding the market…</p>}
+        <button className="btn" onClick={onClose}>
+          Back to the story
+        </button>
+      </div>
+    );
+
+  const sellable = (pc.inventory ?? []).filter((i) => !i.equipped);
+  return (
+    <div className="gear-view">
+      <header className="gear-head">
+        <div>
+          <h2>{shop.name}</h2>
+          <p className="muted">
+            {shop.settlement}
+            {shop.keeper ? `, kept by ${shop.keeper}` : ""}. You have <span className="num">{pc.gold}</span> gold.
+          </p>
+        </div>
+        <button className="btn" onClick={onClose}>
+          Back to the story
+        </button>
+      </header>
+      {error && <div className="error">{error}</div>}
+      {shop.can_write_specials && (
+        <p className="specials">
+          <button className="btn" onClick={specials} disabled={!!busy}>
+            {busy === "specials" ? "The keeper rummages in the back…" : "Ask about special wares"}
+          </button>
+          <span className="muted small"> Rare, storied pieces. New stock arrives every week.</span>
+        </p>
+      )}
+      <div className="shop-cols">
+        <section>
+          <h3>For sale</h3>
+          <ul className="item-list">
+            {shop.items.map((i) => (
+              <ItemLine key={i.id} item={i}>
+                <span className="price num">{i.price} gp</span>
+                <button
+                  className="btn"
+                  disabled={!!busy || i.price > pc.gold}
+                  title={i.price > pc.gold ? "Not enough gold" : undefined}
+                  onClick={() => trade("buy", i)}
+                >
+                  Buy
+                </button>
+              </ItemLine>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h3>Sell from your pack</h3>
+          {sellable.length === 0 && <p className="muted small">Take off gear in your pack to sell it.</p>}
+          <ul className="item-list">
+            {sellable.map((i) => (
+              <ItemLine key={i.id} item={i}>
+                {(shop.sell_prices[i.id] ?? Math.floor(i.price / 2)) > 0 ? (
+                  <>
+                    <span className="price num">{shop.sell_prices[i.id] ?? Math.floor(i.price / 2)} gp</span>
+                    <button className="btn" disabled={!!busy} onClick={() => trade("sell", i)}>
+                      Sell
+                    </button>
+                  </>
+                ) : (
+                  <span className="muted small">No one would pay for this</span>
+                )}
+              </ItemLine>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}

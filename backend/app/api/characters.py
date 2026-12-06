@@ -25,6 +25,7 @@ from app.rules.character import (
     check_scores,
 )
 from app.rules.dice import Dice
+from app.rules.items import starting_kit
 
 router = APIRouter(prefix="/api", tags=["characters"])
 dice = Dice()
@@ -34,7 +35,9 @@ dice = Dice()
 def options(world_id: str, request: Request) -> dict[str, Any]:
     """What the creator can offer: the world's playable peoples and its classes, plus the rules."""
     store = _ready(request, world_id)
-    races = [r for r in store.list_entities("race") if r["data"].get("playable", True)] or store.list_entities("race")
+    races = [
+        r for r in store.list_entities("race") if r["data"].get("playable", True)
+    ] or store.list_entities("race")
     settings = store.get_meta("settings") or {}
     return {
         "ruleset": settings.get("ruleset", "5e_like"),
@@ -55,13 +58,17 @@ def roll_abilities(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     rolls = [dice.roll("4d6kh3").to_dict() for _ in range(6)]
     roll_id = uuid.uuid4().hex[:12]
-    store.set_meta(f"roll:{roll_id}", {"values": [r["total"] for r in rolls], "at": time.time()})
+    store.set_meta(
+        f"roll:{roll_id}", {"values": [r["total"] for r in rolls], "at": time.time()}
+    )
     store.log_event("ability_roll", {"roll_id": roll_id, "rolls": rolls})
     return {"roll_id": roll_id, "rolls": rolls}
 
 
 @router.post("/worlds/{world_id}/backstory")
-async def backstory(world_id: str, body: BackstoryRequest, request: Request) -> BackstoryDraft:
+async def backstory(
+    world_id: str, body: BackstoryRequest, request: Request
+) -> BackstoryDraft:
     """AI draft of a backstory, appearance and personality. Nothing is saved."""
     store = _ready(request, world_id)
     try:
@@ -73,7 +80,9 @@ async def backstory(world_id: str, body: BackstoryRequest, request: Request) -> 
 
 
 @router.post("/worlds/{world_id}/characters", status_code=201)
-def create_character(world_id: str, choices: CharacterChoices, request: Request) -> dict[str, Any]:
+def create_character(
+    world_id: str, choices: CharacterChoices, request: Request
+) -> dict[str, Any]:
     store = _ready(request, world_id)
     race = store.get_entity(choices.race_id)
     klass = store.get_entity(choices.class_id)
@@ -102,15 +111,21 @@ def create_character(world_id: str, choices: CharacterChoices, request: Request)
         "appearance": choices.appearance,
         "personality": choices.personality,
         "backstory": choices.backstory,
-        "location": {"settlement_id": start.get("settlement_id"), "hex": start.get("hex")},
+        "location": {
+            "settlement_id": start.get("settlement_id"),
+            "hex": start.get("hex"),
+        },
         "inventory": [],
         "image_path": None,
         **sheet,
     }
+    starting_kit(data)
     character_id = store.put_character(choices.name.strip(), data, owner="player")
     if choices.roll_id:
         store.delete_meta_prefix(f"roll:{choices.roll_id}")
-    store.log_event("character_created", {"character_id": character_id, "name": choices.name})
+    store.log_event(
+        "character_created", {"character_id": character_id, "name": choices.name}
+    )
     return store.get_character(character_id)
 
 

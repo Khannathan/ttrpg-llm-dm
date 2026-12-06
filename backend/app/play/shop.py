@@ -1,0 +1,210 @@
+"""Shops: what a settlement sells, at what price, and trading with it.
+
+Stock is set by code from the settlement's size (a hamlet sells rope and spears, a city
+sells plate), restocks every week of game time, and buys your gear at half price. In
+bigger towns the DM model can write a few unusual wares with names and stories; their
+numbers still come from the item rules.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import Any
+
+from app.llm.structured import LLMService
+from app.play.dm import ShopSpecials, system_prompt
+from app.rules.items import BASES, add_item, make_item, remove_item, sell_price
+from app.storage.world_store import WorldStore
+
+RESTOCK_DAYS = 7
+TIER = {"hamlet": 1, "outpost": 1, "village": 2, "town": 3, "fortress": 3, "city": 4}
+STOCK: dict[int, list[tuple[str, int]]] = {
+    1: [("dagger", 2), ("spear", 2), ("quarterstaff", 1), ("padded", 1), ("leather", 1),
+        ("healing_potion", 2), ("rations", 20), ("rope", 3), ("torch", 10)],
+    2: [("mace", 1), ("shortsword", 2), ("shortbow", 1), ("hide", 1), ("shield", 2),
+        ("healing_potion", 1), ("tools", 1)],
+    3: [("longsword", 2), ("rapier", 1), ("warhammer", 1), ("crossbow", 1), ("greataxe", 1),
+        ("studded_leather", 1), ("chain_shirt", 1), ("scale_mail", 1), ("chain_mail", 1),
+        ("greater_healing_potion", 1)],
+    4: [("greatsword", 1), ("longbow", 1), ("plate", 1), ("greater_healing_potion", 2), ("healing_potion", 3)],
+}  # fmt: skip
+SHOP_WORDS = (
+    "market",
+    "smith",
+    "shop",
+    "store",
+    "trader",
+    "bazaar",
+    "emporium",
+    "forge",
+    "outfitter",
+    "merchant",
+)
+MERCHANT_WORDS = (
+    "merchant",
+    "trader",
+    "smith",
+    "shopkeep",
+    "peddler",
+    "vendor",
+    "quartermaster",
+    "innkeep",
+)
+
+
+class ShopError(ValueError):
+    pass
+
+
+def settlement_here(store: WorldStore) -> dict[str, Any] | None:
+    here = (store.get_meta("party") or {}).get("hex")
+    if not here:
+        return None
+    return next(
+        (e for e in store.list_entities("settlement") if e["data"].get("hex") == here),
+        None,
+    )
+
+
+def _stock(settlement: dict[str, Any], day: int) -> list[dict[str, Any]]:
+    tier = TIER.get(settlement["data"].get("kind", "village"), 2)
+    rng = random.Random(f"{settlement['id']}:{day // RESTOCK_DAYS}")
+    items = []
+    for t in range(1, tier + 1):
+        for base, qty in STOCK[t]:
+            if (
+                BASES[base]["kind"] in ("weapon", "armor", "shield")
+                and rng.random() < 0.15
+            ):
+                continue  # sold out this week
+            items.append(make_item(base, qty=qty, source="shop"))
+    return items
+
+
+def get_shop(store: WorldStore) -> dict[str, Any]:
+    settlement = settlement_here(store)
+    if not settlement:
+        raise ShopError("There's no shop out here. Travel to a settlement to trade.")
+    day = int((store.get_meta("clock") or {}).get("day", 1))
+    key = f"shop:{settlement['id']}"
+    shop = store.get_meta(key)
+    if not shop or day - int(shop["stocked_day"]) >= RESTOCK_DAYS:
+        d = settlement["data"]
+        places = [
+            p
+            for p in d.get("notable_places", [])
+            if any(w in p.lower() for w in SHOP_WORDS)
+        ]
+        keeper = next(
+            (
+                n
+                for n in store.list_entities("npc")
+                if n["data"].get("settlement_id") == settlement["id"]
+                and any(
+                    w in n["data"].get("occupation", "").lower() for w in MERCHANT_WORDS
+                )
+            ),
+            None,
+        )
+        shop = {
+            "settlement_id": settlement["id"],
+            "name": places[0] if places else f"The {settlement['name']} market",
+            "keeper": keeper["name"] if keeper else None,
+            "tier": TIER.get(d.get("kind", "village"), 2),
+            "stocked_day": day,
+            "items": _stock(settlement, day),
+            "specials_written": False,
+        }
+        store.set_meta(key, shop)
+    return shop
+
+
+def _save(store: WorldStore, shop: dict[str, Any]) -> None:
+    store.set_meta(f"shop:{shop['settlement_id']}", shop)
+
+
+def view(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
+    shop = get_shop(store)
+    return {
+        **shop,
+        "settlement": settlement_here(store)["name"],
+        "can_write_specials": shop["tier"] >= 3 and not shop["specials_written"],
+        "sell_prices": {i["id"]: sell_price(i) for i in character.get("inventory", [])},
+    }
+
+
+def buy(
+    store: WorldStore, character: dict[str, Any], item_id: str, qty: int = 1
+) -> dict[str, Any]:
+    shop = get_shop(store)
+    ware = next((i for i in shop["items"] if i["id"] == item_id), None)
+    if ware is None:
+        raise ShopError("That's no longer for sale")
+    qty = max(1, min(qty, ware["qty"]))
+    cost = ware["price"] * qty
+    if cost > int(character.get("gold", 0)):
+        raise ShopError(f"That costs {cost} gold; you have {character.get('gold', 0)}")
+    character["gold"] = int(character["gold"]) - cost
+    bought = dict(ware, qty=qty, source="bought")
+    if qty >= ware["qty"]:
+        shop["items"].remove(ware)
+    else:
+        ware["qty"] -= qty
+        bought["id"] = make_item(ware["base"])["id"]
+    add_item(character, bought)
+    _save(store, shop)
+    return {"item": bought, "cost": cost}
+
+
+def sell(
+    store: WorldStore, character: dict[str, Any], item_id: str, qty: int = 1
+) -> dict[str, Any]:
+    shop = get_shop(store)
+    item = next((i for i in character.get("inventory", []) if i["id"] == item_id), None)
+    if item is None:
+        raise ShopError("You don't have that")
+    sold = remove_item(character, item_id, qty)
+    earned = sell_price(sold) * sold["qty"]
+    character["gold"] = int(character.get("gold", 0)) + earned
+    shop["items"].append(dict(sold, equipped=False, source="shop"))
+    _save(store, shop)
+    return {"item": sold, "earned": earned}
+
+
+async def write_specials(llm: LLMService, store: WorldStore) -> dict[str, Any]:
+    """Ask the DM model for a few named, storied wares; the code sets their numbers."""
+    shop = get_shop(store)
+    if shop["tier"] < 3:
+        raise ShopError("This place is too small for anything unusual")
+    if shop["specials_written"]:
+        raise ShopError("You've already seen this week's special wares")
+    settlement = settlement_here(store)
+    gear = [b for b, v in BASES.items() if v["kind"] in ("weapon", "armor", "shield")]
+    messages = [
+        {"role": "system", "content": system_prompt(store)},
+        {
+            "role": "user",
+            "content": (
+                f"SHOP: {shop['name']} in {settlement['name']}. {settlement['data'].get('description', '')[:600]}\n\n"
+                "TASK: The shopkeeper shows the player 2 or 3 unusual, finely made pieces of gear (weapons, armor "
+                "or shields) that fit this place and this world. Give each a name, the closest kind from the list, "
+                f"and a short history. Kinds: {', '.join(gear)}."
+            ),
+        },
+    ]
+    result = await llm.generate_json("dm", ShopSpecials, messages)
+    rng = random.Random(f"{shop['settlement_id']}:{shop['stocked_day']}:specials")
+    added = []
+    for found in result.items[:3]:
+        base = found.base.value
+        if BASES[base]["kind"] not in ("weapon", "armor", "shield"):
+            base = rng.choice(gear)
+        rarity = "rare" if shop["tier"] >= 4 and rng.random() < 0.2 else "uncommon"
+        item = make_item(
+            base, found.name, rarity, found.description, source="shop special"
+        )
+        shop["items"].insert(0, item)
+        added.append(item)
+    shop["specials_written"] = True
+    _save(store, shop)
+    return {"added": added}

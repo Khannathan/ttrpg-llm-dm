@@ -1529,3 +1529,113 @@ button.combatant[aria-pressed="true"] {
     padding-top: 1.2rem;
   }
 }
+
+/* ---- pack and shop -------------------------------------------------------- */
+
+.msg-loot,
+.msg-trade {
+  color: var(--brass);
+}
+.combat-actions .potion {
+  grid-column: 1 / -1;
+}
+.side-actions .btn[aria-pressed="true"] {
+  border-color: var(--brass);
+  color: var(--brass);
+}
+.gear-view {
+  max-width: 52rem;
+  margin: 0 auto;
+}
+.gear-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.gear-head h2 {
+  margin: 0;
+  font-size: var(--t-lg);
+}
+.gear-head p {
+  margin: 0.2rem 0 0;
+}
+.gear-view h3 {
+  font-size: var(--t-md);
+  margin: 1.6rem 0 0.4rem;
+}
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.7rem 0.2rem 0.7rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+}
+.item.uncommon {
+  border-left-color: #8fc79a;
+}
+.item.rare {
+  border-left-color: #8aa6d8;
+}
+.item-name {
+  font-weight: 700;
+}
+.item .rarity {
+  font-weight: 400;
+  font-size: var(--t-sm);
+  color: #8fc79a;
+}
+.item.rare .rarity {
+  color: #8aa6d8;
+}
+.item .qty {
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+.item-stats {
+  font-size: var(--t-sm);
+  color: var(--ink-dim);
+}
+.item-desc {
+  margin: 0.3rem 0 0;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--ink-dim);
+  max-width: 34rem;
+}
+.item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+.price {
+  min-width: 4.5rem;
+  text-align: right;
+  color: var(--brass);
+}
+.shop-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 2rem;
+}
+@media (max-width: 1100px) {
+  .shop-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.specials {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}

@@ -1,7 +1,8 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatState, type PlayMessage, type PlayState } from "../api";
+import { api, type Character, type CombatState, type Item, type PlayMessage, type PlayState } from "../api";
 import { Paragraphs } from "../md";
+import { Pack, ShopView } from "./Gear";
 
 function signed(n: number) {
   return n >= 0 ? `+${n}` : `${n}`;
@@ -12,6 +13,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"story" | "pack" | "shop">("story");
 
   useEffect(() => {
     api.play(worldId).then(setState).catch((e) => setError(e.message));
@@ -40,23 +42,55 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label="Story">
-        <StoryLog messages={state.messages} character={state.character} pendingText={pendingText} busy={busy} />
-        <Composer
-          state={state}
-          busy={busy}
-          error={error}
-          onSay={(text) => run("The DM is writing…", () => api.act(worldId, text), text)}
-          onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
-        />
+      <section className="play-main" aria-label={panel === "story" ? "Story" : panel === "pack" ? "Pack" : "Shop"}>
+        {panel === "pack" && (
+          <div className="story-log">
+            <Pack
+              worldId={worldId}
+              pc={state.character}
+              inCombat={state.play.mode === "combat"}
+              onState={setState}
+              onClose={() => setPanel("story")}
+            />
+          </div>
+        )}
+        {panel === "shop" && (
+          <div className="story-log">
+            <ShopView worldId={worldId} pc={state.character} onState={setState} onClose={() => setPanel("story")} />
+          </div>
+        )}
+        {panel === "story" && (
+          <>
+            <StoryLog messages={state.messages} character={state.character} pendingText={pendingText} busy={busy} />
+            <Composer
+              state={state}
+              busy={busy}
+              error={error}
+              onSay={(text) => run("The DM is writing…", () => api.act(worldId, text), text)}
+              onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
+            />
+          </>
+        )}
       </section>
       <aside className="sidebar play-side">
         <CharacterPanel worldId={worldId} pc={state.character} day={state.clock.day} />
+        <div className="side-actions">
+          <button className="btn" aria-pressed={panel === "pack"} onClick={() => setPanel(panel === "pack" ? "story" : "pack")}>
+            Your pack ({(state.character.inventory ?? []).length})
+          </button>
+          {state.character.location?.settlement_id && !state.combat && (
+            <button className="btn" aria-pressed={panel === "shop"} onClick={() => setPanel(panel === "shop" ? "story" : "shop")}>
+              Visit the shop
+            </button>
+          )}
+        </div>
         {state.combat ? (
           <CombatPanel
             fight={state.combat}
             busy={!!busy}
+            potion={(state.character.inventory ?? []).find((i) => i.kind === "consumable") ?? null}
             onAction={(action, target) => run("Resolving…", () => api.combatAction(worldId, action, target))}
+            onPotion={(id) => run("Drinking…", () => api.useItem(worldId, id))}
           />
         ) : (
           <div className="side-actions">
@@ -389,11 +423,15 @@ function CharacterPanel({ worldId, pc, day }: { worldId: string; pc: Character; 
 function CombatPanel({
   fight,
   busy,
+  potion,
   onAction,
+  onPotion,
 }: {
   fight: CombatState;
   busy: boolean;
+  potion: Item | null;
   onAction: (action: "attack" | "dodge" | "flee", target?: string) => void;
+  onPotion: (itemId: string) => void;
 }) {
   const byId = Object.fromEntries(fight.combatants.map((c) => [c.id, c]));
   // Foes in turn order, so the default target is the next one to act.
@@ -445,6 +483,12 @@ function CombatPanel({
         <button className="btn" disabled={busy || !myTurn} onClick={() => onAction("flee")} title="Roll to break away; harder against more foes">
           Flee
         </button>
+        {potion && (
+          <button className="btn potion" disabled={busy || !myTurn} onClick={() => onPotion(potion.id)} title={`Heals ${potion.heal} HP; uses your turn`}>
+            Drink {potion.name}
+            {potion.qty > 1 ? ` (${potion.qty})` : ""}
+          </button>
+        )}
       </div>
       <p className="muted small">Pick a foe in the list, then attack. The game rolls every die; the DM tells the story when the fight ends.</p>
     </div>

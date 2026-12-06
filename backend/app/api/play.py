@@ -120,3 +120,73 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
         return session.long_rest(store)
 
     return await _run(world_id, go)
+
+
+# ---- gear and shops ----------------------------------------------------------------
+
+
+class EquipRequest(BaseModel):
+    item_id: str
+    equip: bool = True
+
+
+class ItemRequest(BaseModel):
+    item_id: str
+
+
+class TradeRequest(BaseModel):
+    item_id: str
+    qty: int = Field(1, ge=1, le=99)
+
+
+def _sync(fn):
+    try:
+        return fn()
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/equip")
+def equip(world_id: str, body: EquipRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.equip(store, body.item_id, body.equip))
+
+
+@router.post("/use")
+async def use(world_id: str, body: ItemRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(
+        world_id, lambda: session.use_item(llm, dice, store, body.item_id)
+    )
+
+
+@router.post("/drop")
+def drop(world_id: str, body: ItemRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.drop_item(store, body.item_id))
+
+
+@router.get("/shop")
+def shop(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.shop_view(store))
+
+
+@router.post("/shop/buy")
+def buy(world_id: str, body: TradeRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.shop_trade(store, "buy", body.item_id, body.qty))
+
+
+@router.post("/shop/sell")
+def sell(world_id: str, body: TradeRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.shop_trade(store, "sell", body.item_id, body.qty))
+
+
+@router.post("/shop/specials")
+async def specials(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(world_id, lambda: session.shop_specials(llm, store))

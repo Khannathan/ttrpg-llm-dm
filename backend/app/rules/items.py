@@ -1,0 +1,306 @@
+"""Items: what gear exists, what it does, and what it costs.
+
+The model invents an item's name and story; the code decides its numbers. Every item is
+built from a base type below (a longsword, chain mail, a healing potion...) plus a
+rarity, so a model can't hand out a +5 sword or a 2 gp suit of plate. Prices are in
+gold pieces.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any, Literal
+
+Rarity = Literal["common", "uncommon", "rare"]
+RARITIES: list[str] = ["common", "uncommon", "rare"]
+MAGIC_BONUS = {"common": 0, "uncommon": 1, "rare": 2}
+RARITY_PRICE = {"common": 0, "uncommon": 150, "rare": 900}
+SELL_RATE = 0.5
+ARMOR_TRAINING = ["none", "light", "medium", "heavy"]
+
+# kind: weapon | armor | shield | consumable | gear
+BASES: dict[str, dict[str, Any]] = {
+    # weapons: damage die, properties
+    "dagger": {"kind": "weapon", "label": "Dagger", "damage": "1d4", "props": ["finesse", "light", "thrown"], "price": 2},
+    "shortsword": {"kind": "weapon", "label": "Shortsword", "damage": "1d6", "props": ["finesse", "light"], "price": 10},
+    "longsword": {"kind": "weapon", "label": "Longsword", "damage": "1d8", "props": [], "price": 15},
+    "rapier": {"kind": "weapon", "label": "Rapier", "damage": "1d8", "props": ["finesse"], "price": 25},
+    "mace": {"kind": "weapon", "label": "Mace", "damage": "1d6", "props": [], "price": 5},
+    "warhammer": {"kind": "weapon", "label": "Warhammer", "damage": "1d8", "props": [], "price": 15},
+    "spear": {"kind": "weapon", "label": "Spear", "damage": "1d6", "props": ["thrown"], "price": 1},
+    "quarterstaff": {"kind": "weapon", "label": "Quarterstaff", "damage": "1d6", "props": [], "price": 2},
+    "greataxe": {"kind": "weapon", "label": "Greataxe", "damage": "1d12", "props": ["two_handed", "heavy"], "price": 30},
+    "greatsword": {"kind": "weapon", "label": "Greatsword", "damage": "2d6", "props": ["two_handed", "heavy"], "price": 50},
+    "shortbow": {"kind": "weapon", "label": "Shortbow", "damage": "1d6", "props": ["ranged", "two_handed"], "price": 25},
+    "longbow": {"kind": "weapon", "label": "Longbow", "damage": "1d8", "props": ["ranged", "two_handed", "heavy"], "price": 50},
+    "crossbow": {"kind": "weapon", "label": "Light crossbow", "damage": "1d8", "props": ["ranged", "two_handed"], "price": 25},
+    # armor: base AC, DEX cap (None = no cap), training needed
+    "padded": {"kind": "armor", "label": "Padded armor", "ac": 11, "dex_cap": None, "training": "light", "price": 5},
+    "leather": {"kind": "armor", "label": "Leather armor", "ac": 11, "dex_cap": None, "training": "light", "price": 10},
+    "studded_leather": {"kind": "armor", "label": "Studded leather", "ac": 12, "dex_cap": None, "training": "light", "price": 45},
+    "hide": {"kind": "armor", "label": "Hide armor", "ac": 12, "dex_cap": 2, "training": "medium", "price": 10},
+    "chain_shirt": {"kind": "armor", "label": "Chain shirt", "ac": 13, "dex_cap": 2, "training": "medium", "price": 50},
+    "scale_mail": {"kind": "armor", "label": "Scale mail", "ac": 14, "dex_cap": 2, "training": "medium", "price": 50},
+    "chain_mail": {"kind": "armor", "label": "Chain mail", "ac": 16, "dex_cap": 0, "training": "heavy", "price": 75},
+    "plate": {"kind": "armor", "label": "Plate armor", "ac": 18, "dex_cap": 0, "training": "heavy", "price": 1500},
+    "shield": {"kind": "shield", "label": "Shield", "ac": 2, "training": "medium", "price": 10},
+    # consumables: heal dice
+    "healing_potion": {"kind": "consumable", "label": "Potion of healing", "heal": "2d4+2", "price": 50},
+    "greater_healing_potion": {"kind": "consumable", "label": "Potion of greater healing", "heal": "4d4+4", "price": 150},
+    # everyday gear: no numbers, just useful in the story
+    "rations": {"kind": "gear", "label": "Rations (1 day)", "price": 1},
+    "rope": {"kind": "gear", "label": "Rope, 50 feet", "price": 1},
+    "torch": {"kind": "gear", "label": "Torch", "price": 1},
+    "tools": {"kind": "gear", "label": "Tools or kit", "price": 15},
+    "trinket": {"kind": "gear", "label": "Trinket or keepsake", "price": 1},
+    "treasure": {"kind": "gear", "label": "Valuable (gem, art, jewellery)", "price": 25},
+}  # fmt: skip
+
+
+def base_names() -> list[str]:
+    return list(BASES)
+
+
+def make_item(
+    base: str,
+    name: str | None = None,
+    rarity: str = "common",
+    description: str = "",
+    qty: int = 1,
+    source: str = "",
+) -> dict[str, Any]:
+    """A concrete item: the base type's numbers plus a name, rarity and story."""
+    if base not in BASES:
+        raise ValueError(f"Unknown item type {base!r}")
+    b = BASES[base]
+    if rarity not in RARITIES or b["kind"] in ("gear", "consumable"):
+        rarity = "common"
+    bonus = MAGIC_BONUS[rarity] if b["kind"] in ("weapon", "armor", "shield") else 0
+    label = b["label"]
+    item: dict[str, Any] = {
+        "id": uuid.uuid4().hex[:10],
+        "base": base,
+        "kind": b["kind"],
+        "name": (name or "").strip() or (f"{label} +{bonus}" if bonus else label),
+        "type_label": label,
+        "rarity": rarity,
+        "description": description.strip(),
+        "qty": max(1, int(qty)),
+        "equipped": False,
+        "bonus": bonus,
+        "price": item_price(base, rarity),
+        "source": source,
+    }
+    for k in ("damage", "props", "ac", "dex_cap", "training", "heal"):
+        if k in b:
+            item[k] = b[k]
+    return item
+
+
+def item_price(base: str, rarity: str) -> int:
+    b = BASES[base]
+    extra = (
+        RARITY_PRICE.get(rarity, 0) if b["kind"] in ("weapon", "armor", "shield") else 0
+    )
+    if b["kind"] == "consumable" and rarity != "common":
+        extra = RARITY_PRICE[rarity] // 3
+    return int(b["price"] + extra)
+
+
+def sell_price(item: dict[str, Any]) -> int:
+    return max(0, int(item["price"] * SELL_RATE))
+
+
+def describe_stats(item: dict[str, Any]) -> str:
+    """'1d8 slashing +1', 'AC 14 (+DEX up to 2)', 'heals 2d4+2'."""
+    if item["kind"] == "weapon":
+        props = [p.replace("_", "-") for p in item.get("props", [])]
+        bonus = f", +{item['bonus']} to hit and damage" if item["bonus"] else ""
+        return f"{item['damage']} damage{bonus}" + (
+            f" ({', '.join(props)})" if props else ""
+        )
+    if item["kind"] == "armor":
+        cap = item.get("dex_cap")
+        dex = " + DEX" if cap is None else (f" + DEX (max {cap})" if cap else "")
+        return f"AC {item['ac'] + item['bonus']}{dex}, {item['training']} armor"
+    if item["kind"] == "shield":
+        return f"+{item['ac'] + item['bonus']} AC"
+    if item["kind"] == "consumable":
+        return f"heals {item['heal']} HP"
+    return ""
+
+
+# ---- what a character carries ---------------------------------------------------------
+
+
+def can_wear(training: str, item: dict[str, Any]) -> bool:
+    need = item.get("training")
+    if not need:
+        return True
+    return ARMOR_TRAINING.index(training or "none") >= ARMOR_TRAINING.index(need)
+
+
+def equipped(inv: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
+    return next((i for i in inv if i["equipped"] and i["kind"] == kind), None)
+
+
+def equip(sheet: dict[str, Any], item_id: str, on: bool = True) -> str:
+    """Equip or unequip an item in place. Returns a one-line note. Raises ValueError."""
+    inv = sheet.setdefault("inventory", [])
+    item = next((i for i in inv if i["id"] == item_id), None)
+    if item is None:
+        raise ValueError("You don't have that")
+    if item["kind"] not in ("weapon", "armor", "shield"):
+        raise ValueError("That isn't something you wear or wield")
+    if not on:
+        item["equipped"] = False
+        recompute(sheet)
+        return f"You put away {item['name']}."
+    if not can_wear(sheet.get("armor_training", "none"), item):
+        raise ValueError(
+            f"You aren't trained to use {item['training']} armor or shields"
+        )
+    notes = []
+    for other in inv:
+        if other["equipped"] and other["kind"] == item["kind"] and other is not item:
+            other["equipped"] = False
+            notes.append(other["name"])
+    if item["kind"] == "weapon" and "two_handed" in item.get("props", []):
+        shield = equipped(inv, "shield")
+        if shield:
+            shield["equipped"] = False
+            notes.append(shield["name"])
+    if item["kind"] == "shield":
+        weapon = equipped(inv, "weapon")
+        if weapon and "two_handed" in weapon.get("props", []):
+            weapon["equipped"] = False
+            notes.append(weapon["name"])
+    item["equipped"] = True
+    recompute(sheet)
+    away = f" (put away {', '.join(notes)})" if notes else ""
+    return f"You equip {item['name']}{away}."
+
+
+def recompute(sheet: dict[str, Any]) -> None:
+    """Armor class from what's worn."""
+    inv = sheet.get("inventory", [])
+    dex = sheet["abilities"]["DEX"]["mod"]
+    armor = equipped(inv, "armor")
+    if armor:
+        cap = armor.get("dex_cap")
+        ac = armor["ac"] + armor["bonus"] + (dex if cap is None else min(dex, cap))
+    else:
+        ac = 10 + dex
+    shield = equipped(inv, "shield")
+    if shield:
+        ac += shield["ac"] + shield["bonus"]
+    sheet["armor_class"] = ac
+
+
+def add_item(sheet: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
+    """Put an item in the pack; identical plain items stack."""
+    inv = sheet.setdefault("inventory", [])
+    if item["kind"] in ("consumable", "gear") and not item["description"]:
+        same = next(
+            (
+                i
+                for i in inv
+                if i["base"] == item["base"]
+                and i["name"] == item["name"]
+                and i["rarity"] == item["rarity"]
+            ),
+            None,
+        )
+        if same:
+            same["qty"] += item["qty"]
+            return same
+    inv.append(item)
+    return item
+
+
+def remove_item(sheet: dict[str, Any], item_id: str, qty: int = 1) -> dict[str, Any]:
+    inv = sheet.get("inventory", [])
+    item = next((i for i in inv if i["id"] == item_id), None)
+    if item is None:
+        raise ValueError("You don't have that")
+    qty = max(1, min(qty, item["qty"]))
+    if qty >= item["qty"]:
+        inv.remove(item)
+        if item["equipped"]:
+            item["equipped"] = False
+            recompute(sheet)
+        return {**item, "qty": qty}
+    item["qty"] -= qty
+    return {**item, "qty": qty, "id": uuid.uuid4().hex[:10]}
+
+
+def weapon_profile(sheet: dict[str, Any], weapon: dict[str, Any]) -> dict[str, Any]:
+    abil = sheet["abilities"]
+    props = weapon.get("props", [])
+    if "ranged" in props:
+        ability = "DEX"
+    elif "finesse" in props:
+        ability = "DEX" if abil["DEX"]["mod"] > abil["STR"]["mod"] else "STR"
+    else:
+        ability = "STR"
+    m = abil[ability]["mod"] + weapon["bonus"]
+    return {
+        "attack_bonus": abil[ability]["mod"]
+        + sheet["proficiency_bonus"]
+        + weapon["bonus"],
+        "damage": f"{weapon['damage']}{m:+d}" if m else weapon["damage"],
+        "attack_name": weapon["name"],
+        "ability": ability,
+        "ranged": "ranged" in props,
+    }
+
+
+def average(expr: str) -> float:
+    """Average of a dice expression like 1d8+2 or 2d6."""
+    head, _, tail = expr.replace("-", "+-").partition("+")
+    n, _, s = head.partition("d")
+    avg = int(n or 1) * (int(s) + 1) / 2
+    return avg + (int(tail) if tail else 0)
+
+
+# ---- starting kits ----------------------------------------------------------------------
+
+KITS: dict[str, list[str]] = {
+    "martial": ["longsword", "shield", "healing_potion", "rations", "rope"],
+    "skirmisher": ["shortsword", "shortbow", "healing_potion", "rations", "rope"],
+    "caster": ["quarterstaff", "dagger", "healing_potion", "rations", "torch"],
+    "support": ["mace", "shield", "healing_potion", "healing_potion", "rations"],
+    "hybrid": ["spear", "dagger", "healing_potion", "rations", "torch"],
+}
+KIT_ARMOR = {
+    "heavy": "chain_mail",
+    "medium": "chain_shirt",
+    "light": "leather",
+    "none": None,
+}
+
+
+def starting_kit(sheet: dict[str, Any]) -> None:
+    """Give a new hero the gear of their calling and equip the best of it."""
+    role = sheet.get("class_role") or "martial"
+    training = sheet.get("armor_training", "none")
+    bases = list(KITS.get(role, KITS["martial"]))
+    if role == "skirmisher" and training in ("medium", "heavy"):
+        training = "light"  # skirmishers travel light
+    armor = KIT_ARMOR.get(training)
+    if armor:
+        bases.insert(0, armor)
+    for base in bases:
+        item = make_item(base, source="starting kit")
+        if item["kind"] == "shield" and not can_wear(training, item):
+            continue
+        add_item(sheet, item)
+    inv = sheet["inventory"]
+    for kind in ("armor", "shield", "weapon"):
+        first = next((i for i in inv if i["kind"] == kind), None)
+        if first:
+            try:
+                equip(sheet, first["id"])
+            except ValueError:
+                pass
+    recompute(sheet)
