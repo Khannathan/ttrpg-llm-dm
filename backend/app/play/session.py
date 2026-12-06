@@ -122,6 +122,8 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "leveling": lvl.status(character) if character else None,
         "recap": (store.get_meta("summary") or {}).get("text") if play else None,
         "quests": qst.visible(store) if play else [],
+        "titles": rep_.titles(store) if play else [],
+        "wanted": rep_.wanted_by(store) if play else [],
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
@@ -379,13 +381,53 @@ def _new_fight(
 ) -> cmb.Combat:
     """Roll initiative for the party and the foes; the code sets how many foes there are."""
     allies = [_combat_sheet(store, c) for c in _party(store, play)]
-    return cmb.start_combat(
+    fight = cmb.start_combat(
         dice,
         _combat_sheet(store, character),
         specs,
         allies,
         difficulty=play.get("difficulty", "normal"),
     )
+    friends = rep_.allies(store)
+    rng = getattr(dice, "rng", None) or random.Random()
+    if friends and fight.status == "active" and rng.random() < rep_.ALLY_ODDS:
+        sender = friends[0]
+        cmb.add_reinforcement(
+            dice, fight, f"A sworn blade of {sender['faction']}", int(character.get("level", 1))
+        )
+        cmb.advance_to_player(dice, fight)
+    return fight
+
+
+def _guards(
+    store: WorldStore, play: dict[str, Any], character: dict[str, Any], dice: Dice
+) -> cmb.Combat | None:
+    """In a town that loathes the player, the watch comes for them (once a day)."""
+    town = shop.settlement_here(store)
+    day = int((store.get_meta("clock") or {}).get("day", 1))
+    if (
+        not town
+        or play.get("mode") == "combat"
+        or play.get("guards_day") == day
+        or rep_.town_standing(store, town) > rep_.GUARDS_AT
+    ):
+        return None
+    play["guards_day"] = day
+    store.add_message(
+        "reputation",
+        f"The watch of {town['name']} recognises you. They draw steel.",
+        {"change": -1, "guards": True},
+        play["turn"],
+    )
+    specs = [
+        {"name": "Town guard", "threat": "standard", "count": 3, "attack_name": "a halberd",
+         "ranged": False, "description": f"The watch of {town['name']}."},
+        {"name": "Guard crossbowman", "threat": "standard", "count": 1, "attack_name": "a crossbow",
+         "ranged": True, "description": f"The watch of {town['name']}."},
+    ]  # fmt: skip
+    fight = _new_fight(store, play, character, specs, dice)
+    _open_fight(store, play, character, fight)
+    return fight
 
 
 def _foe_roster(fight: cmb.Combat) -> str:
@@ -831,6 +873,8 @@ async def act(
     fight = _apply_turn(
         store, play, character, turn, dice, allow_check=True, allow_combat=True
     )
+    if not fight and not play.get("pending_check"):
+        fight = _guards(store, play, character, dice)
     if fight and fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
@@ -981,8 +1025,30 @@ async def travel(
     terrain, route = _plan(store, dest)
     regions = {e["id"]: e for e in store.list_entities("region")}
     danger = {rid: int(e["data"].get("danger_level", 2)) for rid, e in regions.items()}
-    encounter = roll_encounter(rng or random.Random(), terrain, route, danger)
+    rng = rng or random.Random()
+    encounter = roll_encounter(rng, terrain, route, danger)
+    hunters = None
+    wanted = rep_.wanted_by(store)
+    if not encounter and wanted and len(route.path) > 2 and rng.random() < rep_.BOUNTY_ODDS:
+        # Someone put a price on the player's head, and the hunters catch up on the road.
+        at = len(route.path) // 2
+        hunters = {"by": wanted[0], "index": at}
+        encounter = {
+            "index": at,
+            "day": max(1, round(route.days * at / (len(route.path) - 1))),
+            "region_id": route.regions[0] if route.regions else None,
+            "danger": 0,
+        }
     stop = encounter["index"] if encounter else len(route.path) - 1
+    shut = None
+    if not encounter:
+        town = next(
+            (e for e in store.list_entities("settlement") if e["data"].get("hex") == list(dest)),
+            None,
+        )
+        if town and len(route.path) > 1 and rep_.town_standing(store, town) <= rep_.GATES_SHUT_AT:
+            shut = town  # they won't let the player in: stop at the last hex outside
+            stop = len(route.path) - 2
     path = route.path[: stop + 1]
     days = encounter["day"] if encounter else route.days
     size = store.get_meta("map_size")
@@ -1025,11 +1091,23 @@ async def travel(
         region = regions.get(encounter["region_id"] or "")
         where = region["name"] if region else "the wilds"
         summary = f"You set out from {origin} for {target}. On day {encounter['day']}, in {where}, trouble finds you."
+        if hunters:
+            summary = (
+                f"You set out from {origin} for {target}. On day {encounter['day']}, bounty hunters sent by "
+                f"{hunters['by']['name']} catch up with you."
+            )
         task = (
             f"The party travelled from {origin} towards {target} through {through or 'the wilds'}. On day "
             f"{encounter['day']} of the journey, in {where} (danger {encounter['danger']}/5), they meet hostile "
             "creatures or people that fit this region. Describe the ambush or confrontation and start combat "
             "with fitting foes; a more dangerous region means tougher foes."
+        )
+    elif shut:
+        summary = f"You travel {days} {day_word} from {origin} to {shut['name']}, but its gates are shut to you."
+        task = (
+            f"The party travelled {days} {day_word} from {origin} to the gates of {shut['name']}, but the town hates "
+            "the player and will not let them in: the gates are barred and the guards on the wall shout them away. "
+            "Describe the journey and the refusal, ending outside the walls."
         )
     else:
         summary = f"You travel {days} {day_word} from {origin} to {target}" + (
@@ -1056,10 +1134,19 @@ async def travel(
         },
     )
     specs = []
-    if encounter:
+    if hunters:
+        by = hunters["by"]["name"]
+        specs = [
+            {"name": "Bounty hunter", "threat": "standard", "count": 2, "attack_name": "a crossbow",
+             "ranged": True, "description": f"Hired by {by} to bring the player in."},
+            {"name": "Hunt captain", "threat": "elite", "count": 1, "attack_name": "a weighted net",
+             "ranged": False, "description": f"Leads the hunters {by} sent."},
+        ]  # fmt: skip
+        where = f"the road, hunted by agents of {by}"
+    elif encounter:
         region = regions.get(encounter["region_id"] or "")
         specs = plan_ambush(
-            rng or random.Random(),
+            rng,
             (region or {}).get("data", {}).get("foes") or [],
             encounter["danger"],
         )
@@ -1430,6 +1517,39 @@ def shop_trade(
     return {"state": view(store), "shop": shop.view(store, character)}
 
 
+def shop_haggle(store: WorldStore, dice: Dice) -> dict[str, Any]:
+    """A Persuasion roll for a better price today. No model call: the dice decide."""
+    play, character = _trading(store)
+    try:
+        here = shop.get_shop(store)
+        day = int((store.get_meta("clock") or {}).get("day", 1))
+        if (here.get("haggle") or {}).get("day") == day:
+            raise shop.ShopError("You've already haggled here today")
+        bonus = shop.haggle_bonus(store, character)
+        roll = dice.d20(bonus)
+        done = shop.haggle(store, character, roll)
+    except ValueError as exc:
+        raise PlayError(str(exc)) from exc
+    pct = round(abs(1 - done["factor"]) * 100)
+    verdict = "Success" if done["success"] else "Failure"
+    outcome = (
+        f"{here['keeper'] or 'The trader'} knocks {pct}% off for the rest of the day."
+        if done["success"]
+        else f"{here['keeper'] or 'The trader'} takes offence: prices are {pct}% higher today."
+    )
+    check = {"skill": "persuasion", "label": "Persuasion", "dc": shop.HAGGLE_DC, "reason": "haggle", "mode": "normal", "modifier": bonus}
+    play["turn"] += 1
+    store.add_message(
+        "roll",
+        f"Persuasion check (DC {shop.HAGGLE_DC}) to haggle: {roll.detail}. {verdict}. {outcome}",
+        {"roll": roll.to_dict(), "check": check, "success": done["success"], "natural": done["natural"], "note": outcome},
+        play["turn"],
+    )
+    store.set_meta("play", play)
+    store.log_event("haggle", {"total": roll.total, "factor": done["factor"]})
+    return {"state": view(store), "shop": shop.view(store, character)}
+
+
 async def shop_specials(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     _, character = _trading(store)
     try:
@@ -1539,8 +1659,46 @@ def part_ways(store: WorldStore, companion_id: str | None = None) -> dict[str, A
 
 
 def standings(store: WorldStore) -> list[dict[str, Any]]:
-    _require(store)
-    return rep_.all_standings(store)
+    _, character = _require(store)
+    day = int((store.get_meta("clock") or {}).get("day", 1))
+    level = int(character.get("level", 1))
+    titled = {t["id"]: t["title"] for t in rep_.titles(store)}
+    wanted = {w["id"] for w in rep_.wanted_by(store)}
+    rows = rep_.all_standings(store)
+    for r in rows:
+        r["title"] = titled.get(r["id"])
+        r["wanted"] = r["id"] in wanted
+        r["fine"] = rep_.fine_terms(store, r["id"], level, day)
+    return rows
+
+
+def pay_fine(store: WorldStore, entity_id: str) -> dict[str, Any]:
+    """Buy back some goodwill from a town or faction. Gold only: no model call."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Settle the fight first")
+    day = int((store.get_meta("clock") or {}).get("day", 1))
+    level = int(character.get("level", 1))
+    terms = rep_.fine_terms(store, entity_id, level, day)
+    if terms and terms["ready"] and terms["cost"] > int(character.get("gold", 0)):
+        raise PlayError(f"The fine is {terms['cost']} gold; you have {character.get('gold', 0)}")
+    try:
+        paid = rep_.pay_fine(store, entity_id, level, day)
+    except ValueError as exc:
+        raise PlayError(str(exc)) from exc
+    character["gold"] = int(character["gold"]) - paid["cost"]
+    entity = store.get_entity(entity_id)
+    play["turn"] += 1
+    store.add_message(
+        "reputation",
+        f"You pay {entity['name']} a fine of {paid['cost']} gold. They think a little better of you.",
+        {"change": 1, "id": entity_id, "fine": paid["cost"]},
+        play["turn"],
+    )
+    _save_character(store, character)
+    store.set_meta("play", play)
+    store.log_event("fine", {"id": entity_id, "cost": paid["cost"]})
+    return {"state": view(store), "standing": standings(store)}
 
 
 # ---- quests ------------------------------------------------------------------------

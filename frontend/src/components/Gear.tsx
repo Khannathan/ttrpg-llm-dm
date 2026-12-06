@@ -32,6 +32,12 @@ function ItemLine({ item, children }: { item: Item; children?: React.ReactNode }
           {item.name}
           {item.qty > 1 && <span className="qty num"> × {item.qty}</span>}
           {item.rarity !== "common" && <span className="rarity"> {item.rarity}</span>}
+          {item.source === "favoured" && (
+            <span className="tag favoured" title="Kept under the counter for people this town trusts">
+              {" "}
+              from the back room
+            </span>
+          )}
         </div>
         {itemStats(item) && <div className="item-stats num">{itemStats(item)}</div>}
         {item.description && <p className="item-desc">{item.description}</p>}
@@ -166,6 +172,19 @@ export function ShopView({
       setBusy(null);
     }
   };
+  const haggle = async () => {
+    setBusy("haggle");
+    setError(null);
+    try {
+      const done = await api.haggle(worldId);
+      setShop(done.shop);
+      onState(done.state);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
   const specials = async () => {
     setBusy("specials");
     setError(null);
@@ -207,10 +226,27 @@ export function ShopView({
       {shop.terms && shop.terms.buy !== 1 && (
         <p className={`shop-terms ${shop.terms.buy < 1 ? "good" : "bad"}`}>
           {shop.terms.buy < 1
-            ? `The town is ${shop.terms.tier} toward you: you pay ${Math.round((1 - shop.terms.buy) * 100)}% less and get more when you sell.`
-            : `The town is ${shop.terms.tier} toward you: you pay ${Math.round((shop.terms.buy - 1) * 100)}% more and get less when you sell.`}
+            ? `Today you pay ${Math.round((1 - shop.terms.buy) * 100)}% less and get more when you sell`
+            : `Today you pay ${Math.round((shop.terms.buy - 1) * 100)}% more and get less when you sell`}
+          {shop.terms.haggled
+            ? `. The town is ${shop.terms.tier} toward you, and you ${(shop.terms.deal ?? 1) < 1 ? "talked the price down" : "soured the keeper by haggling"}.`
+            : `: the town is ${shop.terms.tier} toward you.`}
         </p>
       )}
+      <p className="haggle">
+        <button
+          className="btn"
+          onClick={haggle}
+          disabled={!!busy || !!shop.terms?.haggled}
+          title={shop.terms?.haggled ? "You've haggled here today. Try again tomorrow." : undefined}
+        >
+          {busy === "haggle" ? "Haggling…" : shop.terms?.haggled ? "Haggled today" : "Haggle"}
+        </button>
+        <span className="muted small">
+          {" "}
+          A Persuasion check against DC 15. Win and prices drop for the day; lose and they rise a little.
+        </span>
+      </p>
       {shop.can_write_specials && (
         <p className="specials">
           <button className="btn" onClick={specials} disabled={!!busy}>

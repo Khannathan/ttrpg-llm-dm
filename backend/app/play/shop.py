@@ -4,6 +4,11 @@ Stock is set by code from the settlement's size (a hamlet sells rope and spears,
 sells plate), restocks every week of game time, and buys your gear at half price. In
 bigger towns the DM model can write a few unusual wares with names and stories; their
 numbers still come from the item rules.
+
+Standing matters here too: a town that trusts you brings out its better wares (one
+uncommon piece from "friendly"-plus, a rare one once you're revered), and once a day you
+can haggle: a Persuasion roll, helped by how much they like you, for a better price, or a
+worse one if it goes badly.
 """
 
 from __future__ import annotations
@@ -53,6 +58,13 @@ MERCHANT_WORDS = (
 )
 
 
+FAVOURED_GEAR = ("longsword", "rapier", "shortbow", "longbow", "chain_shirt", "studded_leather", "shield", "warhammer")
+HAGGLE_DC = 15
+HAGGLE_WIN = 0.9  # x price for the rest of the day
+HAGGLE_GREAT = 0.85  # on a natural 20, or beating the DC by 10
+HAGGLE_LOSE = 1.05
+
+
 class ShopError(ValueError):
     pass
 
@@ -80,6 +92,25 @@ def _stock(settlement: dict[str, Any], day: int) -> list[dict[str, Any]]:
                 continue  # sold out this week
             items.append(make_item(base, qty=qty, source="shop"))
     return items
+
+
+def _favoured(settlement: dict[str, Any], day: int) -> list[dict[str, Any]]:
+    """Wares kept under the counter for people the town trusts."""
+    rng = random.Random(f"{settlement['id']}:{day // RESTOCK_DAYS}:favoured")
+    picks = rng.sample([b for b in FAVOURED_GEAR if b in BASES], 2)
+    out = []
+    for base, (rarity, need) in zip(picks, (("uncommon", rep_.FAVOURED_AT), ("rare", 60))):
+        item = make_item(base, rarity=rarity, source="favoured")
+        item["min_affinity"] = need
+        out.append(item)
+    return out
+
+
+def _wares(store: WorldStore, shop: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the player is shown: the shelves, plus the back room if the town likes them."""
+    affinity = rep_.town_standing(store, settlement_here(store))
+    extra = [i for i in shop.get("favoured", []) if affinity >= i.get("min_affinity", 999)]
+    return extra + shop["items"]
 
 
 def get_shop(store: WorldStore) -> dict[str, Any]:
@@ -118,6 +149,7 @@ def get_shop(store: WorldStore) -> dict[str, Any]:
             "tier": TIER.get(d.get("kind", "village"), 2),
             "stocked_day": day,
             "items": _stock(settlement, day),
+            "favoured": _favoured(settlement, day),
             "specials_written": False,
         }
         store.set_meta(key, shop)
@@ -130,13 +162,19 @@ def _save(store: WorldStore, shop: dict[str, Any]) -> None:
 
 def _terms(store: WorldStore) -> dict[str, Any]:
     """Price multipliers from how the town sees you: friends pay less and get more."""
-    affinity = rep_.town_standing(store, settlement_here(store))
+    settlement = settlement_here(store)
+    affinity = rep_.town_standing(store, settlement)
     factor = rep_.price_factor(affinity)
+    day = int((store.get_meta("clock") or {}).get("day", 1))
+    haggle = (store.get_meta(f"shop:{settlement['id']}") or {}).get("haggle") or {}
+    deal = float(haggle.get("factor", 1.0)) if haggle.get("day") == day else 1.0
     return {
         "affinity": affinity,
         "tier": rep_.tier(affinity),
-        "buy": factor,
-        "sell": round(2 - factor, 3),
+        "buy": round(factor * deal, 3),
+        "sell": round((2 - factor) / deal, 3),
+        "haggled": haggle.get("day") == day,
+        "deal": deal,
     }
 
 
@@ -155,7 +193,7 @@ def view(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
         **shop,
         "items": [
             dict(i, base_price=i["price"], price=_buy_price(i, terms))
-            for i in shop["items"]
+            for i in _wares(store, shop)
         ],
         "settlement": settlement_here(store)["name"],
         "can_write_specials": shop["tier"] >= 3 and not shop["specials_written"],
@@ -170,17 +208,19 @@ def buy(
     store: WorldStore, character: dict[str, Any], item_id: str, qty: int = 1
 ) -> dict[str, Any]:
     shop = get_shop(store)
-    ware = next((i for i in shop["items"] if i["id"] == item_id), None)
+    ware = next((i for i in _wares(store, shop) if i["id"] == item_id), None)
     if ware is None:
         raise ShopError("That's no longer for sale")
+    shelf = shop["items"] if ware in shop["items"] else shop["favoured"]
     qty = max(1, min(qty, ware["qty"]))
     cost = _buy_price(ware, _terms(store)) * qty
     if cost > int(character.get("gold", 0)):
         raise ShopError(f"That costs {cost} gold; you have {character.get('gold', 0)}")
     character["gold"] = int(character["gold"]) - cost
     bought = dict(ware, qty=qty, source="bought")
+    bought.pop("min_affinity", None)
     if qty >= ware["qty"]:
-        shop["items"].remove(ware)
+        shelf.remove(ware)
     else:
         ware["qty"] -= qty
         bought["id"] = make_item(ware["base"])["id"]
@@ -241,3 +281,29 @@ async def write_specials(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     shop["specials_written"] = True
     _save(store, shop)
     return {"added": added}
+
+
+def haggle(store: WorldStore, character: dict[str, Any], roll: Any) -> dict[str, Any]:
+    """Settle a haggle the code already rolled: a better or worse price for the rest of the day."""
+    shop = get_shop(store)
+    day = int((store.get_meta("clock") or {}).get("day", 1))
+    if (shop.get("haggle") or {}).get("day") == day:
+        raise ShopError("You've already haggled here today")
+    natural = roll.kept[0]
+    won = roll.total >= HAGGLE_DC
+    factor = (
+        HAGGLE_GREAT
+        if won and (natural == 20 or roll.total >= HAGGLE_DC + 10)
+        else HAGGLE_WIN
+        if won
+        else HAGGLE_LOSE
+    )
+    shop["haggle"] = {"day": day, "factor": factor}
+    _save(store, shop)
+    return {"success": won, "factor": factor, "natural": natural}
+
+
+def haggle_bonus(store: WorldStore, character: dict[str, Any]) -> int:
+    """Persuasion, plus a nudge from how the town feels about you (-5 to +5)."""
+    affinity = rep_.town_standing(store, settlement_here(store))
+    return int(character.get("skills", {}).get("Persuasion", 0)) + max(-5, min(5, affinity // 20))

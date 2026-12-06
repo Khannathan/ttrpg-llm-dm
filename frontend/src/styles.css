@@ -2340,3 +2340,51 @@ button.combatant[aria-pressed="true"] {
 .orders + p {
   margin-top: 0.8rem;
 }
+
+/* ---- what standing earns or costs (V2 stage 6) ---------------------------- */
+.titles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0 0;
+}
+.title-badge {
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--brass);
+  border: 1px solid var(--brass-dim);
+  padding: 0.1rem 0.6rem;
+  border-radius: 2px;
+}
+.tag.wanted {
+  color: var(--seal);
+  border: 1px solid var(--seal);
+  padding: 0 0.4rem;
+  font-size: var(--t-sm, 0.85rem);
+}
+.tag.favoured {
+  color: var(--brass);
+  font-style: italic;
+  font-size: var(--t-sm, 0.85rem);
+}
+.fine,
+.haggle {
+  margin: 0.5rem 0 0;
+}
+.haggle {
+  margin: 0 0 1rem;
+}
+.pc-title {
+  margin: 0.1rem 0 0.3rem;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--brass);
+}
+.pc-wanted {
+  margin: 0 0 0.3rem;
+  color: var(--seal);
+}
+.haggle .btn,
+.fine .btn {
+  margin-right: 0.6rem;
+}

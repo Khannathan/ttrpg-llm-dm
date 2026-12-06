@@ -112,6 +112,9 @@ def offer(store: WorldStore, o: QuestOffer, level: int, turn: int) -> dict[str, 
         return None
     quests = [q for q in quests if q["status"] != "offered"]
     giver = _match(store, o.giver, GIVER_KINDS)
+    if giver and rep_.standing(store, giver["id"])["affinity"] <= rep_.NO_QUESTS_AT:
+        store.log_event("quest_withheld", {"giver": giver["name"], "title": title})
+        return None  # people who dislike the player don't ask them for help
     size = o.size.value if hasattr(o.size, "value") else str(o.size)
     quest = {
         "id": f"quest:{uuid.uuid4().hex[:8]}",
