@@ -8,7 +8,7 @@ venv/
 
 # Node
 node_modules/
-dist/
+# frontend/dist is committed on purpose so players don't need Node.js
 
 # Game data (worlds, saves, settings live here)
 data/

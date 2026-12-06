@@ -5,9 +5,9 @@ A local, text-first tabletop RPG run entirely by language models on your own PC 
 classes, factions, regions, towns, NPCs, a hex map and a lore codex), then an AI Dungeon
 Master runs your adventure in it.
 
-> **Status:** stage 1 of version 1: the backend and world generation. The browser UI
-> arrives in stage 2. Until then you can generate and inspect worlds from the command line
-> or the API page at `http://127.0.0.1:8000/docs`.
+> **Status:** stages 1–2 of version 1: world generation and the browser UI (world
+> creation, hex map, story and codex). Character creation and play with the AI DM come in
+> the next stages.
 
 ## Requirements
 
@@ -30,7 +30,19 @@ longer while the model loads.
 ## Run it
 
 Double-click **`start.bat`**. The first run creates a Python environment in `.venv` and
-installs dependencies, then starts the server and opens the API page.
+installs dependencies, then starts the server and opens the game in your browser at
+`http://127.0.0.1:8000`. Keep the window open while you play.
+
+In the game:
+- **Settings** checks the LM Studio connection and lets you pick each model from the
+  ones you've downloaded.
+- **Create** is the world wizard. Steps tick off live while the model works; you can
+  leave the page and come back.
+- A world opens on its **Map**: drag to pan, scroll or +/- to zoom, click a hex for
+  details. Fog covers what your party hasn't explored (a checkbox reveals it all).
+  **Story** has the premise, opening scene and history; **Codex** is the lore wiki.
+
+The built UI is committed in `frontend/dist`, so you don't need Node.js to play.
 
 From a terminal you can also use **`cli.bat`**:
 
@@ -76,7 +88,13 @@ model that needs no LM Studio. Its worlds are gibberish, but every feature works
 cd backend
 pip install -r requirements-dev.txt
 python -m pytest
-uvicorn app.main:app --reload
+TTRPG_FAKE_LLM=1 TTRPG_FAKE_DELAY=1 uvicorn app.main:app --reload   # slow fake model
+
+cd frontend
+npm install
+npm run dev      # UI with hot reload on :5173, talks to the server on :8000
+npm test
+npm run build    # then commit frontend/dist
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and the

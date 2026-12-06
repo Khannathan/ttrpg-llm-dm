@@ -1,0 +1,200 @@
+// Typed calls to the game server's JSON API.
+
+export type StepStatus = "pending" | "running" | "done";
+
+export interface JobStep {
+  key: string;
+  label: string;
+  status: StepStatus;
+  message: string;
+}
+
+export interface Job {
+  id: string;
+  kind: string;
+  world_id: string;
+  status: "pending" | "running" | "done" | "failed";
+  steps: JobStep[];
+  error: string | null;
+  created_at: number;
+  finished_at: number | null;
+}
+
+export interface WorldSummary {
+  id: string;
+  name: string;
+  tagline: string;
+  status: "generating" | "ready" | "failed" | "unknown";
+  created_at: number | null;
+}
+
+export interface WorldSettings {
+  prompt: string;
+  genre: string;
+  tone: string;
+  magic_level: "none" | "low" | "medium" | "high";
+  tech_level: string;
+  world_size: "small" | "medium" | "large";
+  race_count: number;
+  faction_count: number;
+  content_rating: "family" | "teen" | "mature";
+  ruleset: "5e_like" | "homebrew" | "narrative";
+  npcs_per_settlement: number;
+  notes: string;
+  seed: number | null;
+}
+
+export interface Overview {
+  name: string;
+  tagline: string;
+  premise: string;
+  themes: string[];
+  history: { name: string; summary: string }[];
+  calendar_note: string;
+}
+
+export interface Opening {
+  title: string;
+  narration: string;
+  starting_settlement_id: string;
+  hooks: { title: string; summary: string }[];
+  legends: { title: string; text: string }[];
+}
+
+export interface WorldDetail {
+  id: string;
+  status: WorldSummary["status"];
+  error: string | null;
+  settings: WorldSettings | null;
+  overview: Overview | null;
+  opening: Opening | null;
+  start: { settlement_id: string; hex: [number, number] } | null;
+  map_size: { cols: number; rows: number } | null;
+  counts: Record<string, number>;
+  job_id: string | null;
+}
+
+export interface Hex {
+  col: number;
+  row: number;
+  terrain: string;
+  elevation: number;
+  region_id: string | null;
+  feature_id: string | null;
+  road: boolean;
+}
+
+export interface MapFeature {
+  id: string;
+  kind: "settlement" | "poi";
+  name: string;
+  type: string;
+  hex: [number, number] | null;
+}
+
+export interface WorldMap {
+  size: { cols: number; rows: number };
+  hexes: Hex[];
+  roads: { from_id: string; to_id: string; path: [number, number][] }[];
+  features: Record<string, MapFeature>;
+  regions: Record<string, { id: string; name: string; biome: string }>;
+  party: { hex: [number, number] } | null;
+  revealed: [number, number][];
+}
+
+export interface Entity {
+  id: string;
+  kind: string;
+  name: string;
+  data: Record<string, unknown>;
+  image_path: string | null;
+}
+
+export interface LoreEntry {
+  id: string;
+  title: string;
+  category: string;
+  body: string;
+  entity_id: string | null;
+  source: "generated" | "player" | "expanded";
+  discovered: boolean;
+  tags: string[];
+}
+
+export interface ModelProfile {
+  model: string;
+  context_length: number;
+  temperature: number;
+  max_tokens: number;
+}
+
+export interface AppSettings {
+  llm: {
+    base_url: string;
+    api_token: string | null;
+    manage_models: boolean;
+    request_timeout_s: number;
+    max_retries: number;
+    worldgen: ModelProfile;
+    dm: ModelProfile;
+    fake: boolean;
+  };
+}
+
+export interface LLMStatus {
+  mode: "fake" | "lmstudio";
+  reachable: boolean;
+  error?: string;
+  models: { key: string; display_name: string; params?: string | null; loaded: boolean | null }[];
+  profiles: Record<string, { configured: string; resolved: string | null }>;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let resp: Response;
+  try {
+    resp = await fetch(path, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    });
+  } catch {
+    throw new ApiError(0, "The game server isn't running. Start it with start.bat.");
+  }
+  if (!resp.ok) {
+    let message = `${resp.status} ${resp.statusText}`;
+    try {
+      const body = await resp.json();
+      if (typeof body.detail === "string") message = body.detail;
+      else if (Array.isArray(body.detail)) message = body.detail.map((d: { msg: string }) => d.msg).join("; ");
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(resp.status, message);
+  }
+  return resp.status === 204 ? (undefined as T) : resp.json();
+}
+
+export const api = {
+  worlds: () => call<WorldSummary[]>("/api/worlds"),
+  world: (id: string) => call<WorldDetail>(`/api/worlds/${id}`),
+  createWorld: (settings: WorldSettings) =>
+    call<{ world_id: string; job_id: string }>("/api/worlds", { method: "POST", body: JSON.stringify(settings) }),
+  resumeWorld: (id: string) => call<{ world_id: string; job_id: string }>(`/api/worlds/${id}/resume`, { method: "POST" }),
+  deleteWorld: (id: string) => call<void>(`/api/worlds/${id}`, { method: "DELETE" }),
+  job: (id: string) => call<Job>(`/api/jobs/${id}`),
+  map: (id: string) => call<WorldMap>(`/api/worlds/${id}/map`),
+  entity: (worldId: string, entityId: string) =>
+    call<Entity>(`/api/worlds/${worldId}/entities/${encodeURIComponent(entityId)}`),
+  lore: (worldId: string) => call<LoreEntry[]>(`/api/worlds/${worldId}/lore`),
+  settings: () => call<AppSettings>("/api/settings"),
+  saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
+  llmStatus: () => call<LLMStatus>("/api/llm/status"),
+};

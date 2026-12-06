@@ -348,3 +348,24 @@ def _route(m: HexMap, start: tuple[int, int], goal: tuple[int, int]) -> list[tup
         path.append(node)
         node = came[node]
     return path[::-1]
+
+
+REVEAL_RADIUS = 4
+
+
+def initial_reveal(m: HexMap, start: tuple[int, int], radius: int = REVEAL_RADIUS) -> list[list[int]]:
+    """Hexes the party knows at the start: everything within ``radius`` of the start.
+
+    Fog of war covers the rest until the party travels (stage 5 moves the party).
+    """
+    return reveal_around((m.cols, m.rows), start, radius)
+
+
+def reveal_around(size: tuple[int, int], center: tuple[int, int], radius: int) -> list[list[int]]:
+    cols, rows = size
+    return [
+        [c, r]
+        for r in range(max(0, center[1] - radius), min(rows, center[1] + radius + 1))
+        for c in range(max(0, center[0] - radius - 1), min(cols, center[0] + radius + 2))
+        if hex_distance((c, r), center) <= radius
+    ]

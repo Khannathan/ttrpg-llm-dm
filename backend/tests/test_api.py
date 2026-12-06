@@ -52,3 +52,33 @@ def test_settings_round_trip():
         settings["llm"]["fake"] = True
         assert client.put("/api/settings", json=settings).status_code == 200
         assert client.get("/api/settings").json()["llm"]["dm"]["model"] == "google/gemma-4-12b-it"
+
+
+def test_map_has_party_and_fog(monkeypatch):
+    monkeypatch.setenv("TTRPG_FAKE_LLM", "1")
+    from app.main import app
+
+    with TestClient(app) as client:
+        world_id = client.post("/api/worlds", json={"prompt": "islands of glass", "world_size": "small", "seed": 4}).json()["world_id"]
+        for _ in range(100):
+            if client.get(f"/api/worlds/{world_id}").json()["status"] == "ready":
+                break
+            time.sleep(0.05)
+        world = client.get(f"/api/worlds/{world_id}").json()
+        assert world["job_id"] is None
+        m = client.get(f"/api/worlds/{world_id}/map").json()
+        assert m["party"]["hex"] == world["start"]["hex"]
+        revealed = {tuple(h) for h in m["revealed"]}
+        assert tuple(m["party"]["hex"]) in revealed
+        assert 0 < len(revealed) < len(m["hexes"])
+
+
+def test_index_serves_ui_or_explains_how_to_build_it():
+    from app.main import UI_DIR, app
+
+    with TestClient(app) as client:
+        resp = client.get("/")
+        if (UI_DIR / "index.html").exists():
+            assert resp.status_code == 200 and '<div id="root">' in resp.text
+        else:
+            assert resp.status_code == 503 and "npm run build" in resp.text

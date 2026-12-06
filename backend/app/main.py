@@ -1,4 +1,7 @@
-"""FastAPI entry point: ``uvicorn app.main:app`` from the backend folder."""
+"""FastAPI entry point: ``uvicorn app.main:app`` from the backend folder.
+
+Serves the JSON API under ``/api`` and the built browser UI (``frontend/dist``) at ``/``.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +9,16 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import system, worlds
+from app.config import REPO_ROOT
 from app.state import AppState
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+UI_DIR = REPO_ROOT / "frontend" / "dist"
 
 
 @asynccontextmanager
@@ -20,6 +28,21 @@ async def lifespan(app: FastAPI):
     await app.state.app.llm.aclose()
 
 
-app = FastAPI(title="TTRPG LLM DM", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="TTRPG LLM DM", version="0.2.0", lifespan=lifespan)
 app.include_router(system.router)
 app.include_router(worlds.router)
+
+if (UI_DIR / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=UI_DIR / "assets"), name="assets")
+
+
+@app.get("/", include_in_schema=False, response_model=None)
+def index() -> FileResponse | HTMLResponse:
+    page = UI_DIR / "index.html"
+    if page.exists():
+        return FileResponse(page)
+    return HTMLResponse(
+        "<h1>The game UI isn't built</h1><p>Run <code>npm install</code> and <code>npm run build</code> "
+        "in the <code>frontend</code> folder, or use the API at <a href='/docs'>/docs</a>.</p>",
+        status_code=503,
+    )
