@@ -161,12 +161,32 @@ class ReplyLog:
 
 
 def _schema_prompt(json_schema: dict[str, Any]) -> dict[str, str]:
+    keys = ", ".join(json_schema.get("properties", {}))
     return {
         "role": "user",
         "content": "Answer with ONLY a JSON object, no other text and no thinking out loud. "
-        "It must match this JSON schema exactly (every property is required):\n"
+        f"Its top-level keys must be exactly: {keys}. "
+        "The JSON schema below describes that object; fill in the data, don't copy the schema "
+        "(no 'properties' or 'type' keys in your answer):\n"
         + json.dumps(json_schema, separators=(",", ":")),
     }
+
+
+def unwrap(data: Any, json_schema: dict[str, Any]) -> Any:
+    """Undo the common ways a model wraps its answer when the schema is in the prompt:
+    {"properties": {...}}, or {"<SchemaName>": {...}}, around the object we asked for."""
+    want = set(json_schema.get("properties", {}))
+    for _ in range(2):
+        if not isinstance(data, dict) or not want or want & set(data):
+            return data
+        inner = [v for v in data.values() if isinstance(v, dict)]
+        if len(inner) == 1 and want & set(inner[0]):
+            data = inner[0]
+        elif isinstance(data.get("properties"), dict):
+            data = data["properties"]
+        else:
+            return data
+    return data
 
 
 def _short_error(exc: Exception) -> str:
@@ -398,7 +418,7 @@ class LMStudioService:
                     convo = list(messages)
                     continue
                 try:
-                    return schema.model_validate(extract_json(text))
+                    return schema.model_validate(unwrap(extract_json(text), json_schema))
                 except (json.JSONDecodeError, ValidationError, ValueError) as exc:
                     problems.append(_short_error(exc))
                     log.warning(
