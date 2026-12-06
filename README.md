@@ -5,8 +5,8 @@ A local, text-first tabletop RPG run entirely by language models on your own PC 
 classes, factions, regions, towns, NPCs, a hex map and a lore codex), then an AI Dungeon
 Master runs your adventure in it.
 
-> **Status:** stages 1–2 of version 1: world generation and the browser UI (world
-> creation, hex map, story and codex). Character creation and play with the AI DM come in
+> **Status:** stages 1–3 of version 1: world generation, the browser UI (world
+> creation, hex map, story) and an editable lore codex. Character creation and play with the AI DM come in
 > the next stages.
 
 ## Requirements
@@ -40,7 +40,10 @@ In the game:
   leave the page and come back.
 - A world opens on its **Map**: drag to pan, scroll or +/- to zoom, click a hex for
   details. Fog covers what your party hasn't explored (a checkbox reveals it all).
-  **Story** has the premise, opening scene and history; **Codex** is the lore wiki.
+  **Story** has the premise, opening scene and history.
+- **Codex** is the lore wiki. Write your own entries, edit any entry (earlier versions
+  are kept, so you can restore them), or ask the AI to expand an entry or write a new one.
+  AI text is always a draft you accept, edit or discard; it uses the DM model.
 
 The built UI is committed in `frontend/dist`, so you don't need Node.js to play.
 

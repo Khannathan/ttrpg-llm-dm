@@ -83,6 +83,19 @@ context. Code steps follow:
 - **codex:** markdown entries for the wiki. NPC secrets never enter the codex. Far-off
   NPCs and sites start undiscovered.
 
+## Codex editing
+
+- Player entries are stored with `source = player`; accepted AI text with `source = expanded`.
+- Every edit stores the replaced version in `lore_revisions`, so any change (including an
+  accepted AI draft) can be restored. Restoring is itself an edit, so it can be undone too.
+- Entries the world was created with can be edited but not deleted, since map places and
+  NPCs point at them.
+- AI drafts (`/lore/{id}/expand`, `/lore/draft`) are never saved by the server: the UI
+  shows them and saves only what the player accepts. They use the DM model, which is the
+  one loaded during play, and get the world brief plus every codex entry whose title the
+  text mentions, so new lore builds on existing facts.
+- Every add, edit, restore and delete goes into the `events` log for later rewind.
+
 ## Storage
 
 `data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
@@ -96,8 +109,8 @@ and generated images can live beside the db.
 Version 1 stages, one pull request each:
 
 1. **Backend + world generation** (done)
-2. **React UI** (this stage): world creation wizard with live progress, hex map viewer (pan, zoom, fog of war), story and read-only codex, settings
-3. Lore codex UI: browse, write your own entries, ask the AI to expand, edit entries
+2. **React UI** (done): world creation wizard with live progress, hex map viewer (pan, zoom, fog of war), story and read-only codex, settings
+3. **Lore codex editing** (this stage): write your own entries, edit any entry with history and restore, AI drafts to expand an entry or write a new one
 4. Character creation: point buy / rolled stats, the world's races and classes, alignment
 5. DM play screen: chat with the DM (Gemma 12B), code-driven dice and skill checks,
    turn-based combat with initiative and HP

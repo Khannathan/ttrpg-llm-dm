@@ -7,6 +7,7 @@ Tables
 - ``hexes``     the map grid; code-generated geometry, LLM-generated names
 - ``roads``     road paths between settlements
 - ``lore``      the codex: generated, player-written, or AI-expanded entries
+- ``lore_revisions`` earlier versions of edited entries, so an edit can be undone
 - ``events``    append-only game log; later stages use it for turns, saves and rewind
 
 The folder per world leaves room for save slots and generated images next to the db.
@@ -70,6 +71,16 @@ CREATE TABLE IF NOT EXISTS lore (
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lore_category ON lore(category);
+CREATE TABLE IF NOT EXISTS lore_revisions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    lore_id    TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    category   TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    saved_at   REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lore_revisions_lore ON lore_revisions(lore_id);
 CREATE TABLE IF NOT EXISTS events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     turn       INTEGER NOT NULL,
@@ -216,7 +227,7 @@ class WorldStore:
         return lore_id
 
     def list_lore(self, category: str | None = None, include_undiscovered: bool = False) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM lore WHERE 1=1"
+        sql = f"SELECT *, {_REVISION_COUNT} FROM lore WHERE 1=1"
         args: list[Any] = []
         if category:
             sql += " AND category=?"
@@ -229,8 +240,74 @@ class WorldStore:
 
     def get_lore(self, lore_id: str) -> dict[str, Any] | None:
         with self._conn() as db:
-            row = db.execute("SELECT * FROM lore WHERE id=?", (lore_id,)).fetchone()
+            row = db.execute(f"SELECT *, {_REVISION_COUNT} FROM lore WHERE id=?", (lore_id,)).fetchone()
         return _lore(row) if row else None
+
+    def update_lore(
+        self,
+        lore_id: str,
+        *,
+        title: str | None = None,
+        body: str | None = None,
+        category: str | None = None,
+        source: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Change an entry, keeping the version it replaces in ``lore_revisions``."""
+        current = self.get_lore(lore_id)
+        if current is None:
+            return None
+        new = {
+            "title": current["title"] if title is None else title,
+            "body": current["body"] if body is None else body,
+            "category": current["category"] if category is None else category,
+            "source": current["source"] if source is None else source,
+        }
+        if all(new[k] == current[k] for k in new):
+            return current
+        now = time.time()
+        with self._conn() as db:
+            db.execute(
+                """INSERT INTO lore_revisions(lore_id, title, category, body, source, saved_at)
+                   VALUES(?, ?, ?, ?, ?, ?)""",
+                (lore_id, current["title"], current["category"], current["body"], current["source"], now),
+            )
+            db.execute(
+                "UPDATE lore SET title=?, body=?, category=?, source=?, updated_at=? WHERE id=?",
+                (new["title"], new["body"], new["category"], new["source"], now, lore_id),
+            )
+        return self.get_lore(lore_id)
+
+    def lore_revisions(self, lore_id: str) -> list[dict[str, Any]]:
+        """Earlier versions of an entry, newest first."""
+        with self._conn() as db:
+            rows = db.execute(
+                "SELECT * FROM lore_revisions WHERE lore_id=? ORDER BY id DESC", (lore_id,)
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "category": r["category"],
+                "body": r["body"],
+                "source": r["source"],
+                "saved_at": r["saved_at"],
+            }
+            for r in rows
+        ]
+
+    def restore_lore(self, lore_id: str, revision_id: int) -> dict[str, Any] | None:
+        """Bring back an earlier version (the current one goes into the history too)."""
+        rev = next((r for r in self.lore_revisions(lore_id) if r["id"] == revision_id), None)
+        if rev is None:
+            return None
+        return self.update_lore(
+            lore_id, title=rev["title"], body=rev["body"], category=rev["category"], source=rev["source"]
+        )
+
+    def delete_lore(self, lore_id: str) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM lore WHERE id=?", (lore_id,))
+            db.execute("DELETE FROM lore_revisions WHERE lore_id=?", (lore_id,))
 
     def clear_lore(self, source: str = "generated") -> None:
         with self._conn() as db:
@@ -257,6 +334,9 @@ def _entity(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+_REVISION_COUNT = "(SELECT COUNT(*) FROM lore_revisions r WHERE r.lore_id = lore.id) AS revisions"
+
+
 def _lore(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
@@ -267,6 +347,9 @@ def _lore(row: sqlite3.Row) -> dict[str, Any]:
         "source": row["source"],
         "discovered": bool(row["discovered"]),
         "tags": json.loads(row["tags"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "revisions": row["revisions"] if "revisions" in row.keys() else 0,
     }
 
 
