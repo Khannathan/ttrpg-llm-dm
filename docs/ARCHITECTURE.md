@@ -67,8 +67,20 @@ rendered with a tiny markdown renderer that builds React elements, never raw HTM
   LM Studio builds without those endpoints fall back to LM Studio's own just-in-time
   loading. `manage_models: false` in settings turns swapping off.
 - One GPU means one generation at a time: the service holds a lock around each call.
+- **Thinking.** Each model profile has `reasoning` (`off` by default). Anything but
+  `auto` sends the request to LM Studio's native `/api/v1/chat`, which takes `reasoning`
+  (the OpenAI-compatible endpoint ignores thinking switches). That endpoint has no
+  schema option, so the schema goes into the prompt and the reply is validated as usual.
+  A model that refuses the setting falls back to `/v1/chat/completions` for the session.
+- Every raw reply goes to `data/logs/llm-replies.jsonl` with its endpoint, token usage
+  and timings.
 
 ## World generation
+
+Peoples and classes: the model invents names, cultures, roles and signature features, and
+picks each people's two best abilities and each class's role and key ability. The numbers
+come from tested templates in `app/rules/templates.py`: +2/+1 ability bonuses and speed by
+size; hit die, armor training and saves by class role.
 
 LLM steps, each saved the moment it finishes so a failure can be resumed:
 
@@ -140,8 +152,11 @@ established people and places it used, and up to 3 suggestions.
   The DM narrates the aftermath.
 - **Travel** (`play/travel.py`) routes with A* over the stored hexes (roads cost 0.5, plains
   1, mountains 6; 6 points a day). Each day on the road rolls for an encounter: 7% per
-  point of region danger, one less on a road. An encounter stops the party there and lets
-  the DM start a fight; otherwise the DM narrates the arrival.
+  point of region danger, one less on a road. An encounter stops the party there. Each
+  region was generated with 2-4 foes of its own; the code picks the attackers and their
+  number from those (by danger, then trimmed to the party's budget), starts the fight,
+  and asks the DM only for a short `Scene` naming exactly those foes. Worlds made before
+  regional foes fall back to the DM naming them.
 - **Memory.** The prompt holds the rules, a world brief, the current place (its NPCs with
   their secrets marked DM-only, what's nearby), the character, a rolling summary, and the
   last 10 messages. After 18 unsummarized messages the older ones are folded into the
@@ -168,8 +183,10 @@ price. The model only ever supplies a name, the closest base type and a descript
   creation; heroes made before this stage get theirs when their adventure starts.
 - **Where items come from:** the DM's `items_found` (at most 2 a turn, always common, and
   anything over 75 gp is refused so a generous DM can't give away plate), loot after a
-  victory (the DM names it; code picks rarity: elites sometimes uncommon, bosses always
-  uncommon or rare), shops, and gold rolled by code per defeated foe.
+  victory (chosen by code: each fallen foe may carry its weapon, matched from its attack,
+  or a pouch find; bosses always carry something; rarity by tier), shops, and gold rolled
+  by code per defeated foe. XP, gold and loot are settled before the DM writes a one-
+  paragraph `Aftermath`, and stand even if that call fails.
 - **Shops** (`play/shop.py`) are keyed to the settlement the party stands in. Stock comes
   from tier tables by settlement kind and is reseeded every 7 game days. Towns and cities
   can ask the DM model once a week for 2-3 named special wares, which become uncommon

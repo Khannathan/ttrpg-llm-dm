@@ -6,6 +6,7 @@ import json
 import os
 import threading
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -26,21 +27,32 @@ class ModelProfile(BaseModel):
     context_length: int = Field(8192, ge=1024, le=262144)
     temperature: float = Field(0.8, ge=0.0, le=2.0)
     max_tokens: int = Field(2048, ge=64, le=32768)
+    # Thinking before answering. "off" is fastest and, measured on Gemma 4, saves most of
+    # the tokens; "auto" leaves it to LM Studio. Other levels need a model that has them.
+    reasoning: Literal["off", "low", "medium", "high", "on", "auto"] = "off"
 
 
 class LLMSettings(BaseModel):
     base_url: str = "http://localhost:1234"
-    api_token: str | None = Field(None, description="Only needed if LM Studio auth is turned on")
+    api_token: str | None = Field(
+        None, description="Only needed if LM Studio auth is turned on"
+    )
     # With 8 GB of VRAM only one model fits, so the app unloads the other model before
     # loading the one a task needs. Turn off to let LM Studio manage loading itself.
     manage_models: bool = True
     request_timeout_s: float = Field(900.0, ge=10)
     max_retries: int = Field(3, ge=1, le=10)
     worldgen: ModelProfile = ModelProfile(
-        model="google/gemma-4-26b-a4b", context_length=8192, temperature=0.9, max_tokens=4096
+        model="google/gemma-4-26b-a4b",
+        context_length=8192,
+        temperature=0.9,
+        max_tokens=4096,
     )
     dm: ModelProfile = ModelProfile(
-        model="google/gemma-4-12b", context_length=8192, temperature=0.8, max_tokens=1536
+        model="google/gemma-4-12b",
+        context_length=8192,
+        temperature=0.8,
+        max_tokens=1536,
     )
     # Use the built-in fake model instead of LM Studio (for tests and offline demos).
     fake: bool = False
@@ -61,7 +73,9 @@ class SettingsStore:
     def _load(self) -> AppSettings:
         settings = AppSettings()
         if self.path.exists():
-            settings = AppSettings.model_validate(json.loads(self.path.read_text("utf-8")))
+            settings = AppSettings.model_validate(
+                json.loads(self.path.read_text("utf-8"))
+            )
         if os.environ.get("TTRPG_FAKE_LLM") == "1":
             settings.llm.fake = True
         return settings

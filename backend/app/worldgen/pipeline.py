@@ -22,6 +22,7 @@ from typing import Any, Awaitable, Callable
 from pydantic import BaseModel
 
 from app.llm.structured import LLMService
+from app.rules.templates import apply_class_template, apply_race_template
 from app.storage.world_store import WorldStore
 from app.worldgen import prompts, schemas
 from app.worldgen.hexmap import MapFeature, MapRegion, generate_map, initial_reveal
@@ -85,7 +86,9 @@ class WorldGenerator:
         self.settings = settings
         self.on_progress = on_progress
         self.state: dict[str, Any] = {}
-        self.seed = settings.seed if settings.seed is not None else random.randrange(2**31)
+        self.seed = (
+            settings.seed if settings.seed is not None else random.randrange(2**31)
+        )
 
     async def _progress(self, step: str, status: str, message: str = "") -> None:
         if self.on_progress:
@@ -93,11 +96,15 @@ class WorldGenerator:
             if result is not None:
                 await result
 
-    async def _llm_step(self, key: str, schema: type[BaseModel], task: str, context: str = "") -> dict[str, Any]:
+    async def _llm_step(
+        self, key: str, schema: type[BaseModel], task: str, context: str = ""
+    ) -> dict[str, Any]:
         cached = self.store.get_meta(f"gen:{key}")
         if cached is not None:
             return cached
-        content = (f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task)
+        content = (
+            f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task
+        )
         messages = [
             {"role": "system", "content": prompts.system_prompt(self.settings)},
             {"role": "user", "content": content},
@@ -120,17 +127,42 @@ class WorldGenerator:
 
         steps: list[tuple[str, type[BaseModel], Callable[[], str], tuple[str, ...]]] = [
             ("overview", schemas.WorldOverview, lambda: prompts.overview_task(s), ()),
-            ("races", schemas.RaceList, lambda: prompts.races_task(s, n["races"]), ("overview",)),
-            ("classes", schemas.ClassList, lambda: prompts.classes_task(s, n["classes"]), ("overview", "races")),
-            ("regions", schemas.RegionList, lambda: prompts.regions_task(s, n["regions"]), ("overview", "races")),
-            ("factions", schemas.FactionList, lambda: prompts.factions_task(s, n["factions"]), ("overview", "races", "regions")),
+            (
+                "races",
+                schemas.RaceList,
+                lambda: prompts.races_task(s, n["races"]),
+                ("overview",),
+            ),
+            (
+                "classes",
+                schemas.ClassList,
+                lambda: prompts.classes_task(s, n["classes"]),
+                ("overview", "races"),
+            ),
+            (
+                "regions",
+                schemas.RegionList,
+                lambda: prompts.regions_task(s, n["regions"]),
+                ("overview", "races"),
+            ),
+            (
+                "factions",
+                schemas.FactionList,
+                lambda: prompts.factions_task(s, n["factions"]),
+                ("overview", "races", "regions"),
+            ),
             (
                 "settlements",
                 schemas.SettlementList,
                 lambda: prompts.settlements_task(s, n["settlements"]),
                 ("overview", "races", "regions", "factions"),
             ),
-            ("points", schemas.PointList, lambda: prompts.points_task(s, n["points"]), ("overview", "regions", "factions")),
+            (
+                "points",
+                schemas.PointList,
+                lambda: prompts.points_task(s, n["points"]),
+                ("overview", "regions", "factions"),
+            ),
         ]
         try:
             for key, schema, task, include in steps:
@@ -150,7 +182,9 @@ class WorldGenerator:
                 "opening",
                 schemas.Opening,
                 prompts.opening_task(names),
-                prompts.brief(st, include=("overview", "regions", "factions", "settlements")),
+                prompts.brief(
+                    st, include=("overview", "regions", "factions", "settlements")
+                ),
             )
             await self._progress("opening", "done")
 
@@ -177,7 +211,9 @@ class WorldGenerator:
                   "settlements": "settlements", "points": "points"}  # fmt: skip
         if key in limits:
             list_key = key
-            self.state[key][list_key] = self.state[key][list_key][: self.settings.counts[limits[key]]]
+            self.state[key][list_key] = self.state[key][list_key][
+                : self.settings.counts[limits[key]]
+            ]
 
     async def _npcs(self) -> dict[str, Any]:
         st = self.state
@@ -192,7 +228,9 @@ class WorldGenerator:
             data = await self._llm_step(
                 f"npcs:{i // batch}",
                 schemas.NPCList,
-                prompts.npcs_task(chunk, self.settings.npcs_per_settlement, races, factions),
+                prompts.npcs_task(
+                    chunk, self.settings.npcs_per_settlement, races, factions
+                ),
                 context,
             )
             # Remember which towns this batch was for, to repair bad settlement names.
@@ -211,9 +249,30 @@ class WorldGenerator:
         st = self.state
         store = self.store
         rng = random.Random(self.seed)
-        for kind in ("deity", "race", "class", "region", "faction", "settlement", "poi", "npc"):
+        for kind in (
+            "deity",
+            "race",
+            "class",
+            "region",
+            "faction",
+            "settlement",
+            "poi",
+            "npc",
+        ):
             store.clear_entities(kind)
-        ids: dict[str, dict[str, str]] = {k: {} for k in ("deity", "race", "class", "region", "faction", "settlement", "poi", "npc")}
+        ids: dict[str, dict[str, str]] = {
+            k: {}
+            for k in (
+                "deity",
+                "race",
+                "class",
+                "region",
+                "faction",
+                "settlement",
+                "poi",
+                "npc",
+            )
+        }
 
         def put(kind: str, data: dict[str, Any]) -> str | None:
             name = data["name"].strip()
@@ -228,11 +287,9 @@ class WorldGenerator:
         for d in ov.get("pantheon", []):
             put("deity", d)
         for r in st["races"]["races"]:
-            put("race", r)
+            put("race", apply_race_template(dict(r)))
         for c in st["classes"]["classes"]:
-            c = dict(c)
-            c["hit_die"] = min((6, 8, 10, 12), key=lambda d: abs(d - c["hit_die"]))
-            put("class", c)
+            put("class", apply_class_template(dict(c)))
         for r in st["regions"]["regions"]:
             put("region", r)
 
@@ -242,13 +299,21 @@ class WorldGenerator:
         # Factions first pass: ids exist before rivals are resolved.
         for f in st["factions"]["factions"]:
             f = dict(f)
-            f["home_region_id"] = regions.match(f["home_region"]) or rng.choice(region_ids)
+            f["home_region_id"] = regions.match(f["home_region"]) or rng.choice(
+                region_ids
+            )
             put("faction", f)
         factions = NameMatcher(ids["faction"])
         for name, fid in ids["faction"].items():
             ent = store.get_entity(fid)
             data = ent["data"]
-            data["rival_ids"] = sorted({r for r in (factions.match(x) for x in data.get("rivals", [])) if r and r != fid})
+            data["rival_ids"] = sorted(
+                {
+                    r
+                    for r in (factions.match(x) for x in data.get("rivals", []))
+                    if r and r != fid
+                }
+            )
             store.put_entity("faction", name, data, fid)
 
         races = NameMatcher(ids["race"])
@@ -257,7 +322,9 @@ class WorldGenerator:
             t = dict(t)
             t["region_id"] = regions.match(t["region"]) or rng.choice(region_ids)
             t["ruling_faction_id"] = factions.match(t["ruling_faction"])
-            t["race_ids"] = sorted({r for r in (races.match(x) for x in t["main_races"]) if r}) or [rng.choice(race_ids)]
+            t["race_ids"] = sorted(
+                {r for r in (races.match(x) for x in t["main_races"]) if r}
+            ) or [rng.choice(race_ids)]
             put("settlement", t)
         for p in st["points"]["points"]:
             p = dict(p)
@@ -285,7 +352,11 @@ class WorldGenerator:
             leader_id = npcs.match(data["leader_name"])
             if leader_id is None:
                 home = [store.get_entity(t) for t in town_ids]
-                local = [t["id"] for t in home if t and t["data"]["region_id"] == data["home_region_id"]]
+                local = [
+                    t["id"]
+                    for t in home
+                    if t and t["data"]["region_id"] == data["home_region_id"]
+                ]
                 leader_id = put(
                     "npc",
                     {
@@ -314,7 +385,9 @@ class WorldGenerator:
         if start_id is None:
             safest = min(
                 town_ids,
-                key=lambda t: store.get_entity(store.get_entity(t)["data"]["region_id"])["data"]["danger_level"],
+                key=lambda t: store.get_entity(
+                    store.get_entity(t)["data"]["region_id"]
+                )["data"]["danger_level"],
             )
             start_id = safest
         opening["starting_settlement_id"] = start_id
@@ -324,17 +397,31 @@ class WorldGenerator:
     def build_map(self, ids: dict[str, dict[str, str]]) -> None:
         store = self.store
         regions = [
-            MapRegion(id=e["id"], biome=e["data"]["biome"], location=e["data"]["location"])
+            MapRegion(
+                id=e["id"], biome=e["data"]["biome"], location=e["data"]["location"]
+            )
             for e in store.list_entities("region")
         ]
         features = [
-            MapFeature(id=e["id"], region_id=e["data"]["region_id"], kind=e["data"]["kind"], is_settlement=True)
+            MapFeature(
+                id=e["id"],
+                region_id=e["data"]["region_id"],
+                kind=e["data"]["kind"],
+                is_settlement=True,
+            )
             for e in store.list_entities("settlement")
         ] + [
-            MapFeature(id=e["id"], region_id=e["data"]["region_id"], kind=e["data"]["kind"], is_settlement=False)
+            MapFeature(
+                id=e["id"],
+                region_id=e["data"]["region_id"],
+                kind=e["data"]["kind"],
+                is_settlement=False,
+            )
             for e in store.list_entities("poi")
         ]
-        hexmap = generate_map(regions, features, size=self.settings.world_size, seed=self.seed)
+        hexmap = generate_map(
+            regions, features, size=self.settings.world_size, seed=self.seed
+        )
         store.save_map(hexmap.to_rows(), hexmap.roads)
         for feat_id, (c, r) in hexmap.positions.items():
             ent = store.get_entity(feat_id)
@@ -343,7 +430,10 @@ class WorldGenerator:
         store.set_meta("map_size", {"cols": hexmap.cols, "rows": hexmap.rows})
         opening = store.get_meta("opening")
         start = hexmap.positions[opening["starting_settlement_id"]]
-        store.set_meta("start", {"settlement_id": opening["starting_settlement_id"], "hex": list(start)})
+        store.set_meta(
+            "start",
+            {"settlement_id": opening["starting_settlement_id"], "hex": list(start)},
+        )
         store.set_meta("party", {"hex": list(start)})
         store.set_meta("revealed", initial_reveal(hexmap, start))
 

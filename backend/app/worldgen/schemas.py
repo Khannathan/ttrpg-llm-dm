@@ -30,7 +30,11 @@ def _norm_alignment(v):
 
 
 def _norm_enum_text(v):
-    return v.strip().lower().replace(" ", "_").replace("-", "_") if isinstance(v, str) else v
+    return (
+        v.strip().lower().replace(" ", "_").replace("-", "_")
+        if isinstance(v, str)
+        else v
+    )
 
 
 AlignmentField = Annotated[Alignment, BeforeValidator(_norm_alignment)]
@@ -71,7 +75,9 @@ class HistoryEra(BaseModel):
 
 class Deity(BaseModel):
     name: Short
-    domain: Short = Field(description="What the deity rules over, e.g. 'storms and the sea'")
+    domain: Short = Field(
+        description="What the deity rules over, e.g. 'storms and the sea'"
+    )
     alignment: AlignmentField
     description: Para
 
@@ -83,9 +89,15 @@ class WorldOverview(BaseModel):
         description="2-3 paragraphs: what the world is like now and the central tension"
     )
     themes: list[Short] = Field(min_length=2, max_length=5)
-    history: list[HistoryEra] = Field(min_length=3, max_length=5, description="Oldest era first")
-    pantheon: list[Deity] = Field(min_length=0, max_length=6, description="Gods or powers; empty if none")
-    calendar_note: Short = Field(description="How people count years, e.g. 'Year 412 of the Ember Crown'")
+    history: list[HistoryEra] = Field(
+        min_length=3, max_length=5, description="Oldest era first"
+    )
+    pantheon: list[Deity] = Field(
+        min_length=0, max_length=6, description="Gods or powers; empty if none"
+    )
+    calendar_note: Short = Field(
+        description="How people count years, e.g. 'Year 412 of the Ember Crown'"
+    )
 
 
 # ---- step 2: races ---------------------------------------------------------
@@ -108,15 +120,20 @@ class Trait(BaseModel):
 
 
 class Race(BaseModel):
+    """A people. The model invents who they are; the game turns the choices below into
+    numbers with a tested template (see app/rules/templates.py)."""
+
     name: Short
     description: Para
     appearance: Text(500)
     culture: Text(600)
     homeland: Short = Field(description="Where most of them live, in a few words")
     size: LooseEnum(Size)
-    speed: ClampedInt(20, 40, "Walking speed in feet; 30 is typical")
     lifespan_years: ClampedInt(20, 2000)
-    ability_bonuses: list[AbilityBonus] = Field(min_length=1, max_length=3)
+    best_ability: Ability = Field(description="What this people is most gifted in (+2)")
+    second_ability: Ability = Field(
+        description="A lesser gift (+1); a different ability"
+    )
     traits: list[Trait] = Field(min_length=1, max_length=3)
     typical_alignment: AlignmentField
     playable: bool = Field(description="Can the player choose this race?")
@@ -145,16 +162,25 @@ class ArmorTraining(str, Enum):
 
 
 class CharClass(BaseModel):
+    """A class. The model invents its flavour; its role and key ability pick a tested
+    template for hit die, saves and armor (see app/rules/templates.py)."""
+
     name: Short
     description: Para
-    role: LooseEnum(ClassRole)
-    hit_die: ClampedInt(6, 12, "One of 6, 8, 10 or 12")
-    primary_abilities: list[Ability] = Field(min_length=1, max_length=2)
-    saving_throws: list[Ability] = Field(min_length=2, max_length=2)
-    armor_training: LooseEnum(ArmorTraining)
+    role: LooseEnum(ClassRole) = Field(
+        description="martial: armored fighter; skirmisher: quick and sly; caster: magic first; "
+        "support: healer or leader; hybrid: weapons and magic together"
+    )
+    key_ability: Ability = Field(description="The ability the class relies on most")
     uses_magic: bool
-    magic_source: Short = Field(description="Where their power comes from; empty if no magic")
-    features: list[Trait] = Field(min_length=2, max_length=4, description="Features gained at levels 1-3")
+    magic_source: Short = Field(
+        description="Where their power comes from; empty if no magic"
+    )
+    features: list[Trait] = Field(
+        min_length=2,
+        max_length=4,
+        description="Signature features gained at levels 1-3",
+    )
 
 
 class ClassList(BaseModel):
@@ -189,12 +215,36 @@ class Compass(str, Enum):
     center = "center"
 
 
+class FoeThreat(str, Enum):
+    minion = "minion"
+    standard = "standard"
+    elite = "elite"
+    boss = "boss"
+
+
+class RegionFoe(BaseModel):
+    """Who may attack travellers here. The game picks from these and sets the numbers."""
+
+    name: Short = Field(description="What it is, e.g. 'Ash wolf' or 'Salt-road bandit'")
+    threat: LooseEnum(FoeThreat) = Field(
+        description="minion: weak, comes in packs; standard: a fair fight; elite: dangerous; boss: deadly"
+    )
+    attack_name: Short = Field(description="How it attacks, e.g. 'snapping jaws'")
+    ranged: bool
+    description: Text(200)
+
+
 class Region(BaseModel):
     name: Short
     biome: LooseEnum(Biome)
     location: LooseEnum(Compass) = Field(description="Rough place on the continent map")
     description: Para
     danger_level: ClampedInt(1, 5, "1 = safe farmland, 5 = deadly wilds")
+    foes: list[RegionFoe] = Field(
+        min_length=2,
+        max_length=4,
+        description="Beasts, monsters or people who may attack travellers here, weakest first",
+    )
 
 
 class RegionList(BaseModel):
@@ -233,7 +283,9 @@ class Faction(BaseModel):
     leader_name: Short
     leader_title: Short
     attitude_to_outsiders: LooseEnum(Attitude)
-    rivals: list[Short] = Field(max_length=3, description="Names of other factions they oppose")
+    rivals: list[Short] = Field(
+        max_length=3, description="Names of other factions they oppose"
+    )
 
 
 class FactionList(BaseModel):
@@ -258,8 +310,12 @@ class Settlement(BaseModel):
     region: Short = Field(description="Name of the region it's in")
     ruling_faction: Short = Field(description="Name of the faction in charge, or empty")
     description: Para
-    notable_places: list[Short] = Field(min_length=1, max_length=4, description="Inns, temples, markets...")
-    main_races: list[Short] = Field(min_length=1, max_length=3, description="Names of races living there")
+    notable_places: list[Short] = Field(
+        min_length=1, max_length=4, description="Inns, temples, markets..."
+    )
+    main_races: list[Short] = Field(
+        min_length=1, max_length=3, description="Names of races living there"
+    )
 
 
 class SettlementList(BaseModel):
@@ -327,10 +383,16 @@ class Legend(BaseModel):
 
 
 class Opening(BaseModel):
-    starting_settlement: Short = Field(description="Name of the settlement where the adventure begins")
+    starting_settlement: Short = Field(
+        description="Name of the settlement where the adventure begins"
+    )
     title: Short
     narration: Text(3000) = Field(
         description="Second-person intro read to the player, 2-4 paragraphs"
     )
-    hooks: list[Hook] = Field(min_length=2, max_length=4, description="Adventure leads the player can follow")
-    legends: list[Legend] = Field(min_length=1, max_length=4, description="Myths and tales common folk tell")
+    hooks: list[Hook] = Field(
+        min_length=2, max_length=4, description="Adventure leads the player can follow"
+    )
+    legends: list[Legend] = Field(
+        min_length=1, max_length=4, description="Myths and tales common folk tell"
+    )
