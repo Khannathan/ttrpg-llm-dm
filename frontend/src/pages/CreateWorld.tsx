@@ -17,6 +17,8 @@ const DEFAULTS: WorldSettings = {
   npcs_per_settlement: 2,
   notes: "",
   seed: null,
+  world_pace: "normal",
+  offscreen_fall: false,
 };
 
 const EXAMPLES = [
@@ -213,6 +215,23 @@ export function CreateWorld() {
                     <input id="npcs" type="number" min={1} max={4} value={s.npcs_per_settlement} onChange={(e) => set("npcs_per_settlement", Number(e.target.value))} />
                   </div>
                 </div>
+                <div className="field">
+                  <label htmlFor="pace">How much happens while you rest</label>
+                  <select id="pace" value={s.world_pace} onChange={(e) => set("world_pace", e.target.value as WorldSettings["world_pace"])}>
+                    <option value="still">Nothing: the world waits for you</option>
+                    <option value="slow">A little</option>
+                    <option value="normal">A fair amount</option>
+                    <option value="fast">A lot: wars, plagues and feuds come often</option>
+                  </select>
+                  <span className="hint">Each long rest, factions act, towns prosper or suffer, and news spreads.</span>
+                </div>
+                <label className="check-row">
+                  <input type="checkbox" checked={!!s.offscreen_fall} onChange={(e) => set("offscreen_fall", e.target.checked)} />
+                  <span>
+                    <strong>Towns can fall and people can die while you're away.</strong> A town under siege can be razed, and named
+                    characters can die in wars and plagues. Never where you are, never your companions, and never someone whose quest you're on.
+                  </span>
+                </label>
                 <div className="field">
                   <label htmlFor="notes">Must include or avoid</label>
                   <input id="notes" type="text" value={s.notes} maxLength={2000} onChange={(e) => set("notes", e.target.value)} placeholder="No dragons. A desert people who ride giant beetles." />

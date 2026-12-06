@@ -18,6 +18,7 @@ from typing import Any
 
 from app.llm.structured import LLMService
 from app.play import reputation as rep_
+from app.play import world as wld
 from app.play.dm import ShopSpecials, system_prompt
 from app.rules.items import BASES, add_item, make_item, remove_item, sell_price
 from app.storage.world_store import WorldStore
@@ -110,13 +111,18 @@ def _wares(store: WorldStore, shop: dict[str, Any]) -> list[dict[str, Any]]:
     """What the player is shown: the shelves, plus the back room if the town likes them."""
     affinity = rep_.town_standing(store, settlement_here(store))
     extra = [i for i in shop.get("favoured", []) if affinity >= i.get("min_affinity", 999)]
-    return extra + shop["items"]
+    items = shop["items"]
+    if wld.thin_stock(store, settlement_here(store)):  # plague or siege: half the shelves are bare
+        items = [i for n, i in enumerate(items) if n % 2 == 0]
+    return extra + items
 
 
 def get_shop(store: WorldStore) -> dict[str, Any]:
     settlement = settlement_here(store)
     if not settlement:
         raise ShopError("There's no shop out here. Travel to a settlement to trade.")
+    if wld.is_ruined(store, settlement):
+        raise ShopError(f"Nothing is left of the market in {settlement['name']}.")
     if rep_.town_standing(store, settlement) <= rep_.REFUSE_TRADE_AT:
         raise ShopError(
             f"The traders of {settlement['name']} won't deal with you. Your name is mud here."
@@ -164,6 +170,7 @@ def _terms(store: WorldStore) -> dict[str, Any]:
     """Price multipliers from how the town sees you: friends pay less and get more."""
     settlement = settlement_here(store)
     affinity = rep_.town_standing(store, settlement)
+    times = wld.price_factor(store, settlement)  # festivals, plague, siege, war
     factor = rep_.price_factor(affinity)
     day = int((store.get_meta("clock") or {}).get("day", 1))
     haggle = (store.get_meta(f"shop:{settlement['id']}") or {}).get("haggle") or {}
@@ -171,8 +178,10 @@ def _terms(store: WorldStore) -> dict[str, Any]:
     return {
         "affinity": affinity,
         "tier": rep_.tier(affinity),
-        "buy": round(factor * deal, 3),
+        "buy": round(factor * deal * times, 3),
         "sell": round((2 - factor) / deal, 3),
+        "times": times,
+        "conditions": [wld.EFFECTS[e["kind"]]["label"] for e in wld.town_effects(store, settlement)],
         "haggled": haggle.get("day") == day,
         "deal": deal,
     }

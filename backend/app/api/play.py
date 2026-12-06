@@ -13,6 +13,7 @@ from app.api.worlds import _state
 from app.llm.client import LLMError
 from app.llm.structured import STREAM_SINK
 from app.play import saves, session
+from app.play import world as wld
 from app.rules.dice import Dice
 from app.rules.leveling import LevelUpChoice
 
@@ -195,6 +196,27 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
         return await session.long_rest(llm, store)
 
     return await _run(world_id, go, store, "A long rest")
+
+
+class PassTimeRequest(BaseModel):
+    days: int = Field(ge=1, le=14)
+
+
+@router.post("/pass-time")
+async def pass_time(world_id: str, body: PassTimeRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+
+    async def go() -> dict[str, Any]:
+        return await session.pass_time(llm, store, body.days)
+
+    return await _run(world_id, go, store, f"Passing {body.days} days")
+
+
+@router.get("/world")
+def world_news(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: wld.overview(store))
 
 
 @router.get("/level-up")

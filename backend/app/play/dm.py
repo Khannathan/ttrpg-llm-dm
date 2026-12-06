@@ -353,7 +353,8 @@ def system_prompt(store: WorldStore) -> str:
         "- List an item in items_found only when the player really takes or is given it; pick the closest kind and "
         "the game sets its stats. Shops and prices are run by the game: describe them, don't name prices.\n"
         "- When the player's deeds change how a person, faction or town sees them, list it in reputation. Respect the "
-        "STANDING notes: people who dislike the player act like it.\n"
+        "STANDING notes: people who dislike the player act like it. WORLD NEWS happened off-screen: people may "
+        "mention it, and it stays true (the dead stay dead, a ruined town stays ruined).\n"
         "- When someone asks the player to take on a task, fill quest_offer; the player accepts or declines in their "
         "quest log, and the game sets the reward. Report progress on ACTIVE QUESTS in quest_updates, by step number; "
         "mark a quest completed only when its goal is truly done.\n"
@@ -420,7 +421,7 @@ def location_brief(store: WorldStore, hex_: list[int] | None) -> str:
         npcs = [
             n
             for n in store.list_entities("npc")
-            if n["data"].get("settlement_id") == place["id"]
+            if n["data"].get("settlement_id") == place["id"] and n["data"].get("status") != "dead"
         ][:6]
         if npcs:
             lines = []
@@ -446,6 +447,11 @@ def location_brief(store: WorldStore, hex_: list[int] | None) -> str:
     standing = local_brief(store, settlement, local_npcs)
     if standing:
         parts.append(standing)
+    from app.play.world import brief as world_brief
+
+    news = world_brief(store, settlement)
+    if news:
+        parts.append(news)
     if hex_:
         near = []
         for kind in ("settlement", "poi"):

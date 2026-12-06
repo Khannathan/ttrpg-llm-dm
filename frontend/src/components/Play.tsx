@@ -9,6 +9,7 @@ import { AbilitiesView, ResourceLine } from "./Powers";
 import { SavesView } from "./Saves";
 import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
+import { NewsView } from "./News";
 
 function signed(n: number) {
   return n >= 0 ? `+${n}` : `${n}`;
@@ -20,7 +21,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -161,7 +162,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News" }[panel]}>
         {panel === "saves" && (
           <div className="story-log">
             <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
@@ -204,6 +205,19 @@ export function Play({ worldId }: { worldId: string }) {
               worldId={worldId}
               gold={state.character?.gold ?? 0}
               onState={setState}
+              onClose={() => setPanel("story")}
+            />
+          </div>
+        )}
+        {panel === "news" && (
+          <div className="story-log">
+            {error && <div className="error">{error}</div>}
+            <NewsView
+              worldId={worldId}
+              inTown={!!state.character.location?.settlement_id && !state.combat && !over}
+              busy={!!busy}
+              refresh={state.clock.day}
+              onPassTime={(days) => run("Passing time…", () => api.passTime(worldId, days))}
               onClose={() => setPanel("story")}
             />
           </div>
@@ -286,6 +300,9 @@ export function Play({ worldId }: { worldId: string }) {
           </button>
           <button className="btn" aria-pressed={panel === "standing"} onClick={() => setPanel(panel === "standing" ? "story" : "standing")}>
             Your standing
+          </button>
+          <button className="btn" aria-pressed={panel === "news"} onClick={() => setPanel(panel === "news" ? "story" : "news")}>
+            {state.character.location?.settlement_id ? "News and pass time" : "News of the world"}
           </button>
           {state.character.location?.settlement_id && !state.combat && !over && (
             <button className="btn" aria-pressed={panel === "shop"} onClick={() => setPanel(panel === "shop" ? "story" : "shop")}>
@@ -624,6 +641,17 @@ function Message({
       if (m.data.event === "start" || m.data.event === "end")
         return <p className={`msg-combat-mark ${m.data.status ?? "start"}`}>{m.text}</p>;
       return <CombatLine m={m} fresh={fresh} />;
+    case "news":
+      return (
+        <div className="msg msg-news">
+          <h3 className="camp-head">While you rested</h3>
+          <ul>
+            {(m.data.items ?? []).map((n: { text: string; day: number }, i: number) => (
+              <li key={i}>{n.text}</li>
+            ))}
+          </ul>
+        </div>
+      );
     case "reputation":
       return (
         <p className={`msg-mark msg-reputation ${m.data.change > 0 ? "up" : "down"}`}>

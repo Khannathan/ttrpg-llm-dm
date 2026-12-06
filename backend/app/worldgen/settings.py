@@ -41,6 +41,12 @@ class WorldSettings(BaseModel):
     npcs_per_settlement: int = Field(2, ge=1, le=4)
     notes: str = Field("", max_length=2000, description="Anything else the world must include or avoid")
     seed: int | None = Field(None, description="Map seed; random if empty")
+    world_pace: Literal["still", "slow", "normal", "fast"] = Field(
+        "normal", description="How much happens in the world each time the player rests"
+    )
+    offscreen_fall: bool = Field(
+        False, description="Towns can be destroyed and named people can die while the player is away"
+    )
 
     @property
     def counts(self) -> dict[str, int]:
