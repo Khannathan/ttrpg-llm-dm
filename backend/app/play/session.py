@@ -15,6 +15,7 @@ from typing import Any
 
 from app.llm.structured import LLMService
 from app.play import combat as cmb
+from app.play import companion as comp
 from app.play import shop
 from app.play.dm import (
     DMTurn,
@@ -55,6 +56,16 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     return play, character
 
 
+def _party(store: WorldStore, play: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Companions travelling with the player (version 1 allows one)."""
+    out = []
+    for cid in (play or {}).get("companions", []):
+        c = store.get_character(cid)
+        if c and c.get("companion", {}).get("status") == "active":
+            out.append(c)
+    return out
+
+
 def _save_character(store: WorldStore, character: dict[str, Any]) -> None:
     data = {
         k: v
@@ -92,6 +103,10 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "character": character,
         "combat": combat_view(combat) if combat else None,
         "party": store.get_meta("party"),
+        "companions": _party(store, play) if play else [],
+        "candidate": store.get_character(play["candidate_id"])
+        if play and play.get("candidate_id")
+        else None,
         "clock": store.get_meta("clock") or {"day": 1},
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
@@ -237,6 +252,7 @@ def _apply_turn(
     discover(store, turn.names_used, turn.narration, play["turn"])
     play["suggestions"] = [s for s in turn.suggestions if s][:3]
     _take_items(store, play, character, turn.items_found, "found")
+    _react(store, play, getattr(turn, "companion", None))
     if (
         allow_combat
         and turn.start_combat
@@ -244,7 +260,8 @@ def _apply_turn(
         and not play["pending_check"]
     ):
         specs = [e.model_dump(mode="json") for e in turn.enemies]
-        fight = cmb.start_combat(dice, _combat_sheet(store, character), specs)
+        allies = [_combat_sheet(store, c) for c in _party(store, play)]
+        fight = cmb.start_combat(dice, _combat_sheet(store, character), specs, allies)
         play["mode"] = "combat"
         play["suggestions"] = []
         names = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
@@ -252,7 +269,7 @@ def _apply_turn(
             "combat", f"Combat! You face {names}.", {"event": "start"}, play["turn"]
         )
         _log_combat(store, play, fight, 0)
-        _sync_hp(character, fight)
+        _sync_hp(store, character, fight)
         play["combat"] = fight.to_dict()
         return fight
     return None
@@ -318,9 +335,69 @@ def _log_combat(
         store.add_message("combat", cmb.describe_log_entry(entry), entry, play["turn"])
 
 
-def _sync_hp(character: dict[str, Any], fight: cmb.Combat) -> None:
-    pc = next(c for c in fight.combatants if c.character_id == character["id"])
-    character["hp"] = pc.hp
+def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cmb.Combat) -> None:
+    """Copy hit points (and potions companions drank) from the fight back to the sheets."""
+    for c in fight.combatants:
+        if c.side != "party":
+            continue
+        if c.character_id == character["id"]:
+            character["hp"] = c.hp
+            continue
+        ally = store.get_character(c.character_id or "")
+        if not ally:
+            continue
+        ally["hp"] = c.hp
+        while c.potions_used > 0:
+            potion = next(
+                (i for i in ally.get("inventory", []) if i["kind"] == "consumable"),
+                None,
+            )
+            if not potion:
+                break
+            itm.remove_item(ally, potion["id"], 1)
+            c.potions_used -= 1
+        _save_character(store, ally)
+
+
+def _react(store: WorldStore, play: dict[str, Any], reaction: Any) -> None:
+    """The companion speaks, and their approval moves; they may warn the player or leave."""
+    party = _party(store, play)
+    if not reaction or not party:
+        return
+    c = party[0]
+    if reaction.says.strip():
+        store.add_message(
+            "companion",
+            reaction.says.strip(),
+            {"name": c["name"], "id": c["id"]},
+            play["turn"],
+        )
+    change = comp.apply_reaction(c, reaction)
+    if change["delta"]:
+        store.log_event(
+            "approval",
+            {
+                "companion": c["id"],
+                "delta": change["delta"],
+                "approval": c["companion"]["approval"],
+            },
+        )
+    if change["leave"]:
+        play["companions"] = [x for x in play.get("companions", []) if x != c["id"]]
+        store.add_message(
+            "companion_left",
+            f"{c['name']} has had enough and leaves the party.",
+            {"id": c["id"]},
+            play["turn"],
+        )
+    elif change["warn"]:
+        store.add_message(
+            "companion_warn",
+            f"{c['name']} is unhappy with how things are going. Keep crossing them and they'll leave.",
+            {"id": c["id"]},
+            play["turn"],
+        )
+    _save_character(store, c)
 
 
 async def _end_combat(
@@ -336,6 +413,11 @@ async def _end_combat(
     if fight.status == "victory":
         xp = fight.xp_total
         character["xp"] = int(character.get("xp", 0)) + xp
+        character["hp"] = max(1, character["hp"])  # carried through by a companion
+        for ally in _party(store, play):
+            ally["xp"] = int(ally.get("xp", 0)) + xp
+            ally["hp"] = max(1, ally["hp"])
+            _save_character(store, ally)
         dice = dice or Dice()
         gold = sum(
             dice.roll(LOOT_GOLD[c.threat]).total
@@ -354,12 +436,18 @@ async def _end_combat(
         lost = int(character.get("gold", 0)) // 2
         character["gold"] = int(character.get("gold", 0)) - lost
         character["hp"] = 1
+        for ally in _party(store, play):
+            ally["hp"] = 1
+            _save_character(store, ally)
         result = f"Defeat. You are left for dead with 1 HP{f' and robbed of {lost} gold' if lost else ''}."
         task = (
             f"The player was beaten by {foes} and left for dead, robbed of {lost} gold. Narrate them coming to "
             "later, hurt but alive, and what they find around them."
         )
     else:
+        for ally in _party(store, play):
+            ally["hp"] = max(1, ally["hp"])
+            _save_character(store, ally)
         result = "You escape."
         task = f"The player fled from the fight with {foes} and got away. Narrate the escape and where they end up nearby."
     store.add_message(
@@ -376,9 +464,12 @@ async def _end_combat(
             "xp": fight.xp_total if fight.status == "victory" else 0,
         },
     )
-    outcome = await dm_outcome(llm, store, character, _party_hex(store), task)
+    outcome = await dm_outcome(
+        llm, store, character, _party_hex(store), task, _party(store, play)
+    )
     store.add_message("dm", outcome.narration, {}, play["turn"])
     discover(store, outcome.names_used, outcome.narration, play["turn"])
+    _react(store, play, getattr(outcome, "companion", None))
     if fight.status == "victory" and outcome.loot:
         _take_items(
             store,
@@ -419,7 +510,9 @@ async def act(
     )
     if play.get("pending_check"):
         task += f" (They chose not to attempt: {play['pending_check']['reason']}.)"
-    turn = await dm_turn(llm, store, character, _party_hex(store), task)
+    turn = await dm_turn(
+        llm, store, character, _party_hex(store), task, _party(store, play)
+    )
     play["turn"] += 1
     store.add_message("player", text, {}, play["turn"])
     fight = _apply_turn(
@@ -471,7 +564,9 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
         f"{flavour}. The attempt is a {'SUCCESS' if success else 'FAILURE'}. Narrate exactly that outcome. "
         "Do not ask for another check now."
     )
-    turn = await dm_turn(llm, store, character, _party_hex(store), task)
+    turn = await dm_turn(
+        llm, store, character, _party_hex(store), task, _party(store, play)
+    )
     fight = _apply_turn(
         store, play, character, turn, dice, allow_check=False, allow_combat=True
     )
@@ -495,7 +590,7 @@ async def combat_action(
     cmb.player_action(dice, fight, action, target_id, flee_bonus=flee_bonus)  # type: ignore[arg-type]
     play["turn"] += 1
     _log_combat(store, play, fight, before)
-    _sync_hp(character, fight)
+    _sync_hp(store, character, fight)
     play["combat"] = fight.to_dict()
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
@@ -621,7 +716,7 @@ async def travel(
             "encounter": bool(encounter),
         },
     )
-    turn = await dm_turn(llm, store, character, end, task)
+    turn = await dm_turn(llm, store, character, end, task, _party(store, play))
     fight = _apply_turn(
         store,
         play,
@@ -642,6 +737,9 @@ def long_rest(store: WorldStore) -> dict[str, Any]:
         raise PlayError("You can't rest during a fight")
     healed = character["max_hp"] - character["hp"]
     character["hp"] = character["max_hp"]
+    for ally in _party(store, play):
+        ally["hp"] = ally["max_hp"]
+        _save_character(store, ally)
     clock = store.get_meta("clock") or {"day": 1}
     clock["day"] = int(clock.get("day", 1)) + 1
     store.set_meta("clock", clock)
@@ -700,7 +798,7 @@ async def use_item(
         before = len(fight.log)
         cmb.use_item(dice, fight, item["name"], item["heal"])
         _log_combat(store, play, fight, before)
-        _sync_hp(character, fight)
+        _sync_hp(store, character, fight)
         play["combat"] = fight.to_dict()
         if fight.status != "active":
             await _end_combat(llm, store, play, character, fight, dice)
@@ -783,3 +881,88 @@ async def shop_specials(llm: LLMService, store: WorldStore) -> dict[str, Any]:
 
 def _count(item: dict[str, Any]) -> str:
     return f"{item['qty']} × {item['name']}" if item["qty"] > 1 else item["name"]
+
+
+# ---- companions -----------------------------------------------------------------------
+
+
+async def find_companion(llm: LLMService, store: WorldStore) -> dict[str, Any]:
+    """Look for someone in this settlement willing to join you."""
+    play, character = _trading(store)
+    if len(_party(store, play)) >= comp.MAX_COMPANIONS:
+        raise PlayError("Your party is full")
+    settlement = shop.settlement_here(store)
+    if not settlement:
+        raise PlayError("Look for companions in a settlement")
+    old = play.get("candidate_id")
+    candidate = await comp.draft_companion(llm, store, character, settlement)
+    if old:
+        store.delete_character(old)
+    play["candidate_id"] = candidate["id"]
+    store.set_meta("play", play)
+    store.log_event(
+        "companion_candidate", {"id": candidate["id"], "name": candidate["name"]}
+    )
+    return view(store)
+
+
+def recruit(store: WorldStore) -> dict[str, Any]:
+    play, character = _trading(store)
+    cid = play.get("candidate_id")
+    candidate = store.get_character(cid) if cid else None
+    if not candidate:
+        raise PlayError("There's no one waiting to join you")
+    if len(_party(store, play)) >= comp.MAX_COMPANIONS:
+        raise PlayError("Your party is full")
+    candidate["companion"]["status"] = "active"
+    candidate["companion"]["joined_day"] = (store.get_meta("clock") or {}).get("day", 1)
+    candidate["hp"] = candidate["max_hp"]
+    _save_character(store, candidate)
+    play["companions"] = [*play.get("companions", []), cid]
+    play["candidate_id"] = None
+    play["turn"] += 1
+    store.add_message(
+        "companion_joined",
+        f"{candidate['name']} joins your party.",
+        {"id": cid},
+        play["turn"],
+    )
+    store.add_message(
+        "companion",
+        candidate["companion"]["pitch"],
+        {"name": candidate["name"], "id": cid},
+        play["turn"],
+    )
+    store.set_meta("play", play)
+    store.log_event("companion_joined", {"id": cid, "name": candidate["name"]})
+    return view(store)
+
+
+def part_ways(store: WorldStore, companion_id: str | None = None) -> dict[str, Any]:
+    """Turn down the candidate, or ask a companion to leave."""
+    play, _ = _trading(store)
+    if companion_id is None or companion_id == play.get("candidate_id"):
+        cid = play.get("candidate_id")
+        if not cid:
+            raise PlayError("There's no one waiting to join you")
+        store.delete_character(cid)
+        play["candidate_id"] = None
+        store.set_meta("play", play)
+        return view(store)
+    if companion_id not in play.get("companions", []):
+        raise PlayError("They aren't travelling with you")
+    c = store.get_character(companion_id)
+    play["companions"] = [x for x in play["companions"] if x != companion_id]
+    play["turn"] += 1
+    if c:
+        c["companion"]["status"] = "parted"
+        _save_character(store, c)
+        store.add_message(
+            "companion_left",
+            f"You part ways with {c['name']}.",
+            {"id": companion_id},
+            play["turn"],
+        )
+    store.set_meta("play", play)
+    store.log_event("companion_parted", {"id": companion_id})
+    return view(store)

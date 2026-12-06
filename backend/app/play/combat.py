@@ -49,6 +49,10 @@ class Combatant:
     description: str = ""
     character_id: str | None = None
     dodging: bool = False
+    controlled: str = "player"  # "ai" for companions: the code takes their turns
+    potions: int = 0
+    potion_heal: str = "2d4+2"
+    potions_used: int = 0
 
     @property
     def alive(self) -> bool:
@@ -191,33 +195,47 @@ def fit_budget(
     return expanded
 
 
+def _party_member(sheet: dict[str, Any], cid: str, controlled: str) -> Combatant:
+    prof = player_attack_profile(sheet)
+    potions = [
+        i
+        for i in sheet.get("inventory", [])
+        if i.get("kind") == "consumable" and i.get("heal")
+    ]
+    return Combatant(
+        id=cid,
+        name=sheet["name"],
+        side="party",
+        hp=sheet["hp"],
+        max_hp=sheet["max_hp"],
+        ac=sheet["armor_class"],
+        attack_bonus=prof["attack_bonus"],
+        damage=prof["damage"],
+        attack_name=prof["attack_name"],
+        init_bonus=sheet["initiative"],
+        ranged=prof["ranged"],
+        character_id=sheet["id"],
+        controlled=controlled,
+        potions=sum(int(i.get("qty", 1)) for i in potions) if controlled == "ai" else 0,
+        potion_heal=potions[0]["heal"] if potions else "2d4+2",
+    )
+
+
 def start_combat(
     dice: Dice,
     character: dict[str, Any],
     enemy_specs: list[dict[str, Any]],
+    allies: list[dict[str, Any]] | None = None,
 ) -> Combat:
+    """Start a fight: the player's hero, any companions (run by code), and the foes."""
+    allies = [a for a in (allies or []) if a.get("hp", 0) > 0]
     level = int(character.get("level", 1))
-    enemies = fit_budget(
-        enemy_specs, level, health=character["hp"] / max(1, character["max_hp"])
-    )
+    party = [character, *allies]
+    health = sum(m["hp"] for m in party) / max(1, sum(m["max_hp"] for m in party))
+    enemies = fit_budget(enemy_specs, level, party_size=len(party), health=health)
     scale = 1 + 0.5 * (level - 1)
-    prof = player_attack_profile(character)
-    combatants = [
-        Combatant(
-            id="pc",
-            name=character["name"],
-            side="party",
-            hp=character["hp"],
-            max_hp=character["max_hp"],
-            ac=character["armor_class"],
-            attack_bonus=prof["attack_bonus"],
-            damage=prof["damage"],
-            attack_name=prof["attack_name"],
-            init_bonus=character["initiative"],
-            ranged=prof["ranged"],
-            character_id=character["id"],
-        )
-    ]
+    combatants = [_party_member(character, "pc", "player")]
+    combatants += [_party_member(a, f"ally{i + 1}", "ai") for i, a in enumerate(allies)]
     names: dict[str, int] = {}
     for spec in enemies:
         t = THREATS[spec["threat"]]
@@ -244,8 +262,8 @@ def start_combat(
         )
     # Number duplicates: "Bandit 1", "Bandit 2".
     seen: dict[str, int] = {}
-    for c in combatants[1:]:
-        if names[c.name] > 1:
+    for c in combatants:
+        if c.side == "enemy" and names[c.name] > 1:
             seen[c.name] = seen.get(c.name, 0) + 1
             c.name = f"{c.name} {seen[c.name]}"
 
@@ -329,15 +347,48 @@ def _next_turn(combat: Combat) -> None:
             return
 
 
+def _ally_turn(dice: Dice, combat: Combat, ally: Combatant) -> None:
+    """A companion's turn: drink a potion when badly hurt, otherwise focus the weakest foe."""
+    if ally.potions > 0 and ally.hp <= ally.max_hp * 0.35:
+        roll = dice.roll(ally.potion_heal)
+        healed = min(roll.total, ally.max_hp - ally.hp)
+        ally.hp += healed
+        ally.potions -= 1
+        ally.potions_used += 1
+        combat.log.append(
+            {
+                "type": "item",
+                "actor": ally.name,
+                "item": "a healing potion",
+                "roll": roll.to_dict(),
+                "healed": healed,
+            }
+        )
+        return
+    foes = combat.living("enemy")
+    if foes:
+        _attack(dice, combat, ally, min(foes, key=lambda f: (f.hp, f.ac)))
+
+
 def advance_to_player(dice: Dice, combat: Combat) -> None:
-    """Run enemy turns until it's a party member's turn or the fight ends."""
+    """Run enemy and companion turns until the player's hero acts or the fight ends."""
     guard = 0
-    while combat.status == "active" and combat.current.side == "enemy" and guard < 50:
+    while (
+        combat.status == "active"
+        and combat.current.controlled == "ai"
+        or (combat.status == "active" and combat.current.side == "enemy")
+    ):
         guard += 1
-        enemy = combat.current
-        targets = combat.living("party")
-        if targets:
-            _attack(dice, combat, enemy, min(targets, key=lambda t: t.hp))
+        if guard > 200:
+            break
+        actor = combat.current
+        actor.dodging = False
+        if actor.side == "enemy":
+            targets = combat.living("party")
+            if targets:
+                _attack(dice, combat, actor, min(targets, key=lambda t: t.hp))
+        else:
+            _ally_turn(dice, combat, actor)
         if _check_end(combat):
             return
         _next_turn(combat)

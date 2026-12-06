@@ -122,11 +122,12 @@ class ScriptedDM(FakeLLMService):
         self.prompts: list[str] = []
 
     async def generate_json(self, role, schema, messages, *, temperature=None):
-        if schema is DMTurn:
+        if issubclass(schema, DMTurn):
             self.prompts.append(messages[-1]["content"])
-            if self.turns:
-                return DMTurn.model_validate(self.turns.pop(0))
-            return DMTurn.model_validate(quiet_turn("The road is quiet."))
+            turn = self.turns.pop(0) if self.turns else quiet_turn("The road is quiet.")
+            if "companion" in schema.model_fields:
+                turn = {"companion": {"says": "", "approval": 0}, **turn}
+            return schema.model_validate(turn)
         return await super().generate_json(
             role, schema, messages, temperature=temperature
         )
@@ -476,3 +477,157 @@ def test_shopping_in_town(game):
         specials = client.post(f"/api/worlds/{wid}/play/shop/specials").json()
         assert specials["items"][0]["rarity"] in ("uncommon", "rare")
         assert client.post(f"/api/worlds/{wid}/play/shop/specials").status_code == 400
+
+
+# ---- companions ---------------------------------------------------------------------
+
+
+def companion_turn(text, approval=0, says="Hm.", **kw):
+    return {**quiet_turn(text, **kw), "companion": {"says": says, "approval": approval}}
+
+
+def recruit(client, wid):
+    state = client.post(f"/api/worlds/{wid}/play/companion/find")
+    assert state.status_code == 200, state.text
+    cand = state.json()["candidate"]
+    assert cand["owner"] == "ai" and cand["companion"]["status"] == "candidate"
+    assert cand["companion"]["goal"] and len(cand["companion"]["likes"]) >= 2
+    assert cand["max_hp"] >= 1 and any(i["equipped"] for i in cand["inventory"])
+    return client.post(f"/api/worlds/{wid}/play/companion/recruit").json()
+
+
+def test_recruit_a_companion(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    first = client.post(f"/api/worlds/{wid}/play/companion/find").json()["candidate"]
+    # Turning someone down removes them; asking again finds someone new.
+    state = client.post(f"/api/worlds/{wid}/play/companion/part", json={}).json()
+    assert state["candidate"] is None
+    assert client.get(f"/api/worlds/{wid}/characters/{first['id']}").status_code == 404
+    state = recruit(client, wid)
+    assert (
+        len(state["companions"]) == 1
+        and state["companions"][0]["companion"]["status"] == "active"
+    )
+    kinds = [m["kind"] for m in state["messages"][-2:]]
+    assert kinds == ["companion_joined", "companion"]
+    # The party is full at one companion in version 1.
+    assert client.post(f"/api/worlds/{wid}/play/companion/find").status_code == 400
+
+
+def test_companion_reacts_and_can_leave(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    state = recruit(client, wid)
+    buddy = state["companions"][0]
+    start = buddy["companion"]["approval"]
+    dm.turns.append(
+        companion_turn(
+            "You share bread with the beggar.", approval=3, says="That was kind."
+        )
+    )
+    state = client.post(
+        f"/api/worlds/{wid}/play/act", json={"text": "I share my bread"}
+    ).json()
+    assert state["companions"][0]["companion"]["approval"] == start + 9
+    assert any(
+        m["kind"] == "companion" and m["text"] == "That was kind."
+        for m in state["messages"]
+    )
+    # The DM sees the companion in its prompt, and is asked for their reaction.
+    assert buddy["name"] in dm.prompts[-1] and "COMPANION" in dm.prompts[-1]
+
+    # 19 approval; each cruel act costs 9. Six of them reach -35, a seventh -44: a warning.
+    for _ in range(7):
+        dm.turns.append(
+            companion_turn("You kick the beggar.", approval=-3, says="Stop that.")
+        )
+        state = client.post(
+            f"/api/worlds/{wid}/play/act", json={"text": "I kick the beggar"}
+        ).json()
+    assert any(m["kind"] == "companion_warn" for m in state["messages"])
+    assert state["companions"]
+    for _ in range(5):
+        dm.turns.append(
+            companion_turn("You kick the beggar again.", approval=-3, says="I'm done.")
+        )
+        state = client.post(
+            f"/api/worlds/{wid}/play/act", json={"text": "I kick the beggar"}
+        ).json()
+        if not state["companions"]:
+            break
+    assert state["companions"] == []
+    assert state["messages"][-1]["kind"] == "companion_left"
+
+
+def test_companion_fights_beside_you(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    state = recruit(client, wid)
+    enemy = {
+        "name": "Bandit",
+        "threat": "minion",
+        "count": 2,
+        "description": "",
+        "attack_name": "a club",
+        "ranged": False,
+    }
+    dm.turns.append(companion_turn("Bandits!", start_combat=True, enemies=[enemy]))
+    state = client.post(
+        f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"}
+    ).json()
+    if state["play"]["mode"] == "combat":
+        sides = [c["side"] for c in state["combat"]["combatants"]]
+        assert sides.count("party") == 2
+        for _ in range(60):
+            if state["play"]["mode"] != "combat":
+                break
+            assert state["combat"]["current"] == "pc"
+            state = client.post(
+                f"/api/worlds/{wid}/play/combat", json={"action": "attack"}
+            ).json()
+    assert state["play"]["mode"] == "explore"
+    log = [
+        m
+        for m in state["messages"]
+        if m["kind"] == "combat" and m["data"].get("type") == "attack"
+    ]
+    buddy = state["companions"][0]["name"] if state["companions"] else None
+    if buddy:
+        assert any(m["data"]["attacker"] == buddy for m in log) or len(log) < 3
+    assert state["character"]["hp"] >= 1
+    rested = client.post(f"/api/worlds/{wid}/play/rest").json()
+    assert all(c["hp"] == c["max_hp"] for c in rested["companions"])
+
+
+def test_combat_with_an_ally_in_code():
+    import random as _r
+
+    from app.play import combat as cmb
+    from app.rules.dice import Dice
+
+    hero = sheet()
+    ally = {
+        **sheet(),
+        "id": "pc:ally",
+        "name": "Ally",
+        "inventory": [
+            {
+                "id": "p1",
+                "kind": "consumable",
+                "heal": "2d4+2",
+                "qty": 2,
+                "equipped": False,
+            }
+        ],
+    }
+    for seed in range(30):
+        dice = Dice(_r.Random(seed))
+        fight = cmb.start_combat(
+            dice, hero, [{"name": "Wolf", "threat": "standard", "count": 2}], [ally]
+        )
+        assert any(c.controlled == "ai" for c in fight.combatants)
+        while fight.status == "active":
+            assert fight.current.id == "pc"
+            cmb.player_action(dice, fight, "attack")
+        assert fight.status in ("victory", "defeat")

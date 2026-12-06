@@ -142,6 +142,23 @@ class DMTurn(BaseModel):
     )
 
 
+class CompanionReaction(BaseModel):
+    says: Text(400) = Field(
+        description="What the companion says or does in this scene, in their voice; empty if quiet"
+    )
+    approval: ClampedInt(
+        -3, 3, "How this scene sits with them: -3 appalled, 0 indifferent, +3 delighted"
+    )
+
+
+class PartyTurn(DMTurn):
+    """A DM turn when a companion travels with the player."""
+
+    companion: CompanionReaction = Field(
+        description="The companion's reaction to what the player did, judged by their likes, dislikes, alignment and goal"
+    )
+
+
 class Outcome(BaseModel):
     """The DM's narration of something the code already decided (a roll result, a fight's end)."""
 
@@ -151,6 +168,10 @@ class Outcome(BaseModel):
     )
     names_used: list[Short] = Field(max_length=6)
     suggestions: list[Short] = Field(max_length=3)
+
+
+class PartyOutcome(Outcome):
+    companion: CompanionReaction
 
 
 class ShopSpecials(BaseModel):
@@ -320,6 +341,7 @@ def build_messages(
     character: dict[str, Any],
     hex_: list[int] | None,
     task: str,
+    companions: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     summary = store.get_meta("summary") or {}
     after = int(summary.get("upto_id", 0))
@@ -335,6 +357,7 @@ def build_messages(
             else "",
             location_brief(store, hex_),
             character_brief(character),
+            *[companion_text(c) for c in companions or []],
             f"STORY SO FAR:\n{summary['text']}" if summary.get("text") else "",
             "RECENT EVENTS:\n" + "\n".join(_message_line(m) for m in recent)
             if recent
@@ -348,15 +371,26 @@ def build_messages(
     ]
 
 
+def companion_text(c: dict[str, Any]) -> str:
+    from app.play.companion import companion_brief  # companion.py imports this module
+
+    return (
+        companion_brief(c)
+        + "\nVoice them in the narration when it fits, and give their reaction in 'companion'."
+    )
+
+
 async def dm_turn(
     llm: LLMService,
     store: WorldStore,
     character: dict[str, Any],
     hex_: list[int] | None,
     task: str,
+    companions: list[dict[str, Any]] | None = None,
 ) -> DMTurn:
+    schema = PartyTurn if companions else DMTurn
     return await llm.generate_json(
-        "dm", DMTurn, build_messages(store, character, hex_, task)
+        "dm", schema, build_messages(store, character, hex_, task, companions)
     )
 
 
@@ -366,9 +400,11 @@ async def dm_outcome(
     character: dict[str, Any],
     hex_: list[int] | None,
     task: str,
+    companions: list[dict[str, Any]] | None = None,
 ) -> Outcome:
+    schema = PartyOutcome if companions else Outcome
     return await llm.generate_json(
-        "dm", Outcome, build_messages(store, character, hex_, task)
+        "dm", schema, build_messages(store, character, hex_, task, companions)
     )
 
 
