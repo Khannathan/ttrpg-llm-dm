@@ -1991,3 +1991,85 @@ button.combatant[aria-pressed="true"] {
 .msg-level {
   color: var(--brass);
 }
+
+/* ---- streaming, recap, dice ------------------------------------------------- */
+
+.msg-live p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 0.15em;
+  vertical-align: -0.1em;
+  background: var(--brass);
+  opacity: 0.7;
+  animation: caret 1s steps(2) infinite;
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.recap {
+  margin: 1.4rem 0 1.8rem;
+  padding: 1rem 1.2rem;
+  border-left: 3px solid var(--brass);
+  background: var(--panel);
+}
+.recap h3 {
+  margin: 0 0 0.4rem;
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--brass);
+}
+.recap p {
+  margin: 0 0 0.5rem;
+  color: var(--ink-dim);
+}
+.dice-math {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  vertical-align: 0.05em;
+}
+.dice-math .die {
+  width: auto;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.2rem;
+  margin: 0;
+  border-color: var(--line);
+  color: var(--ink);
+  font-size: 0.85em;
+}
+.dice-math .mod,
+.dice-math .eq {
+  color: var(--ink-dim);
+}
+.d20.tumbling {
+  animation: tumble 0.65s ease-out;
+}
+@keyframes tumble {
+  from {
+    transform: rotate(-315deg) scale(0.8);
+  }
+  to {
+    transform: rotate(45deg) scale(1);
+  }
+}
+.msg-combat.fresh .die {
+  animation: settle 0.4s ease-out;
+}
+@keyframes settle {
+  from {
+    transform: translateY(-0.3em) rotate(-20deg);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .d20.tumbling,
+  .msg-combat.fresh .die,
+  .msg-live p:last-child::after {
+    animation: none;
+  }
+}

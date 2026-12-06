@@ -9,7 +9,9 @@ Uses two of LM Studio's APIs:
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -65,6 +67,9 @@ def _reasoning_text(message: dict[str, Any]) -> str:
     return ""
 
 
+Delta = Callable[[str], None]  # called with each new fragment of the answer as it streams
+
+
 class LMStudioClient:
     def __init__(
         self, settings: LLMSettings, transport: httpx.AsyncBaseTransport | None = None
@@ -94,6 +99,39 @@ class LMStudioClient:
         except httpx.TimeoutException as exc:
             raise LLMError(f"LM Studio timed out on {path}") from exc
         return resp
+
+    async def _sse(
+        self, path: str, body: dict[str, Any], refuse: Callable[[httpx.Response, str], None] | None = None
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """POST with streaming on and yield (event, data) for each server-sent event."""
+        try:
+            async with self._http.stream("POST", path, json=body) as resp:
+                if not resp.is_success:
+                    text = (await resp.aread()).decode("utf-8", "replace")
+                    if refuse:
+                        refuse(resp, text)
+                    raise LLMError(f"LM Studio returned {resp.status_code} for {path}: {text[:500]}")
+                event = ""
+                async for line in resp.aiter_lines():
+                    if line.startswith("event:"):
+                        event = line[6:].strip()
+                    elif line.startswith("data:"):
+                        raw = line[5:].strip()
+                        if raw == "[DONE]":
+                            return
+                        try:
+                            data = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        yield event or str(data.get("type", "")), data
+                        event = ""
+        except httpx.ConnectError as exc:
+            raise LLMUnavailable(
+                f"Can't reach LM Studio at {self.settings.base_url}. "
+                "Open LM Studio and start its local server (Developer tab)."
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise LLMError(f"LM Studio timed out on {path}") from exc
 
     # ---- model management -------------------------------------------------
 
@@ -138,13 +176,14 @@ class LMStudioClient:
         max_tokens: int,
         json_schema: dict[str, Any] | None = None,
         schema_name: str = "response",
+        on_delta: Delta | None = None,
     ) -> ChatReply:
         body: dict[str, Any] = {
             "model": model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
-            "stream": False,
+            "stream": on_delta is not None,
         }
         if json_schema is not None:
             body["response_format"] = {
@@ -155,6 +194,9 @@ class LMStudioClient:
                     "schema": json_schema,
                 },
             }
+        if on_delta is not None:
+            body["stream_options"] = {"include_usage": True}
+            return await self._chat_stream(body, on_delta)
         resp = await self._request("POST", "/v1/chat/completions", json=body)
         _raise_for_status(resp)
         data = resp.json()
@@ -177,6 +219,29 @@ class LMStudioClient:
             usage=data.get("usage") or {},
         )
 
+    async def _chat_stream(self, body: dict[str, Any], on_delta: Delta) -> ChatReply:
+        content: list[str] = []
+        thought: list[str] = []
+        finish: str | None = None
+        usage: dict[str, Any] = {}
+        async for _, data in self._sse("/v1/chat/completions", body):
+            if data.get("usage"):
+                usage = data["usage"]
+            for choice in data.get("choices") or []:
+                delta = choice.get("delta") or {}
+                piece = delta.get("content")
+                if isinstance(piece, str) and piece:
+                    content.append(piece)
+                    on_delta(piece)
+                think = _reasoning_text(delta)
+                if think:
+                    thought.append(think)
+                if choice.get("finish_reason"):
+                    finish = choice["finish_reason"]
+        return ChatReply(
+            content="".join(content), reasoning="".join(thought), finish_reason=finish, usage=usage
+        )
+
     async def native_chat(
         self,
         *,
@@ -185,6 +250,7 @@ class LMStudioClient:
         temperature: float,
         max_tokens: int,
         reasoning: str,
+        on_delta: Delta | None = None,
     ) -> ChatReply:
         """LM Studio's own chat endpoint, the one that takes a reasoning setting.
 
@@ -198,21 +264,41 @@ class LMStudioClient:
             "max_output_tokens": max_tokens,
             "reasoning": reasoning,
             "store": False,
-            "stream": False,
+            "stream": on_delta is not None,
         }
         if system:
             body["system_prompt"] = system
-        resp = await self._request("POST", "/api/v1/chat", json=body)
-        if resp.status_code in (404, 405):
-            raise ReasoningUnsupported(
-                "This LM Studio has no /api/v1/chat endpoint (update LM Studio)"
-            )
-        if resp.status_code in (400, 422) and "reason" in resp.text.lower():
-            raise ReasoningUnsupported(
-                f"The model won't take reasoning '{reasoning}': {resp.text[:300]}"
-            )
-        _raise_for_status(resp)
-        data = resp.json()
+
+        def refuse(resp: httpx.Response, text: str) -> None:
+            if resp.status_code in (404, 405):
+                raise ReasoningUnsupported(
+                    "This LM Studio has no /api/v1/chat endpoint (update LM Studio)"
+                )
+            if resp.status_code in (400, 422) and "reason" in text.lower():
+                raise ReasoningUnsupported(
+                    f"The model won't take reasoning '{reasoning}': {text[:300]}"
+                )
+
+        if on_delta is not None:
+            data: dict[str, Any] = {}
+            streamed: list[str] = []
+            async for event, item in self._sse("/api/v1/chat", body, refuse):
+                if event == "message.delta" and isinstance(item.get("content"), str):
+                    streamed.append(item["content"])
+                    on_delta(item["content"])
+                elif event == "chat.end":
+                    data = item.get("result") or {}
+                elif event == "error":
+                    err = item.get("error") or {}
+                    refuse(httpx.Response(400), str(err.get("message", "")))
+                    log.warning("LM Studio stream error: %s", err)
+            if not data:  # no chat.end: build the reply from what streamed
+                data = {"output": [{"type": "message", "content": "".join(streamed)}]}
+        else:
+            resp = await self._request("POST", "/api/v1/chat", json=body)
+            refuse(resp, resp.text)
+            _raise_for_status(resp)
+            data = resp.json()
         content, thought = [], []
         for item in data.get("output") or []:
             if not isinstance(item, dict):

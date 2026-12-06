@@ -171,6 +171,7 @@ def opening_task(settlement_names: list[str]) -> str:
     return (
         "Write the opening of the campaign. Choose the starting settlement from this list: "
         f"{', '.join(settlement_names)} (prefer a safe-ish town). Write a second-person narration that sets the "
-        "scene for a newly arrived adventurer, 2-4 adventure hooks rooted in the factions and places above, "
+        "scene for a newly arrived adventurer, 2-4 adventure hooks rooted in the factions and places above (each with a short action "
+        "the player could take to start it), "
         "and 1-4 legends that common folk tell."
     )

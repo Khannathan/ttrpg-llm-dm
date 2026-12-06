@@ -375,6 +375,11 @@ class NPCList(BaseModel):
 class Hook(BaseModel):
     title: Short
     summary: Text(500)
+    action: Short = Field(
+        "",
+        description="What the player could do to start it, as a short command, "
+        "e.g. 'Ask the innkeeper about the missing caravan'",
+    )
 
 
 class Legend(BaseModel):

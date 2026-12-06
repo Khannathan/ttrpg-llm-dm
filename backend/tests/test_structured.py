@@ -379,3 +379,120 @@ async def test_native_reply_wrapped_in_properties_is_accepted():
     result = await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
     await svc.aclose()
     assert result.name == "Bram"
+
+
+# ---- streaming the narration ------------------------------------------------------------
+
+
+class Turn(BaseModel):
+    narration: str
+    flag: bool
+
+
+def sse(events: list[tuple[str, dict]]) -> httpx.Response:
+    body = "".join(
+        (f"event: {name}\n" if name else "") + f"data: {json.dumps(data)}\n\n" for name, data in events
+    )
+    return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+
+def test_partial_narration_from_unfinished_json():
+    from app.llm.structured import partial_string_field as p
+
+    assert p('{"narr') == ""
+    assert p('{"narration": "The door') == "The door"
+    assert p('{"narration": "She said \\"run') == 'She said "run'
+    assert p('{"narration":"a\\nb\\u00e9 c\\') == "a\nbé c"
+    assert p('{"narration": "Done.", "flag": true}') == "Done."
+
+
+@respx.mock
+async def test_native_chat_streams_narration_to_the_sink():
+    from app.llm.structured import STREAM_SINK
+
+    loaded_worldgen()
+    answer = '{"narration": "The bridge creaks. You hold your breath.", "flag": false}'
+    pieces = [answer[i : i + 7] for i in range(0, len(answer), 7)]
+    events = [("chat.start", {"type": "chat.start"})]
+    events += [("message.delta", {"type": "message.delta", "content": p}) for p in pieces]
+    events.append(
+        ("chat.end", {"type": "chat.end", "result": {"output": [{"type": "message", "content": answer}], "stats": {"total_output_tokens": 30}}})
+    )
+    native = respx.post(f"{BASE}/api/v1/chat").mock(return_value=sse(events))
+    seen: list[str] = []
+    token = STREAM_SINK.set(seen.append)
+    try:
+        svc = LMStudioService(settings(reasoning="off"))
+        result = await svc.generate_json("worldgen", Turn, [{"role": "user", "content": "go"}])
+        await svc.aclose()
+    finally:
+        STREAM_SINK.reset(token)
+    assert json.loads(native.calls[0].request.content)["stream"] is True
+    assert result.narration == "The bridge creaks. You hold your breath."
+    assert seen[-1] == result.narration and len(seen) > 2
+    assert all(seen[i] != seen[i + 1] for i in range(len(seen) - 1))
+
+
+@respx.mock
+async def test_openai_chat_streams_too():
+    from app.llm.structured import STREAM_SINK
+
+    loaded_worldgen()
+    answer = '{"narration": "Rain.", "flag": true}'
+    events = [("", {"choices": [{"delta": {"content": answer[i : i + 5]}}]}) for i in range(0, len(answer), 5)]
+    events.append(("", {"choices": [{"delta": {}, "finish_reason": "stop"}], "usage": {"completion_tokens": 9}}))
+    body = "".join(f"data: {json.dumps(d)}\n\n" for _, d in events) + "data: [DONE]\n\n"
+    route = respx.post(f"{BASE}/v1/chat/completions").mock(
+        return_value=httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+    )
+    seen: list[str] = []
+    token = STREAM_SINK.set(seen.append)
+    try:
+        svc = LMStudioService(settings())
+        result = await svc.generate_json("worldgen", Turn, [{"role": "user", "content": "go"}])
+        await svc.aclose()
+    finally:
+        STREAM_SINK.reset(token)
+    sent = json.loads(route.calls[0].request.content)
+    assert sent["stream"] is True and sent["response_format"]["type"] == "json_schema"
+    assert result.flag is True and seen[-1] == "Rain."
+
+
+@respx.mock
+async def test_no_sink_means_no_streaming():
+    loaded_worldgen()
+    route = respx.post(f"{BASE}/v1/chat/completions").mock(
+        return_value=chat_reply('{"narration": "x", "flag": false}')
+    )
+    svc = LMStudioService(settings())
+    await svc.generate_json("worldgen", Turn, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert json.loads(route.calls[0].request.content)["stream"] is False
+
+
+@respx.mock
+async def test_warming_the_dm_loads_it_without_generating():
+    respx.get(f"{BASE}/api/v1/models").mock(
+        return_value=httpx.Response(
+            200, json=models_payload({"google/gemma-4-26b-a4b": True, "google/gemma-4-12b": False})
+        )
+    )
+    unload = respx.post(f"{BASE}/api/v1/models/unload").mock(return_value=httpx.Response(200, json={}))
+    load = respx.post(f"{BASE}/api/v1/models/load").mock(
+        return_value=httpx.Response(200, json={"instance_id": "google/gemma-4-12b"})
+    )
+    chat = respx.post(f"{BASE}/v1/chat/completions").mock(return_value=chat_reply("x"))
+    svc = LMStudioService(settings())
+    assert await svc.warm("dm") == "ready"
+    await svc.aclose()
+    assert load.called and unload.called and not chat.called
+
+
+@respx.mock
+async def test_warming_without_the_load_endpoint_sends_one_token():
+    respx.get(f"{BASE}/api/v1/models").mock(return_value=httpx.Response(404))
+    chat = respx.post(f"{BASE}/v1/chat/completions").mock(return_value=chat_reply("x"))
+    svc = LMStudioService(settings())
+    assert await svc.warm("dm") == "ready"
+    await svc.aclose()
+    assert json.loads(chat.calls[0].request.content)["max_tokens"] == 1

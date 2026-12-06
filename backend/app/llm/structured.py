@@ -11,12 +11,14 @@ Small local models drift from the format now and then. Every structured request:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import json
 import logging
 import re
 import time
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -33,6 +35,78 @@ Role = Literal["worldgen", "dm"]
 
 class StructuredOutputError(LLMError):
     """The model never produced JSON that matched the schema."""
+
+
+# Where the story text goes while the model is still writing it. The play API sets this
+# for the length of one request; each update carries the whole narration so far.
+STREAM_SINK: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar(
+    "stream_sink", default=None
+)
+STREAM_FIELD = "narration"
+
+
+def partial_string_field(raw: str, key: str = STREAM_FIELD) -> str:
+    """The value of a string field in JSON that is still being written.
+
+    The DM's answer is a JSON object whose first key is the narration, so the narration
+    can be shown while the rest is generated. Returns "" until the field has started.
+    """
+    m = re.search(r'"' + re.escape(key) + r'"\s*:\s*"', raw)
+    if not m:
+        return ""
+    out: list[str] = []
+    i = m.end()
+    escapes = {"n": "\n", "t": "\t", "r": "", '"': '"', "\\": "\\", "/": "/", "b": "", "f": ""}
+    while i < len(raw):
+        ch = raw[i]
+        if ch == '"':
+            break
+        if ch == "\\":
+            if i + 1 >= len(raw):
+                break  # the escape isn't complete yet
+            nxt = raw[i + 1]
+            if nxt == "u":
+                code = raw[i + 2 : i + 6]
+                if len(code) < 4:
+                    break
+                try:
+                    out.append(chr(int(code, 16)))
+                except ValueError:
+                    pass
+                i += 6
+                continue
+            out.append(escapes.get(nxt, nxt))
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+class _Relay:
+    """Turns streamed fragments into narration updates for the sink."""
+
+    def __init__(self, sink: Callable[[str], None], json_mode: bool):
+        self.sink = sink
+        self.json_mode = json_mode
+        self.raw: list[str] = []
+        self.sent = ""
+
+    def __call__(self, piece: str) -> None:
+        self.raw.append(piece)
+        raw = "".join(self.raw)
+        text = partial_string_field(raw) if self.json_mode else strip_thinking(raw)
+        if text and text != self.sent:
+            self.sent = text
+            try:
+                self.sink(text)
+            except Exception as exc:  # noqa: BLE001 - showing progress must never break a turn
+                log.debug("stream sink failed: %s", exc)
+
+
+def _relay(json_mode: bool) -> _Relay | None:
+    sink = STREAM_SINK.get()
+    return _Relay(sink, json_mode) if sink else None
 
 
 def llm_schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -266,6 +340,7 @@ class LMStudioService:
         max_tokens: int,
         json_schema: dict[str, Any] | None = None,
         schema_name: str = "response",
+        on_delta: Any = None,
     ) -> ChatReply:
         """One request: LM Studio's native chat when a reasoning setting is chosen
         (it's the endpoint that honours it), else the OpenAI-compatible one."""
@@ -279,6 +354,7 @@ class LMStudioService:
                     temperature=temperature,
                     max_tokens=max_tokens,
                     reasoning=profile.reasoning,
+                    on_delta=on_delta,
                 )
             except ReasoningUnsupported as exc:
                 log.warning(
@@ -297,7 +373,29 @@ class LMStudioService:
             max_tokens=max_tokens,
             json_schema=json_schema,
             schema_name=schema_name,
+            on_delta=on_delta,
         )
+
+    async def warm(self, role: Role) -> str:
+        """Load this role's model now, so the first turn doesn't wait for it.
+
+        Returns "ready", or "busy" when another generation holds the GPU (it will be
+        loaded when that finishes and the turn needs it).
+        """
+        if self._gpu.locked():
+            return "busy"
+        profile = self.profile(role)
+        async with self._gpu:
+            model_id = await self.models.ensure_loaded(profile)
+            if not self.models.manage or self.models._supported is False:
+                # No load endpoint: a one-token request makes LM Studio load it (JIT).
+                await self.client.chat(
+                    model=model_id,
+                    messages=[{"role": "user", "content": "Hi"}],
+                    temperature=0,
+                    max_tokens=1,
+                )
+        return "ready"
 
     async def generate_text(
         self,
@@ -315,6 +413,7 @@ class LMStudioService:
                 messages,
                 profile.temperature if temperature is None else temperature,
                 profile.max_tokens,
+                on_delta=_relay(json_mode=False),
             )
         self._log(reply, role=role, model=model_id, schema=None, attempt=1, mode="text")
         text = strip_thinking(reply.content)
@@ -372,6 +471,7 @@ class LMStudioService:
                         max_tokens,
                         json_schema,
                         schema.__name__,
+                        on_delta=_relay(json_mode=True),
                     )
                 else:
                     reply = await self.client.chat(
@@ -379,6 +479,7 @@ class LMStudioService:
                         messages=convo + [_schema_prompt(json_schema)],
                         temperature=temp,
                         max_tokens=max_tokens,
+                        on_delta=_relay(json_mode=True),
                     )
                 if reply.endpoint == "native":
                     mode = f"native, reasoning {profile.reasoning}"

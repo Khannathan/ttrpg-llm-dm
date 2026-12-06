@@ -113,6 +113,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         else None,
         "clock": store.get_meta("clock") or {"day": 1},
         "leveling": lvl.status(character) if character else None,
+        "recap": (store.get_meta("summary") or {}).get("text") if play else None,
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
@@ -192,7 +193,7 @@ def start(
         store.set_meta("party", {"hex": start_meta["hex"]})
     store.set_meta("clock", {"day": 1})
     opening = store.get_meta("opening") or {}
-    hooks = [h["title"] for h in opening.get("hooks", [])][:3]
+    hooks = [hook_action(h) for h in opening.get("hooks", [])][:3]
     store.add_message(
         "dm",
         opening.get("narration") or "Your adventure begins.",
@@ -224,6 +225,12 @@ def start(
         store.set_lore_discovered(start_meta["settlement_id"])
     store.log_event("play_started", {"character_id": character_id})
     return view(store)
+
+
+def hook_action(hook: dict[str, Any]) -> str:
+    """A suggestion chip for an opening hook, worded as something to do."""
+    action = (hook.get("action") or "").strip()
+    return action or f"Look into {hook['title']}"
 
 
 # ---- applying a DM turn ------------------------------------------------------------

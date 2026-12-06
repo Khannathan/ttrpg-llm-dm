@@ -364,6 +364,7 @@ export interface PlayState {
   party: { hex: [number, number] } | null;
   clock: { day: number };
   leveling: Leveling | null;
+  recap: string | null;
   messages: PlayMessage[];
 }
 
@@ -535,6 +536,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ companion_id: companionId ?? null }),
     }),
+  live: (worldId: string, after = 0) =>
+    call<{ writing: boolean; text: string; messages: PlayMessage[] }>(`/api/worlds/${worldId}/play/live?after=${after}`),
+  warm: (role: "dm" | "worldgen" = "dm") =>
+    call<{ status: "ready" | "busy" | "error"; seconds: number; error?: string }>(`/api/llm/warm?role=${role}`, { method: "POST" }),
   levelPreview: (worldId: string) => call<LevelPreview>(`/api/worlds/${worldId}/play/level-up`),
   levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),
