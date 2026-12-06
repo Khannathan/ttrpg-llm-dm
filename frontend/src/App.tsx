@@ -6,13 +6,20 @@ import { useRoute } from "./router";
 
 export function App() {
   const route = useRoute();
-  const [section, id, tab] = route;
+  const [section, id, tab, sub] = route;
 
   let page;
   if (section === "new") page = <CreateWorld />;
   else if (section === "settings") page = <Settings />;
   else if (section === "world" && id)
-    page = <WorldView key={id} worldId={id} tab={tab === "story" || tab === "codex" ? tab : "map"} />;
+    page = (
+      <WorldView
+        key={id}
+        worldId={id}
+        tab={tab === "story" || tab === "codex" || tab === "characters" ? tab : "map"}
+        sub={sub}
+      />
+    );
   else page = <WorldList />;
 
   return (

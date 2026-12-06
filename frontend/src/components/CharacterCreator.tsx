@@ -1,0 +1,543 @@
+// Character creation in five steps: people, class, abilities, who they are, review.
+import { useEffect, useMemo, useState } from "react";
+import { api, type AbilityMethod, type CharacterChoices, type CharacterOptions, type DiceRoll, type Entity } from "../api";
+import { Markdown } from "../md";
+import { go } from "../router";
+import { ABILITY_NAMES, finalScores, modifier, pointBuySpent, raceBonuses, signed } from "../rules";
+
+const STEPS = ["People", "Class", "Abilities", "Who they are", "Review"];
+
+const ALIGN_GRID = [
+  ["lawful good", "neutral good", "chaotic good"],
+  ["lawful neutral", "true neutral", "chaotic neutral"],
+  ["lawful evil", "neutral evil", "chaotic evil"],
+];
+
+function data<T>(e: Entity | undefined, k: string): T | undefined {
+  return e?.data[k] as T | undefined;
+}
+
+export function CharacterCreator({ worldId }: { worldId: string }) {
+  const [opts, setOpts] = useState<CharacterOptions | null>(null);
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [c, setC] = useState<CharacterChoices>({
+    name: "",
+    pronouns: "",
+    race_id: "",
+    class_id: "",
+    alignment: "true neutral",
+    method: "standard_array",
+    base_scores: {},
+    roll_id: null,
+    skills: [],
+    appearance: "",
+    personality: "",
+    backstory: "",
+  });
+  const [rolls, setRolls] = useState<DiceRoll[] | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api
+      .characterOptions(worldId)
+      .then((o) => {
+        setOpts(o);
+        setC((cur) => ({ ...cur, base_scores: Object.fromEntries(o.abilities.map((a, i) => [a, o.standard_array[i]])) }));
+      })
+      .catch((e) => setError(e.message));
+  }, [worldId]);
+
+  const set = <K extends keyof CharacterChoices>(k: K, v: CharacterChoices[K]) => setC((cur) => ({ ...cur, [k]: v }));
+
+  useEffect(() => {
+    document.querySelector(".page")?.scrollTo({ top: 0 });
+  }, [step]);
+
+  if (!opts) return <div className="page muted">{error ?? "Gathering the world's peoples and classes…"}</div>;
+
+  const race = opts.races.find((r) => r.id === c.race_id);
+  const klass = opts.classes.find((k) => k.id === c.class_id);
+
+  const scoresValid = (() => {
+    const vals = Object.values(c.base_scores).sort((a, b) => b - a);
+    if (c.method === "standard_array") return JSON.stringify(vals) === JSON.stringify(opts.standard_array);
+    if (c.method === "point_buy") return pointBuySpent(c.base_scores, opts.point_buy.costs) <= opts.point_buy.budget;
+    const rolled = (rolls ?? []).map((r) => r.total).sort((a, b) => b - a);
+    return !!rolls && JSON.stringify(vals) === JSON.stringify(rolled);
+  })();
+
+  const canNext = [
+    !!race,
+    !!klass,
+    scoresValid,
+    c.name.trim().length > 0 && c.skills.length === opts.skill_choices,
+    true,
+  ][step];
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const pc = await api.createCharacter(worldId, c);
+      go(`/world/${worldId}/characters/${pc.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="page">
+      <div className="wide creator">
+        <ol className="creator-steps" aria-label="Steps">
+          {STEPS.map((label, i) => (
+            <li key={label} aria-current={i === step ? "step" : undefined} data-done={i < step || undefined}>
+              <button className="link-btn" disabled={i > step} onClick={() => setStep(i)}>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ol>
+
+        <div className="creator-body">
+          {step === 0 && (
+            <ChoiceList
+              title="Choose a people"
+              lede="Peoples of this world. Their bonuses are added to your ability scores."
+              items={opts.races}
+              selected={c.race_id}
+              onSelect={(id) => set("race_id", id)}
+              facts={(r) => [
+                Object.entries(raceBonuses(r))
+                  .filter(([, b]) => b !== 0)
+                  .map(([a, b]) => `${a} ${signed(b)}`)
+                  .join(", "),
+                `${data<string>(r, "size")}, speed ${data<number>(r, "speed")} ft`,
+                (data<{ name: string }[]>(r, "traits") ?? []).map((t) => t.name).join(", "),
+              ]}
+            />
+          )}
+          {step === 1 && (
+            <ChoiceList
+              title="Choose a class"
+              lede="The callings adventurers follow in this world."
+              items={opts.classes}
+              selected={c.class_id}
+              onSelect={(id) => set("class_id", id)}
+              facts={(k) => [
+                `d${data<number>(k, "hit_die")} hit die, ${data<string>(k, "role")}`,
+                `Best with ${(data<string[]>(k, "primary_abilities") ?? []).join(" and ")}`,
+                `Saves: ${(data<string[]>(k, "saving_throws") ?? []).join(", ")} · armor: ${data<string>(k, "armor_training")}`,
+              ]}
+            />
+          )}
+          {step === 2 && (
+            <AbilityStep
+              worldId={worldId}
+              opts={opts}
+              race={race}
+              klass={klass}
+              method={c.method}
+              scores={c.base_scores}
+              rolls={rolls}
+              onMethod={(m) => {
+                set("method", m);
+                set("roll_id", null);
+                setRolls(null);
+                if (m === "standard_array") set("base_scores", Object.fromEntries(opts.abilities.map((a, i) => [a, opts.standard_array[i]])));
+                if (m === "point_buy") set("base_scores", Object.fromEntries(opts.abilities.map((a) => [a, 8])));
+              }}
+              onScores={(s) => set("base_scores", s)}
+              onRolled={(id, r) => {
+                setRolls(r);
+                set("roll_id", id);
+                set("base_scores", Object.fromEntries(opts.abilities.map((a, i) => [a, r[i].total])));
+              }}
+              onError={setError}
+            />
+          )}
+          {step === 3 && <DetailsStep worldId={worldId} opts={opts} c={c} set={set} onError={setError} />}
+          {step === 4 && race && klass && <Review opts={opts} c={c} race={race} klass={klass} />}
+
+          {error && <div className="error">{error}</div>}
+          <div className="entry-actions creator-nav">
+            {step > 0 && (
+              <button className="btn btn-quiet" onClick={() => setStep(step - 1)}>
+                Back
+              </button>
+            )}
+            {step < STEPS.length - 1 ? (
+              <button className="btn btn-primary" disabled={!canNext} onClick={() => setStep(step + 1)}>
+                Next: {STEPS[step + 1]}
+              </button>
+            ) : (
+              <button className="btn btn-primary" disabled={saving} onClick={submit}>
+                {saving ? "Creating…" : `Create ${c.name || "character"}`}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function droppedIndex(r: DiceRoll): number {
+  return r.rolls.length > r.kept.length ? r.rolls.indexOf(Math.min(...r.rolls)) : -1;
+}
+
+function ChoiceList({
+  title,
+  lede,
+  items,
+  selected,
+  onSelect,
+  facts,
+}: {
+  title: string;
+  lede: string;
+  items: Entity[];
+  selected: string;
+  onSelect: (id: string) => void;
+  facts: (e: Entity) => string[];
+}) {
+  const current = items.find((i) => i.id === selected);
+  return (
+    <div className="choice-layout">
+      <div>
+        <h2>{title}</h2>
+        <p className="muted">{lede}</p>
+        <div className="pick-list" role="radiogroup" aria-label={title}>
+          {items.map((e) => (
+            <label key={e.id} className="pick" data-selected={e.id === selected || undefined}>
+              <input type="radio" name={title} checked={e.id === selected} onChange={() => onSelect(e.id)} />
+              <span className="pick-name">{e.name}</span>
+              <span className="pick-facts">{facts(e).filter(Boolean).join(" · ")}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <aside className="pick-detail">
+        {current ? (
+          <>
+            <h3>{current.name}</h3>
+            <p>{String(current.data.description ?? "")}</p>
+            {Array.isArray(current.data.traits) && (
+              <Markdown text={(current.data.traits as { name: string; description: string }[]).map((t) => `- **${t.name}.** ${t.description}`).join("\n")} />
+            )}
+            {Array.isArray(current.data.features) && (
+              <Markdown text={(current.data.features as { name: string; description: string }[]).map((t) => `- **${t.name}.** ${t.description}`).join("\n")} />
+            )}
+          </>
+        ) : (
+          <p className="muted">Pick one to read about it.</p>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function AbilityStep({
+  worldId,
+  opts,
+  race,
+  klass,
+  method,
+  scores,
+  rolls,
+  onMethod,
+  onScores,
+  onRolled,
+  onError,
+}: {
+  worldId: string;
+  opts: CharacterOptions;
+  race?: Entity;
+  klass?: Entity;
+  method: AbilityMethod;
+  scores: Record<string, number>;
+  rolls: DiceRoll[] | null;
+  onMethod: (m: AbilityMethod) => void;
+  onScores: (s: Record<string, number>) => void;
+  onRolled: (id: string, r: DiceRoll[]) => void;
+  onError: (e: string | null) => void;
+}) {
+  const bonus = raceBonuses(race);
+  const finals = finalScores(scores, race);
+  const primary = (klass?.data.primary_abilities as string[] | undefined) ?? [];
+  const spent = pointBuySpent(scores, opts.point_buy.costs);
+  const pool = method === "standard_array" ? opts.standard_array : (rolls ?? []).map((r) => r.total);
+
+  // Swap values between abilities so each value from the pool is used once.
+  const assign = (ability: string, value: number) => {
+    const other = Object.keys(scores).find((a) => a !== ability && scores[a] === value);
+    const next = { ...scores, [ability]: value };
+    if (other) next[other] = scores[ability];
+    onScores(next);
+  };
+
+  const roll = async () => {
+    onError(null);
+    try {
+      const r = await api.rollAbilities(worldId);
+      onRolled(r.roll_id, r.rolls);
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  };
+
+  return (
+    <div>
+      <h2>Set ability scores</h2>
+      <fieldset className="field plain">
+        <legend className="sr-only">Method</legend>
+        <div className="choices">
+          {(
+            [
+              ["standard_array", "Standard array"],
+              ["point_buy", "Point buy"],
+              ["roll", "Roll 4d6"],
+            ] as [AbilityMethod, string][]
+          ).map(([m, label]) => (
+            <label className="choice" key={m}>
+              <input type="radio" name="method" checked={method === m} onChange={() => onMethod(m)} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="muted">
+        {method === "standard_array" && `Place ${opts.standard_array.join(", ")} where you want them.`}
+        {method === "point_buy" && `Spend ${opts.point_buy.budget} points. Scores run from 8 to 15; higher scores cost more.`}
+        {method === "roll" && "The game rolls four six-sided dice six times and keeps the best three of each. You place the results."}
+        {primary.length > 0 && ` ${klass?.name} relies most on ${primary.map((p) => ABILITY_NAMES[p]).join(" and ")}.`}
+      </p>
+      {method === "point_buy" && (
+        <p className={spent > opts.point_buy.budget ? "status-note failed" : "status-note"}>
+          {opts.point_buy.budget - spent} of {opts.point_buy.budget} points left
+        </p>
+      )}
+      {method === "roll" && (
+        <div className="dice-tray">
+          <button className="btn" onClick={roll}>
+            {rolls ? "Roll again" : "Roll the dice"}
+          </button>
+          {rolls && (
+            <ul aria-label="Rolls">
+              {rolls.map((r, i) => (
+                <li key={i} title={r.detail}>
+                  <strong>{r.total}</strong>
+                  <span>
+                    {r.rolls.map((d, j) => (
+                      <span key={j} className={j === droppedIndex(r) ? "die dropped" : "die"}>
+                        {d}
+                      </span>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {(method !== "roll" || rolls) && (
+        <table className="ability-table">
+          <thead>
+            <tr>
+              <th scope="col">Ability</th>
+              <th scope="col">Base</th>
+              <th scope="col">{race?.name ?? "People"}</th>
+              <th scope="col">Score</th>
+              <th scope="col">Modifier</th>
+            </tr>
+          </thead>
+          <tbody>
+            {opts.abilities.map((a) => (
+              <tr key={a} data-primary={primary.includes(a) || undefined}>
+                <th scope="row">{ABILITY_NAMES[a]}</th>
+                <td>
+                  {method === "point_buy" ? (
+                    <span className="stepper">
+                      <button className="btn btn-quiet" aria-label={`Lower ${ABILITY_NAMES[a]}`} disabled={scores[a] <= 8} onClick={() => onScores({ ...scores, [a]: scores[a] - 1 })}>
+                        −
+                      </button>
+                      <span className="num">{scores[a]}</span>
+                      <button
+                        className="btn btn-quiet"
+                        aria-label={`Raise ${ABILITY_NAMES[a]}`}
+                        disabled={scores[a] >= 15 || spent - opts.point_buy.costs[String(scores[a])] + opts.point_buy.costs[String(scores[a] + 1)] > opts.point_buy.budget}
+                        onClick={() => onScores({ ...scores, [a]: scores[a] + 1 })}
+                      >
+                        +
+                      </button>
+                    </span>
+                  ) : (
+                    <select aria-label={`${ABILITY_NAMES[a]} score`} value={scores[a]} onChange={(e) => assign(a, Number(e.target.value))}>
+                      {[...new Set(pool)]
+                        .sort((x, y) => y - x)
+                        .map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                </td>
+                <td className="num">{bonus[a] ? signed(bonus[a]) : ""}</td>
+                <td className="num score">{finals[a]}</td>
+                <td className="num">{signed(modifier(finals[a]))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function DetailsStep({
+  worldId,
+  opts,
+  c,
+  set,
+  onError,
+}: {
+  worldId: string;
+  opts: CharacterOptions;
+  c: CharacterChoices;
+  set: <K extends keyof CharacterChoices>(k: K, v: CharacterChoices[K]) => void;
+  onError: (e: string | null) => void;
+}) {
+  const [notes, setNotes] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const toggleSkill = (s: string) => {
+    if (c.skills.includes(s)) set("skills", c.skills.filter((x) => x !== s));
+    else if (c.skills.length < opts.skill_choices) set("skills", [...c.skills, s]);
+  };
+
+  const draft = async () => {
+    onError(null);
+    setDrafting(true);
+    try {
+      const d = await api.backstory(worldId, {
+        name: c.name || "the hero",
+        pronouns: c.pronouns,
+        race_id: c.race_id,
+        class_id: c.class_id,
+        alignment: c.alignment,
+        notes,
+      });
+      set("backstory", d.backstory);
+      set("appearance", d.appearance);
+      set("personality", d.personality);
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  return (
+    <div className="form">
+      <h2>Who they are</h2>
+      <div className="field-row">
+        <div className="field">
+          <label htmlFor="pc-name">Name</label>
+          <input id="pc-name" type="text" maxLength={60} value={c.name} onChange={(e) => set("name", e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="pc-pronouns">Pronouns</label>
+          <input id="pc-pronouns" type="text" maxLength={30} value={c.pronouns} placeholder="Optional" onChange={(e) => set("pronouns", e.target.value)} />
+        </div>
+      </div>
+
+      <fieldset className="field plain">
+        <legend>Alignment</legend>
+        <div className="align-grid" role="radiogroup" aria-label="Alignment">
+          {ALIGN_GRID.flat().map((a) => (
+            <label key={a} className="align-cell" data-selected={c.alignment === a || undefined}>
+              <input type="radio" name="alignment" checked={c.alignment === a} onChange={() => set("alignment", a)} />
+              <span>{a === "true neutral" ? "Neutral" : a[0].toUpperCase() + a.slice(1)}</span>
+            </label>
+          ))}
+        </div>
+        <span className="hint">Lawful to chaotic runs left to right; good to evil runs top to bottom. Companions and townsfolk react to it.</span>
+      </fieldset>
+
+      <fieldset className="field plain">
+        <legend>
+          Skills ({c.skills.length} of {opts.skill_choices})
+        </legend>
+        <div className="choices">
+          {Object.entries(opts.skills).map(([s, ab]) => (
+            <label className="choice" key={s}>
+              <input type="checkbox" checked={c.skills.includes(s)} disabled={!c.skills.includes(s) && c.skills.length >= opts.skill_choices} onChange={() => toggleSkill(s)} />
+              <span>
+                {s} <small className="muted">{ab}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="ai-ask">
+        <div className="field">
+          <label htmlFor="bs-notes">Ask the AI for a backstory</label>
+          <input id="bs-notes" type="text" maxLength={1000} value={notes} placeholder="Optional, e.g. raised by smugglers, owes a debt to a temple" onChange={(e) => setNotes(e.target.value)} />
+          <span className="hint">It drafts a backstory, look and personality from your world's lore. Edit anything below.</span>
+        </div>
+        <button type="button" className="btn" onClick={draft} disabled={drafting}>
+          {drafting ? "Writing a draft…" : "Write a draft"}
+        </button>
+        {drafting && <p className="muted">The DM model is writing. This can take a minute.</p>}
+      </div>
+      <div className="field">
+        <label htmlFor="pc-look">Appearance</label>
+        <textarea id="pc-look" className="lore-body short" maxLength={1000} value={c.appearance} onChange={(e) => set("appearance", e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="pc-pers">Personality</label>
+        <textarea id="pc-pers" className="lore-body short" maxLength={1000} value={c.personality} onChange={(e) => set("personality", e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="pc-story">Backstory</label>
+        <textarea id="pc-story" className="lore-body" maxLength={6000} value={c.backstory} onChange={(e) => set("backstory", e.target.value)} />
+      </div>
+    </div>
+  );
+}
+
+function Review({ opts, c, race, klass }: { opts: CharacterOptions; c: CharacterChoices; race: Entity; klass: Entity }) {
+  const finals = useMemo(() => finalScores(c.base_scores, race), [c.base_scores, race]);
+  const hitDie = Number(klass.data.hit_die);
+  const hp = Math.max(1, hitDie + modifier(finals.CON));
+  return (
+    <div>
+      <h2>{c.name}</h2>
+      <p className="lede">
+        {c.alignment[0].toUpperCase() + c.alignment.slice(1)} {race.name} {klass.name}
+        {c.pronouns ? ` (${c.pronouns})` : ""}
+      </p>
+      <div className="stat-strip">
+        {opts.abilities.map((a) => (
+          <div key={a} className="stat">
+            <span className="stat-label">{a}</span>
+            <span className="stat-score">{finals[a]}</span>
+            <span className="stat-mod">{signed(modifier(finals[a]))}</span>
+          </div>
+        ))}
+      </div>
+      <dl className="facts">
+        <dt>Hit points</dt>
+        <dd>{hp}</dd>
+        <dt>Armor class</dt>
+        <dd>{10 + modifier(finals.DEX)} (unarmored)</dd>
+        <dt>Skills</dt>
+        <dd>{c.skills.join(", ")}</dd>
+      </dl>
+      {c.backstory && <Markdown text={c.backstory} />}
+      <p className="muted">The game works out the full sheet when you create the character. You start in the opening town with a little gold; gear and shops come in a later update.</p>
+    </div>
+  );
+}

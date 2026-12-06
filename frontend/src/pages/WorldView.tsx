@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Entity, type Hex, type LoreEntry, type WorldDetail, type WorldMap } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
+import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
 import { HexMap, TERRAIN_NAMES } from "../components/HexMap";
 import { key } from "../hex";
 import { Markdown, Paragraphs } from "../md";
 
-type Tab = "map" | "story" | "codex";
+type Tab = "map" | "story" | "codex" | "characters";
 
-export function WorldView({ worldId, tab }: { worldId: string; tab: Tab }) {
+export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; sub?: string }) {
   const [world, setWorld] = useState<WorldDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -80,6 +81,7 @@ export function WorldView({ worldId, tab }: { worldId: string; tab: Tab }) {
               ["map", "Map"],
               ["story", "Story"],
               ["codex", "Codex"],
+              ["characters", "Characters"],
             ] as [Tab, string][]
           ).map(([t, label]) => (
             <a key={t} className="tab" href={`#/world/${worldId}/${t}`} aria-current={tab === t ? "page" : undefined}>
@@ -91,6 +93,7 @@ export function WorldView({ worldId, tab }: { worldId: string; tab: Tab }) {
       {tab === "map" && <MapTab worldId={worldId} />}
       {tab === "story" && <StoryTab world={world} />}
       {tab === "codex" && <Codex worldId={worldId} />}
+      {tab === "characters" && <Characters key={sub ?? "list"} worldId={worldId} sub={sub} />}
     </>
   );
 }

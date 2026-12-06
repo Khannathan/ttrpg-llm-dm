@@ -754,3 +754,369 @@ fieldset.plain {
 .entry-editor {
   max-width: 72ch;
 }
+
+/* ---- characters --------------------------------------------------------- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.small {
+  font-size: var(--t-sm);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.creator {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 3rem;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .creator {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+}
+/* The steps really are a sequence, so they're numbered. */
+.creator-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: cstep;
+  position: sticky;
+  top: 0;
+}
+.creator-steps li {
+  counter-increment: cstep;
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  color: var(--ink-dim);
+}
+.creator-steps li::before {
+  content: counter(cstep);
+  font-family: var(--serif);
+  width: 1.4rem;
+  color: var(--line);
+}
+.creator-steps li[aria-current="step"],
+.creator-steps li[aria-current="step"]::before {
+  color: var(--brass);
+}
+.creator-steps li[data-done]::before {
+  color: var(--ink-dim);
+}
+.creator-steps .link-btn {
+  text-decoration: none;
+  color: inherit;
+}
+.creator-steps .link-btn:disabled {
+  cursor: default;
+}
+@media (max-width: 860px) {
+  .creator-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    position: static;
+  }
+}
+.creator-nav {
+  margin-top: 2rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+}
+
+.choice-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 0.9fr);
+  gap: 2.5rem;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .choice-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.pick-list {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+.pick {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.8rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+.pick input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pick:hover {
+  background: var(--panel);
+}
+.pick[data-selected] {
+  border-left-color: var(--brass);
+  background: var(--panel);
+}
+.pick:focus-within {
+  outline: 2px solid var(--brass);
+  outline-offset: -2px;
+}
+.pick-name {
+  font-family: var(--serif);
+  font-size: var(--t-md);
+}
+.pick-facts {
+  font-size: var(--t-sm);
+  color: var(--ink-dim);
+}
+.pick-detail {
+  position: sticky;
+  top: 0;
+  padding: 1.2rem 1.4rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.dice-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+.dice-tray ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dice-tray li {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+}
+.dice-tray strong {
+  font-family: var(--serif);
+  font-size: var(--t-lg);
+  font-weight: 400;
+}
+.die {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0 1px;
+  border: 1px solid var(--ink-dim);
+  border-radius: 3px;
+  font-size: var(--t-sm);
+}
+.die.dropped {
+  opacity: 0.35;
+  text-decoration: line-through;
+}
+
+.ability-table {
+  border-collapse: collapse;
+  margin: 1rem 0;
+  min-width: min(34rem, 100%);
+}
+.ability-table th,
+.ability-table td {
+  text-align: left;
+  padding: 0.45rem 0.9rem 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.ability-table thead th {
+  font-size: var(--t-sm);
+  color: var(--ink-dim);
+  font-weight: 400;
+}
+.ability-table tbody th {
+  font-weight: 400;
+}
+.ability-table tr[data-primary] th::after {
+  content: " \2605";
+  color: var(--brass);
+}
+.ability-table .score {
+  font-family: var(--serif);
+  font-size: var(--t-md);
+}
+.ability-table select {
+  padding: 0.25em 0.4em;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.stepper .btn {
+  padding: 0.1em 0.6em;
+}
+.stepper .num {
+  min-width: 1.6rem;
+  text-align: center;
+}
+
+/* Alignment as the classic 3x3 grid. */
+.align-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 9rem));
+  gap: 0.35rem;
+}
+.align-cell {
+  display: grid;
+  place-items: center;
+  min-height: 3rem;
+  padding: 0.4rem;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: pointer;
+  color: var(--ink-dim);
+  font-size: var(--t-sm);
+}
+.align-cell input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.align-cell[data-selected] {
+  border-color: var(--brass);
+  color: var(--ink);
+  background: rgba(201, 166, 70, 0.12);
+}
+.align-cell:focus-within {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+.field textarea.lore-body.short {
+  min-height: 5rem;
+}
+
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 1.5rem 0;
+}
+@media (max-width: 640px) {
+  .stat-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.stat {
+  display: grid;
+  justify-items: center;
+  padding: 0.7rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel);
+}
+.stat-label {
+  font-size: var(--t-sm);
+  color: var(--ink-dim);
+}
+.stat-score {
+  font-family: var(--serif);
+  font-size: var(--t-xl);
+  line-height: 1.1;
+}
+.stat-mod {
+  color: var(--brass);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1.5rem;
+}
+.sheet-head h1 {
+  margin-bottom: 0.1em;
+}
+.vitals {
+  display: flex;
+  gap: 1.6rem;
+}
+.vital {
+  display: grid;
+  justify-items: center;
+}
+.vital-num {
+  font-family: var(--serif);
+  font-size: var(--t-xl);
+  line-height: 1;
+}
+.vital-num small {
+  font-size: var(--t-base);
+  color: var(--ink-dim);
+}
+.vital-label {
+  font-size: var(--t-sm);
+  color: var(--ink-dim);
+}
+.sheet-cols {
+  display: grid;
+  grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
+  gap: 3rem;
+}
+@media (max-width: 860px) {
+  .sheet-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.sheet h3 {
+  font-size: var(--t-md);
+  margin-top: 1.4rem;
+}
+.bonus-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.bonus-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.15rem 0.4rem;
+  color: var(--ink-dim);
+}
+.bonus-list li[data-prof] {
+  color: var(--ink);
+  background: rgba(201, 166, 70, 0.1);
+}
+
+/* IM Fell's old-style figures read badly at size ("10" looks like "IO"), so numbers
+   that matter use the sans face. */
+.stat-score,
+.vital-num,
+.dice-tray strong,
+.ability-table .score {
+  font-family: var(--sans);
+  font-weight: 700;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.field .choice,
+.field .choice span,
+.field .align-cell {
+  font-weight: 400;
+}

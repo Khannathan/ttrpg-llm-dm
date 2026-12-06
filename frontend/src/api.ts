@@ -138,6 +138,77 @@ export interface LoreDraft {
   body: string;
 }
 
+export interface CharacterOptions {
+  ruleset: string;
+  races: Entity[];
+  classes: Entity[];
+  alignments: string[];
+  abilities: string[];
+  skills: Record<string, string>;
+  skill_choices: number;
+  standard_array: number[];
+  point_buy: { budget: number; costs: Record<string, number> };
+}
+
+export interface DiceRoll {
+  expression: string;
+  rolls: number[];
+  kept: number[];
+  modifier: number;
+  total: number;
+  detail: string;
+}
+
+export type AbilityMethod = "standard_array" | "point_buy" | "roll";
+
+export interface CharacterChoices {
+  name: string;
+  pronouns: string;
+  race_id: string;
+  class_id: string;
+  alignment: string;
+  method: AbilityMethod;
+  base_scores: Record<string, number>;
+  roll_id: string | null;
+  skills: string[];
+  appearance: string;
+  personality: string;
+  backstory: string;
+}
+
+export interface Character {
+  id: string;
+  owner: string;
+  name: string;
+  pronouns: string;
+  alignment: string;
+  level: number;
+  xp: number;
+  race: { id: string; name: string };
+  class: { id: string; name: string };
+  abilities: Record<string, { base: number; bonus: number; score: number; mod: number }>;
+  proficiency_bonus: number;
+  hit_die: number;
+  max_hp: number;
+  hp: number;
+  armor_class: number;
+  initiative: number;
+  speed: number;
+  size: string;
+  saving_throws: Record<string, number>;
+  save_proficiencies: string[];
+  skills: Record<string, number>;
+  skill_proficiencies: string[];
+  passive_perception: number;
+  armor_training: string;
+  features: { name: string; description: string; source: string }[];
+  gold: number;
+  appearance: string;
+  personality: string;
+  backstory: string;
+  location: { settlement_id: string | null; hex: [number, number] | null };
+}
+
 export interface ModelProfile {
   model: string;
   context_length: number;
@@ -231,6 +302,23 @@ export const api = {
     }),
   draftLore: (worldId: string, request: string, category: string) =>
     call<LoreDraft>(`/api/worlds/${worldId}/lore/draft`, { method: "POST", body: JSON.stringify({ request, category }) }),
+  characterOptions: (worldId: string) => call<CharacterOptions>(`/api/worlds/${worldId}/character-options`),
+  rollAbilities: (worldId: string) =>
+    call<{ roll_id: string; rolls: DiceRoll[] }>(`/api/worlds/${worldId}/ability-rolls`, { method: "POST" }),
+  backstory: (
+    worldId: string,
+    req: { name: string; pronouns: string; race_id: string; class_id: string; alignment: string; notes: string },
+  ) =>
+    call<{ backstory: string; appearance: string; personality: string }>(`/api/worlds/${worldId}/backstory`, {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+  createCharacter: (worldId: string, choices: CharacterChoices) =>
+    call<Character>(`/api/worlds/${worldId}/characters`, { method: "POST", body: JSON.stringify(choices) }),
+  characters: (worldId: string) => call<Character[]>(`/api/worlds/${worldId}/characters`),
+  character: (worldId: string, id: string) => call<Character>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}`),
+  deleteCharacter: (worldId: string, id: string) =>
+    call<void>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}`, { method: "DELETE" }),
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
   llmStatus: () => call<LLMStatus>("/api/llm/status"),
