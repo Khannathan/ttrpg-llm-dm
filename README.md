@@ -5,10 +5,10 @@ A local, text-first tabletop RPG run entirely by language models on your own PC 
 classes, factions, regions, towns, NPCs, a hex map and a lore codex), then an AI Dungeon
 Master runs your adventure in it.
 
-> **Status:** stages 1–5 of version 1: world generation, the browser UI (world
-> creation, hex map, story), an editable lore codex, character creation, and play with
-> the AI DM (skill checks, turn-based combat, travel). Items, a companion, reputation and
-> saves come in the next stages.
+> **Status:** stages 1–6 of version 1: world generation, the browser UI (world
+> creation, hex map, story), an editable lore codex, character creation, play with the
+> AI DM (skill checks, turn-based combat, travel), and items with shops. A companion,
+> reputation and saves come in the next stages.
 
 ## Requirements
 
@@ -47,6 +47,14 @@ In the game:
   Losing a fight leaves you at 1 HP and robbed of half your gold, not dead. **Take a long
   rest** heals you and passes a day. Codex entries for people and places appear as the
   story reaches them.
+- **Your pack** holds your gear. New heroes start with the kit of their calling (a
+  fighter gets mail, sword and shield; a mage a staff and dagger) plus a healing potion.
+  Wear and wield gear to change your armor class and attacks, and drink potions, even
+  mid-fight. The DM can hand you things it describes ("your grandmother's knife"), and
+  beaten foes drop gold and sometimes gear; the game decides what each item actually does.
+- **Visit the shop** in any settlement: buy and sell at half price. Bigger towns stock more
+  (only cities sell plate), and in towns and cities you can ask about special wares: rare,
+  named pieces with a story. Stock changes every week of game time.
 - The **Map**: drag to pan, scroll or +/- to zoom, click a hex for
   details. Fog covers what your party hasn't explored (a checkbox reveals it all). Once
   you're playing, click a hex you've seen to get the route and days on foot, then

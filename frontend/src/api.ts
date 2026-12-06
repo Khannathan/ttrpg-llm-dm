@@ -176,6 +176,40 @@ export interface CharacterChoices {
   backstory: string;
 }
 
+export interface Item {
+  id: string;
+  base: string;
+  kind: "weapon" | "armor" | "shield" | "consumable" | "gear";
+  name: string;
+  type_label: string;
+  rarity: "common" | "uncommon" | "rare";
+  description: string;
+  qty: number;
+  equipped: boolean;
+  bonus: number;
+  price: number;
+  source: string;
+  damage?: string;
+  props?: string[];
+  ac?: number;
+  dex_cap?: number | null;
+  training?: string;
+  heal?: string;
+}
+
+export interface Shop {
+  settlement_id: string;
+  settlement: string;
+  name: string;
+  keeper: string | null;
+  tier: number;
+  stocked_day: number;
+  items: Item[];
+  specials_written: boolean;
+  can_write_specials: boolean;
+  sell_prices: Record<string, number>;
+}
+
 export interface Character {
   id: string;
   owner: string;
@@ -207,6 +241,7 @@ export interface Character {
   personality: string;
   backstory: string;
   location: { settlement_id: string | null; hex: [number, number] | null };
+  inventory: Item[];
 }
 
 export interface PendingCheck {
@@ -218,7 +253,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade";
 
 export interface PlayMessage {
   id: number;
@@ -404,6 +439,19 @@ export const api = {
     call<RoutePreview>(`/api/worlds/${worldId}/play/route?col=${hex[0]}&row=${hex[1]}`),
   travel: (worldId: string, hex: [number, number]) =>
     call<PlayState>(`/api/worlds/${worldId}/play/travel`, { method: "POST", body: JSON.stringify({ hex }) }),
+  equip: (worldId: string, itemId: string, equip: boolean) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/equip`, { method: "POST", body: JSON.stringify({ item_id: itemId, equip }) }),
+  useItem: (worldId: string, itemId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/use`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
+  dropItem: (worldId: string, itemId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/drop`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
+  shop: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop`),
+  trade: (worldId: string, action: "buy" | "sell", itemId: string, qty = 1) =>
+    call<{ state: PlayState; shop: Shop }>(`/api/worlds/${worldId}/play/shop/${action}`, {
+      method: "POST",
+      body: JSON.stringify({ item_id: itemId, qty }),
+    }),
+  shopSpecials: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop/specials`, { method: "POST" }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),

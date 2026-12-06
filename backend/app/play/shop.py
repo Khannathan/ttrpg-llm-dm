@@ -77,11 +77,7 @@ def _stock(settlement: dict[str, Any], day: int) -> list[dict[str, Any]]:
                 and rng.random() < 0.15
             ):
                 continue  # sold out this week
-            stackable = BASES[base]["kind"] in ("consumable", "gear")
-            for _ in range(1 if stackable else qty):
-                items.append(
-                    make_item(base, qty=qty if stackable else 1, source="shop")
-                )
+            items.append(make_item(base, qty=qty, source="shop"))
     return items
 
 

@@ -26,12 +26,13 @@ backend/app/
     pipeline.py        the generation steps, name matching, resumability
     hexmap.py          procedural hex map from the LLM's regions/places
     codex.py           entities -> lore codex entries
-  rules/               dice engine and character sheet math
+  rules/               dice engine, character sheet math, items (rules/items.py)
   play/
     dm.py              the DM's prompt, context builder, reply schema, rolling summary
     combat.py          turn-based combat: threat tiers -> stat blocks, budget, initiative, attacks
     travel.py          routes over the stored map, days on the road, encounters, fog reveal
-    session.py         the play loop: act, roll, fight, travel, rest; codex discovery
+    shop.py            settlement shops: stock by size, weekly restock, buy/sell, AI-written specials
+    session.py         the play loop: act, roll, fight, travel, rest, gear, trade; codex discovery
   jobs.py              background jobs with per-step progress for the UI
   api/                 FastAPI routes (system, worlds, lore, characters, play)
   cli.py               command-line tools
@@ -151,6 +152,29 @@ State: meta `play` (character, turn, mode, pending check, combat, suggestions), 
 `clock` (day), `summary`, and the `messages` table the Play screen shows. Only one DM call
 runs per world at a time; a second click gets a 409.
 
+## Items and shops
+
+Every item is a base type from `rules/items.py` (31 of them: weapons with a damage die and
+properties, armor with base AC, DEX cap and training, shields, potions, everyday gear)
+plus a rarity: uncommon adds +1, rare +2 to attack and damage or to AC, and adds to the
+price. The model only ever supplies a name, the closest base type and a description.
+
+- **Equipping** recomputes AC (armor + capped DEX + shield + magic) and checks the class's
+  armor training; two-handed weapons and shields push each other off. The equipped
+  weapon sets attack and damage (DEX for ranged and finesse when better). A caster keeps
+  their spell attack if it beats the weapon in hand.
+- **Starting kits** come from the class role and armor training, and are equipped on
+  creation; heroes made before this stage get theirs when their adventure starts.
+- **Where items come from:** the DM's `items_found` (at most 2 a turn, always common, and
+  anything over 75 gp is refused so a generous DM can't give away plate), loot after a
+  victory (the DM names it; code picks rarity: elites sometimes uncommon, bosses always
+  uncommon or rare), shops, and gold rolled by code per defeated foe.
+- **Shops** (`play/shop.py`) are keyed to the settlement the party stands in. Stock comes
+  from tier tables by settlement kind and is reseeded every 7 game days. Towns and cities
+  can ask the DM model once a week for 2-3 named special wares, which become uncommon
+  (sometimes rare in cities) items. Selling pays half price; sold gear goes on the shelf.
+- **Potions** heal by their dice; in a fight, drinking one uses your turn.
+
 ## Storage
 
 `data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
@@ -168,9 +192,9 @@ Version 1 stages, one pull request each:
 2. **React UI** (done): world creation wizard with live progress, hex map viewer (pan, zoom, fog of war), story and read-only codex, settings
 3. **Lore codex editing** (done): write your own entries, edit any entry with history and restore, AI drafts to expand an entry or write a new one
 4. **Character creation** (done): the world's playable peoples and classes, standard array / point buy / 4d6 rolled server-side, alignment grid, 3 skills, AI backstory draft, computed level 1 sheet
-5. **Play with the AI DM** (this stage): DM chat with code-rolled skill checks, turn-based
+5. **Play with the AI DM** (done): DM chat with code-rolled skill checks, turn-based
    combat with initiative and HP, travel on the hex map with encounters and fog, long rests
-6. Inventory and items with real stats, gold, shops and prices
+6. **Inventory and shops** (this stage): code-set stats for AI-named gear, equipping, starting kits, loot and gold, potions, shops with weekly stock and special wares
 7. One AI companion with goals, alignment and opinions, who can disagree or leave
 8. Reputation: affinity and notoriety per NPC, faction and town, affecting prices,
    dialogue and hostility
