@@ -218,19 +218,26 @@ class DMTurn(BaseModel):
 
 
 class CompanionReaction(BaseModel):
+    who: Short = Field(description="The companion's name")
     says: Text(400) = Field(
         description="What the companion says or does in this scene, in their voice; empty if quiet"
     )
     approval: ClampedInt(
         -3, 3, "How this scene sits with them: -3 appalled, 0 indifferent, +3 delighted"
     )
+    toward_other: ClampedInt(
+        -3,
+        3,
+        "With two companions: how this scene changed their view of the other one (-3 furious, +3 warmer); else 0",
+    ) = 0
 
 
 class PartyTurn(DMTurn):
-    """A DM turn when a companion travels with the player."""
+    """A DM turn when companions travel with the player."""
 
-    companion: CompanionReaction = Field(
-        description="The companion's reaction to what the player did, judged by their likes, dislikes, alignment and goal"
+    companions: list[CompanionReaction] = Field(
+        max_length=2,
+        description="One reaction per companion, judged by their likes, dislikes, alignment and goal",
     )
 
 
@@ -264,7 +271,7 @@ class Outcome(BaseModel):
 
 
 class PartyOutcome(Outcome):
-    companion: CompanionReaction
+    companions: list[CompanionReaction] = Field(max_length=2)
 
 
 class Scene(BaseModel):
@@ -295,7 +302,17 @@ class Aftermath(BaseModel):
 
 
 class PartyAftermath(Aftermath):
-    companion: CompanionReaction
+    companions: list[CompanionReaction] = Field(max_length=2)
+
+
+class CampScene(BaseModel):
+    """A quiet talk at camp during a long rest."""
+
+    narration: Text(1500) = Field(
+        description="1-2 short paragraphs, second person: the camp, and what the companion says. "
+        "End with them waiting for the player's answer."
+    )
+    companions: list[CompanionReaction] = Field(max_length=2)
 
 
 class ShopSpecials(BaseModel):
@@ -504,7 +521,7 @@ def build_messages(
             location_brief(store, hex_),
             character_brief(character),
             quest_brief(store),
-            *[companion_text(c) for c in companions or []],
+            *[companion_text(c, companions) for c in companions or []],
             f"STORY SO FAR:\n{summary['text']}" if summary.get("text") else "",
             "RECENT EVENTS:\n" + "\n".join(_message_line(m) for m in recent)
             if recent
@@ -524,12 +541,13 @@ def quest_brief(store: WorldStore) -> str:
     return brief(store)
 
 
-def companion_text(c: dict[str, Any]) -> str:
+def companion_text(c: dict[str, Any], party: list[dict[str, Any]] | None = None) -> str:
     from app.play.companion import companion_brief  # companion.py imports this module
 
+    others = [o for o in party or [] if o["id"] != c["id"]]
     return (
-        companion_brief(c)
-        + "\nVoice them in the narration when it fits, and give their reaction in 'companion'."
+        companion_brief(c, others)
+        + "\nVoice them in the narration when it fits, and give their reaction in 'companions'."
     )
 
 
@@ -612,3 +630,16 @@ async def maybe_summarize(llm: LLMService, store: WorldStore) -> bool:
     result = await llm.generate_json("dm", StorySummary, messages, temperature=0.3)
     store.set_meta("summary", {"text": result.summary, "upto_id": fold[-1]["id"]})
     return True
+
+
+async def dm_camp(
+    llm: LLMService,
+    store: WorldStore,
+    character: dict[str, Any],
+    hex_: list[int] | None,
+    task: str,
+    companions: list[dict[str, Any]],
+) -> CampScene:
+    return await llm.generate_json(
+        "dm", CampScene, build_messages(store, character, hex_, task, companions)
+    )

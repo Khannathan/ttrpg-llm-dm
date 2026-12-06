@@ -189,8 +189,10 @@ async def travel(
 async def rest(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
 
+    llm = _state(request).llm
+
     async def go() -> dict[str, Any]:
-        return session.long_rest(store)
+        return await session.long_rest(llm, store)
 
     return await _run(world_id, go, store, "A long rest")
 
@@ -323,3 +325,15 @@ class QuestRequest(BaseModel):
 def quest(world_id: str, quest_id: str, body: QuestRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     return _sync(lambda: session.quest_action(store, quest_id, body.action))
+
+
+class OrderRequest(BaseModel):
+    ally_id: str
+    order: Literal["free", "focus", "hold"]
+    target_id: str | None = None
+
+
+@router.post("/combat/order")
+def combat_order(world_id: str, body: OrderRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.combat_order(store, body.ally_id, body.order, body.target_id))

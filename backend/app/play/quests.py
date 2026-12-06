@@ -16,7 +16,9 @@ import time
 import uuid
 from typing import Any
 
+from app.play import companion as comp
 from app.play import reputation as rep_
+from app.rules import items as itm
 from app.play.dm import NewPerson, QuestOffer, QuestUpdate, RepChange
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
@@ -44,6 +46,11 @@ def _save(store: WorldStore, quests: list[dict[str, Any]]) -> None:
 
 def active(store: WorldStore) -> list[dict[str, Any]]:
     return [q for q in all_quests(store) if q["status"] == "active"]
+
+
+def visible(store: WorldStore) -> list[dict[str, Any]]:
+    """What the quest log shows: a companion's quest stays hidden until they bring it up."""
+    return [q for q in all_quests(store) if q["status"] != "hidden"]
 
 
 def _day(store: WorldStore) -> int:
@@ -96,7 +103,7 @@ def meet_people(
 
 def offer(store: WorldStore, o: QuestOffer, level: int, turn: int) -> dict[str, Any] | None:
     """Put a quest on the table. One offer waits at a time; a newer one replaces it."""
-    title = o.title.strip()
+    title = o.title.strip().rstrip(".")
     steps = [s.strip() for s in o.objectives if s.strip()][:3]
     if not title or not steps:
         return None
@@ -143,7 +150,7 @@ def accept(store: WorldStore, quest_id: str, turn: int) -> dict[str, Any]:
     q = _find(quests, quest_id)
     if q["status"] != "offered":
         raise ValueError("That quest isn't on offer")
-    if sum(x["status"] == "active" for x in quests) >= MAX_ACTIVE:
+    if sum(x["status"] == "active" and not x.get("companion_id") for x in quests) >= MAX_ACTIVE:
         raise ValueError(f"You already have {MAX_ACTIVE} quests under way. Finish or abandon one first.")
     q["status"] = "active"
     q["updated"] = time.time()
@@ -173,6 +180,68 @@ def abandon(store: WorldStore, quest_id: str, turn: int) -> dict[str, Any]:
     _save(store, quests)
     store.add_message("quest", f"Quest abandoned: {q['title']}.", {"event": "abandoned", "quest": q}, turn)
     return q
+
+
+# ---- companions' personal quests ----------------------------------------------------
+
+
+def add_personal(store: WorldStore, companion: dict[str, Any], level: int) -> dict[str, Any]:
+    """A companion's own quest, hidden until a camp scene brings it up."""
+    pq = comp.personal_quest(companion)
+    quests = [q for q in all_quests(store) if q.get("companion_id") != companion["id"]]
+    quest = {
+        "id": f"quest:{uuid.uuid4().hex[:8]}",
+        "title": pq["title"].strip().rstrip("."),
+        "giver": companion["name"],
+        "giver_id": None,
+        "companion_id": companion["id"],
+        "summary": companion["companion"]["goal"],
+        "objectives": [{"text": s, "done": False} for s in pq["steps"]],
+        "size": "medium",
+        "reward": reward("medium", level),
+        "keepsake": pq["keepsake"],
+        "status": "hidden",
+        "day_offered": _day(store),
+        "day_closed": None,
+        "updated": time.time(),
+    }
+    quests.append(quest)
+    _save(store, quests)
+    return quest
+
+
+def personal_of(store: WorldStore, companion_id: str) -> dict[str, Any] | None:
+    return next((q for q in all_quests(store) if q.get("companion_id") == companion_id), None)
+
+
+def reveal(store: WorldStore, companion_id: str, turn: int) -> dict[str, Any] | None:
+    quests = all_quests(store)
+    q = next((x for x in quests if x.get("companion_id") == companion_id and x["status"] == "hidden"), None)
+    if q is None:
+        return None
+    q["status"] = "active"
+    q["updated"] = time.time()
+    _save(store, quests)
+    store.add_message(
+        "quest",
+        f"{q['giver']} asks for your help: {q['title']}. It's in your quest log.",
+        {"event": "accepted", "quest": q},
+        turn,
+    )
+    return q
+
+
+def drop_personal(store: WorldStore, companion_id: str, turn: int) -> None:
+    """A companion who leaves takes their quest with them."""
+    quests = all_quests(store)
+    for q in quests:
+        if q.get("companion_id") == companion_id and q["status"] in ("hidden", "active"):
+            shown = q["status"] == "active"
+            q["status"] = "abandoned"
+            q["day_closed"] = _day(store)
+            if shown:
+                store.add_message("quest", f"Quest abandoned: {q['title']}.", {"event": "abandoned", "quest": q}, turn)
+    _save(store, quests)
 
 
 # ---- progress ------------------------------------------------------------------------
@@ -235,9 +304,21 @@ def _complete(
     character["gold"] = int(character.get("gold", 0)) + gold
     for ally in party:  # companions share the experience, not the purse
         ally["xp"] = int(ally.get("xp", 0)) + xp
+    gift = ""
+    if q.get("companion_id"):
+        friend = next((a for a in party if a["id"] == q["companion_id"]), None)
+        if friend:
+            c = friend["companion"]
+            c["approval"] = min(100, c["approval"] + comp.QUEST_APPROVAL)
+            c["warned"] = False
+        k = q.get("keepsake")
+        if k and k.get("base") in itm.BASES:
+            item = itm.make_item(k["base"], k.get("name"), "rare", k.get("description", ""), source=q["giver"])
+            itm.add_item(character, item)
+            gift = f" {q['giver']} gives you {item['name']}."
     store.add_message(
         "quest",
-        f"Quest complete: {q['title']}. You gain {xp} XP and {gold} gold.",
+        f"Quest complete: {q['title']}. You gain {xp} XP and {gold} gold.{gift}",
         {"event": "completed", "quest": q},
         turn,
     )

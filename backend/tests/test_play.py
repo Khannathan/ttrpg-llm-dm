@@ -125,8 +125,8 @@ class ScriptedDM(FakeLLMService):
         if issubclass(schema, DMTurn):
             self.prompts.append(messages[-1]["content"])
             turn = self.turns.pop(0) if self.turns else quiet_turn("The road is quiet.")
-            if "companion" in schema.model_fields:
-                turn = {"companion": {"says": "", "approval": 0}, **turn}
+            if "companions" in schema.model_fields:
+                turn = {"companions": [], **turn}
             return schema.model_validate(turn)
         return await super().generate_json(
             role, schema, messages, temperature=temperature
@@ -570,7 +570,7 @@ def test_hated_towns_refuse_trade_and_recruits(game):
 
 
 def companion_turn(text, approval=0, says="Hm.", **kw):
-    return {**quiet_turn(text, **kw), "companion": {"says": says, "approval": approval}}
+    return {**quiet_turn(text, **kw), "companions": [{"who": "", "says": says, "approval": approval}]}
 
 
 def recruit(client, wid):
@@ -598,7 +598,12 @@ def test_recruit_a_companion(game):
     )
     kinds = [m["kind"] for m in state["messages"][-2:]]
     assert kinds == ["companion_joined", "companion"]
-    # The party is full at one companion in version 1.
+    # A second can join; then the party is full.
+    state = recruit(client, wid)
+    assert len(state["companions"]) == 2
+    a, b = state["companions"]
+    assert b["companion"]["bonds"][a["id"]] == state["companions"][1]["companion"]["bonds"][a["id"]]
+    assert a["id"] in b["companion"]["bonds"] and b["id"] in a["companion"]["bonds"]
     assert client.post(f"/api/worlds/{wid}/play/companion/find").status_code == 400
 
 

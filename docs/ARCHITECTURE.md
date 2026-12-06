@@ -322,7 +322,7 @@ Version 2 stages (plan approved December 2026), one pull request each:
    `tests/balance.py` plays a lone hero of each role through typical fights with the
    companion AI; `tests/test_balance.py` keeps ordinary fights winnable and a lone boss
    dangerous.
-4. **Quests and quest log** (this stage): the DM's turn can carry a `quest_offer` (title,
+4. **Quests and quest log** (done): the DM's turn can carry a `quest_offer` (title,
    giver, 1-3 steps, size) and `quest_updates` (quest title, step number, step_done /
    completed / failed); `app/play/quests.py` does the rest. Offers wait in the quest log
    (meta `quests`) until the player accepts or declines, with no model call; up to 4 run at
@@ -331,7 +331,17 @@ Version 2 stages (plan approved December 2026), one pull request each:
    warms to you. People the DM names for the first time (`new_people`) become NPC
    entities with a codex entry (source `play`), so quest givers can be matched and
    remembered. A new story clears the log; met NPCs stay in the world.
-5. **Party of two companions**; camp scenes
+5. **Party of two companions** (this stage): up to two companions. One DM call still
+   returns a reaction per companion (`companions`, matched by name), and with two each
+   also nudges their view of the other (`toward_other`); bonds start from alignment, an
+   ultimatum comes at -50 and at -80 the one who likes the player less walks. Each
+   companion is drafted with a personal quest and a keepsake item; the quest stays hidden
+   until a camp scene (one DM call at each long rest with companions) brings it up, and
+   finishing it gives +25 approval and the keepsake (rare where the item kind allows).
+   A companion who leaves takes their quest with them. In fights, code-run allies guard a
+   badly hurt friend if they're fighters (attacks on that friend have disadvantage), and
+   the player can order each one: own judgment, focus a foe, or hold back (heal or ward,
+   else dodge); `POST /play/combat/order` doesn't use a turn.
 6. **Reputation-gated content**; haggling
 7. **Living world**: the world ticks on every long rest; a world-creation setting decides
    whether towns and NPCs can fall while the player is away

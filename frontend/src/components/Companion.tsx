@@ -21,14 +21,24 @@ export function ApprovalBar({ value, label = "Approval" }: { value: number; labe
   );
 }
 
+export function bondWord(value: number): string {
+  if (value >= 50) return "close to";
+  if (value >= 15) return "fond of";
+  if (value >= -14) return "neutral toward";
+  if (value >= -49) return "wary of";
+  return "at odds with";
+}
+
 export function CompanionCard({
   worldId,
   c,
+  others = [],
   canPart,
   onState,
 }: {
   worldId: string;
   c: Character;
+  others?: Character[];
   canPart: boolean;
   onState: (s: PlayState) => void;
 }) {
@@ -54,6 +64,14 @@ export function CompanionCard({
         <span className="muted small num">{info.approval > 0 ? `+${info.approval}` : info.approval}</span>
       </div>
       <ApprovalBar value={info.approval} />
+      {others.map((o) => {
+        const bond = info.bonds?.[o.id] ?? 0;
+        return (
+          <p key={o.id} className={`small companion-bond${bond <= -50 ? " bad" : ""}`}>
+            {bondWord(bond).replace(/^./, (x) => x.toUpperCase())} {o.name}
+          </p>
+        );
+      })}
       <p className="small companion-goal">
         <span className="muted">Wants to </span>
         {info.goal.replace(/^to\s+/i, "")}
