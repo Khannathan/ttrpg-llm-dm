@@ -308,7 +308,7 @@ class WorldRegistry:
                     "id": db_path.parent.name,
                     "name": overview.get("name") or store.get_meta("name_hint") or db_path.parent.name,
                     "tagline": overview.get("tagline", ""),
-                    "status": store.get_meta("status", "unknown"),
+                    "status": store.get_meta("status", "generating"),
                     "created_at": store.get_meta("created_at"),
                 }
             )

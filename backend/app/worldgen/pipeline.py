@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from app.llm.structured import LLMService
 from app.storage.world_store import WorldStore
 from app.worldgen import prompts, schemas
-from app.worldgen.hexmap import MapFeature, MapRegion, generate_map
+from app.worldgen.hexmap import MapFeature, MapRegion, generate_map, initial_reveal
 from app.worldgen.settings import WorldSettings
 
 log = logging.getLogger(__name__)
@@ -344,6 +344,8 @@ class WorldGenerator:
         opening = store.get_meta("opening")
         start = hexmap.positions[opening["starting_settlement_id"]]
         store.set_meta("start", {"settlement_id": opening["starting_settlement_id"], "hex": list(start)})
+        store.set_meta("party", {"hex": list(start)})
+        store.set_meta("revealed", initial_reveal(hexmap, start))
 
     def build_codex(self, ids: dict[str, dict[str, str]]) -> None:
         from app.worldgen.codex import build_codex

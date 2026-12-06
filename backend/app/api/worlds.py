@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.jobs import Job
 from app.storage.world_store import WorldStore
+from app.worldgen.hexmap import REVEAL_RADIUS, reveal_around
 from app.worldgen.pipeline import STEPS, WorldGenerator
 from app.worldgen.settings import WorldSettings
 
@@ -90,6 +91,7 @@ def get_world(world_id: str, request: Request) -> dict[str, Any]:
         "start": store.get_meta("start"),
         "map_size": store.get_meta("map_size"),
         "counts": counts,
+        "job_id": active.id if (active := _state(request).jobs.active_for(world_id)) else None,
     }
 
 
@@ -110,7 +112,20 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
         for e in store.list_entities(kind)
     }
     regions = {e["id"]: {"id": e["id"], "name": e["name"], "biome": e["data"]["biome"]} for e in store.list_entities("region")}
-    return {"size": store.get_meta("map_size"), **store.load_map(), "features": features, "regions": regions}
+    size = store.get_meta("map_size")
+    start = store.get_meta("start") or {}
+    party = store.get_meta("party") or ({"hex": start["hex"]} if start.get("hex") else None)
+    revealed = store.get_meta("revealed")
+    if revealed is None and party and size:  # worlds made before fog of war existed
+        revealed = reveal_around((size["cols"], size["rows"]), tuple(party["hex"]), REVEAL_RADIUS)
+    return {
+        "size": size,
+        **store.load_map(),
+        "features": features,
+        "regions": regions,
+        "party": party,
+        "revealed": revealed or [],
+    }
 
 
 @router.get("/worlds/{world_id}/entities")

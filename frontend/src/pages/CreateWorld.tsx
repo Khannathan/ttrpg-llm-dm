@@ -1,0 +1,275 @@
+import { useState } from "react";
+import { api, type WorldSettings } from "../api";
+import { Chronicle, useJob } from "../components/Chronicle";
+import { go } from "../router";
+
+const DEFAULTS: WorldSettings = {
+  prompt: "",
+  genre: "high fantasy",
+  tone: "adventurous",
+  magic_level: "medium",
+  tech_level: "medieval",
+  world_size: "medium",
+  race_count: 4,
+  faction_count: 4,
+  content_rating: "teen",
+  ruleset: "5e_like",
+  npcs_per_settlement: 2,
+  notes: "",
+  seed: null,
+};
+
+const EXAMPLES = [
+  "A drowned empire whose last cities float on the backs of sleeping leviathans.",
+  "A frontier of iron railroads pushing into forests where old gods still walk.",
+  "Seven kingdoms locked in an endless winter after the sun was stolen.",
+];
+
+function Choices<T extends string>({
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  name: string;
+  value: T;
+  options: [T, string][];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="choices">
+      {options.map(([v, label]) => (
+        <label className="choice" key={v}>
+          <input type="radio" name={name} value={v} checked={value === v} onChange={() => onChange(v)} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function CreateWorld() {
+  const [s, setS] = useState<WorldSettings>(DEFAULTS);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [worldId, setWorldId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { job } = useJob(jobId, (j) => {
+    if (j.status === "done") go(`/world/${j.world_id}`);
+  });
+
+  const set = <K extends keyof WorldSettings>(k: K, v: WorldSettings[K]) => setS((cur) => ({ ...cur, [k]: v }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const { world_id, job_id } = await api.createWorld(s);
+      setWorldId(world_id);
+      setJobId(job_id);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resume = async () => {
+    if (!worldId) return;
+    setError(null);
+    try {
+      const { job_id } = await api.resumeWorld(worldId);
+      setJobId(job_id);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const generating = job && (job.status === "running" || job.status === "pending");
+  const locked = busy || !!generating || job?.status === "done";
+
+  return (
+    <div className="page">
+      <div className="wide create">
+        <form className="form" onSubmit={submit}>
+          <div>
+            <h1>Create a world</h1>
+            <p className="lede">Describe the world you want to play in. The model fills in its history, peoples, places and people from your idea.</p>
+          </div>
+          <fieldset className="form plain" disabled={locked}>
+            <div className="field">
+              <label htmlFor="prompt">Your idea</label>
+              <textarea
+                id="prompt"
+                required
+                minLength={3}
+                maxLength={4000}
+                value={s.prompt}
+                placeholder={EXAMPLES[0]}
+                onChange={(e) => set("prompt", e.target.value)}
+              />
+              <span className="hint">
+                A sentence is enough. Try{" "}
+                {EXAMPLES.slice(1).map((ex, i) => (
+                  <span key={i}>
+                    <button type="button" className="link-btn" onClick={() => set("prompt", ex)}>
+                      {ex.split(" ").slice(0, 5).join(" ")}…
+                    </button>
+                    {i === 0 ? " or " : "."}
+                  </span>
+                ))}
+              </span>
+            </div>
+
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="genre">Genre</label>
+                <input id="genre" type="text" value={s.genre} onChange={(e) => set("genre", e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="tone">Tone</label>
+                <input id="tone" type="text" value={s.tone} onChange={(e) => set("tone", e.target.value)} placeholder="grim, heroic, whimsical…" />
+              </div>
+            </div>
+
+            <fieldset className="field">
+              <legend>World size</legend>
+              <Choices
+                name="size"
+                value={s.world_size}
+                onChange={(v) => set("world_size", v)}
+                options={[
+                  ["small", "Small: 4 regions, 6 towns"],
+                  ["medium", "Medium: 6 regions, 10 towns"],
+                  ["large", "Large: 8 regions, 14 towns"],
+                ]}
+              />
+            </fieldset>
+
+            <fieldset className="field">
+              <legend>Rules</legend>
+              <Choices
+                name="ruleset"
+                value={s.ruleset}
+                onChange={(v) => set("ruleset", v)}
+                options={[
+                  ["5e_like", "Close to 5th edition"],
+                  ["homebrew", "Simplified d20"],
+                  ["narrative", "Story first, light dice"],
+                ]}
+              />
+            </fieldset>
+
+            <fieldset className="field">
+              <legend>Magic</legend>
+              <Choices
+                name="magic"
+                value={s.magic_level}
+                onChange={(v) => set("magic_level", v)}
+                options={[
+                  ["none", "None"],
+                  ["low", "Rare"],
+                  ["medium", "Present"],
+                  ["high", "Everywhere"],
+                ]}
+              />
+            </fieldset>
+
+            <details className="more">
+              <summary>More options</summary>
+              <div className="form">
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="tech">Technology</label>
+                    <select id="tech" value={s.tech_level} onChange={(e) => set("tech_level", e.target.value)}>
+                      {["stone age", "bronze age", "medieval", "renaissance", "industrial", "modern", "futuristic"].map((t) => (
+                        <option key={t} value={t}>
+                          {t[0].toUpperCase() + t.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="rating">Content</label>
+                    <select id="rating" value={s.content_rating} onChange={(e) => set("content_rating", e.target.value as WorldSettings["content_rating"])}>
+                      <option value="family">Family friendly</option>
+                      <option value="teen">Teen</option>
+                      <option value="mature">Mature</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="races">Peoples</label>
+                    <input id="races" type="number" min={1} max={10} value={s.race_count} onChange={(e) => set("race_count", Number(e.target.value))} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="factions">Factions</label>
+                    <input id="factions" type="number" min={1} max={10} value={s.faction_count} onChange={(e) => set("faction_count", Number(e.target.value))} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="npcs">Characters per town</label>
+                    <input id="npcs" type="number" min={1} max={4} value={s.npcs_per_settlement} onChange={(e) => set("npcs_per_settlement", Number(e.target.value))} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="notes">Must include or avoid</label>
+                  <input id="notes" type="text" value={s.notes} maxLength={2000} onChange={(e) => set("notes", e.target.value)} placeholder="No dragons. A desert people who ride giant beetles." />
+                </div>
+                <div className="field">
+                  <label htmlFor="seed">Map seed</label>
+                  <input
+                    id="seed"
+                    type="number"
+                    value={s.seed ?? ""}
+                    onChange={(e) => set("seed", e.target.value === "" ? null : Number(e.target.value))}
+                    placeholder="Random"
+                  />
+                  <span className="hint">The same seed and settings give the same map layout.</span>
+                </div>
+              </div>
+            </details>
+          </fieldset>
+
+          {error && <div className="error">{error}</div>}
+          {!job && (
+            <div>
+              <button className="btn btn-primary" type="submit" disabled={busy || s.prompt.trim().length < 3}>
+                {busy ? "Starting…" : "Create world"}
+              </button>
+            </div>
+          )}
+        </form>
+
+        <aside className="chronicle">
+          {job ? (
+            <>
+              <h2>{job.status === "failed" ? "Creation stopped" : job.status === "done" ? "Your world is ready" : "Creating your world"}</h2>
+              <Chronicle job={job} />
+              {job.status === "failed" && (
+                <>
+                  <div className="error">{job.error}</div>
+                  <p className="muted">Finished steps are saved. Fix the problem (often LM Studio's server is off), then resume.</p>
+                  <button className="btn btn-primary" onClick={resume}>
+                    Resume creation
+                  </button>
+                </>
+              )}
+              {generating && <p className="muted">You can leave this page; the world keeps building and you'll find it under Your worlds.</p>}
+            </>
+          ) : (
+            <>
+              <h2>What gets made</h2>
+              <p className="muted">
+                A history and its eras, gods, peoples and classes, regions, factions, towns, ruins and dungeons, the people who live there, an
+                opening scene, a hex map, and a codex of everything.
+              </p>
+              <p className="muted">The world-building model runs one step at a time. Expect several minutes for a medium world.</p>
+            </>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

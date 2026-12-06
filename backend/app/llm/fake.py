@@ -7,6 +7,8 @@ the world pipeline's cross-reference repair gets exercised too.
 
 from __future__ import annotations
 
+import asyncio
+import os
 import random
 from typing import Any, TypeVar
 
@@ -27,9 +29,11 @@ _NAME_HINTS = ("name", "leader", "race", "region", "settlement", "faction", "hom
 
 
 class FakeLLMService:
-    def __init__(self, seed: int = 7):
+    def __init__(self, seed: int = 7, delay: float | None = None):
         self.rng = random.Random(seed)
         self.calls: list[str] = []
+        # TTRPG_FAKE_DELAY=2 makes each call take 2 seconds, to watch progress in the UI.
+        self.delay = float(os.environ.get("TTRPG_FAKE_DELAY", "0")) if delay is None else delay
 
     async def aclose(self) -> None:
         return None
@@ -42,6 +46,8 @@ class FakeLLMService:
         self, role: Role, schema: type[T], messages: list[dict[str, str]], *, temperature: float | None = None
     ) -> T:
         self.calls.append(schema.__name__)
+        if self.delay:
+            await asyncio.sleep(self.delay)
         return schema.model_validate(self._fill(llm_schema(schema), "root"))
 
     # ---- random filling ---------------------------------------------------

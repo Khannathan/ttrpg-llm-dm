@@ -29,7 +29,22 @@ backend/app/
   jobs.py              background jobs with per-step progress for the UI
   api/                 FastAPI routes (system, worlds)
   cli.py               command-line tools
+frontend/                React + TypeScript (Vite), built into frontend/dist and served at /
+  src/api.ts           typed API calls
+  src/hex.ts           hex geometry (same odd-r layout as the backend)
+  src/components/HexMap.tsx   SVG map: pan/zoom, fog, borders, coast, roads, places
+  src/pages/           world list, creation wizard, world view (map/story/codex), settings
 ```
+
+## UI
+
+A hash-routed single page (`#/`, `#/new`, `#/world/<id>/map|story|codex`, `#/settings`)
+so the server only serves `index.html` and `/assets`. The map is one SVG: terrain polygons,
+pen-stroke terrain marks, region borders and coastlines merged into single paths, roads,
+region labels at each region's centroid, and place glyphs. Static layers are memoised so
+panning only changes one transform. Fog of war comes from the world's `revealed` hexes
+(radius 4 around the start for now; travel in stage 5 will reveal more). Model text is
+rendered with a tiny markdown renderer that builds React elements, never raw HTML.
 
 ## LM Studio
 
@@ -80,8 +95,8 @@ and generated images can live beside the db.
 
 Version 1 stages, one pull request each:
 
-1. **Backend + world generation** (this stage)
-2. React UI: world creation wizard with live progress, hex map viewer (pan, zoom, fog of war)
+1. **Backend + world generation** (done)
+2. **React UI** (this stage): world creation wizard with live progress, hex map viewer (pan, zoom, fog of war), story and read-only codex, settings
 3. Lore codex UI: browse, write your own entries, ask the AI to expand, edit entries
 4. Character creation: point buy / rolled stats, the world's races and classes, alignment
 5. DM play screen: chat with the DM (Gemma 12B), code-driven dice and skill checks,
