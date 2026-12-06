@@ -606,6 +606,19 @@ details.more[open] summary {
     grid-template-columns: 1fr;
   }
 }
+.codex-index {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 10rem);
+  overflow: auto;
+  padding: 0.2rem 0.4rem 1rem 0.2rem;
+}
+@media (max-width: 860px) {
+  .codex-index {
+    position: static;
+    max-height: none;
+  }
+}
 .codex-index h3 {
   font-size: var(--t-md);
   margin: 1.4rem 0 0.3rem;
@@ -616,7 +629,7 @@ details.more[open] summary {
   padding: 0;
   margin: 0;
 }
-.codex-index button {
+.codex-index li button {
   background: none;
   border: 0;
   padding: 0.15rem 0;
@@ -624,7 +637,7 @@ details.more[open] summary {
   text-align: left;
   color: var(--ink);
 }
-.codex-index button[aria-current="true"] {
+.codex-index li button[aria-current="true"] {
   color: var(--brass);
 }
 .codex-search {
@@ -674,4 +687,70 @@ fieldset.plain {
 .hint.error {
   margin: 0;
   padding: 0.2em 0.6em;
+}
+
+/* ---- codex editing ------------------------------------------------------ */
+
+.codex-new {
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 0.8rem;
+}
+.entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0 1.4rem;
+}
+.source-note {
+  margin: 0;
+  font-size: var(--t-sm);
+}
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel);
+  padding: 1.2rem 1.4rem;
+  margin-bottom: 1.6rem;
+  max-width: 72ch;
+}
+.panel h3 {
+  font-size: var(--t-md);
+}
+/* An AI draft sits on a dashed brass margin: visibly provisional until accepted. */
+.draft {
+  border-left: 3px dashed var(--brass-dim);
+  padding: 0.2rem 0 0.2rem 1.2rem;
+  margin: 1rem 0;
+}
+.revision {
+  border-top: 1px solid var(--line);
+  padding: 0.6rem 0;
+}
+.revision summary {
+  cursor: pointer;
+  color: var(--ink-dim);
+}
+.revision[open] summary {
+  margin-bottom: 0.6rem;
+}
+.field textarea.lore-body {
+  font-family: var(--sans);
+  font-size: var(--t-base);
+  line-height: 1.55;
+  min-height: 18rem;
+}
+.ai-ask {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 1.2rem 1.4rem;
+  border: 1px dashed var(--brass-dim);
+  border-radius: 3px;
+}
+.ai-ask .field {
+  width: 100%;
+}
+.entry-editor {
+  max-width: 72ch;
 }

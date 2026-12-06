@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Entity, type Hex, type LoreEntry, type WorldDetail, type WorldMap } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
+import { Codex } from "../components/Codex";
 import { HexMap, TERRAIN_NAMES } from "../components/HexMap";
 import { key } from "../hex";
 import { Markdown, Paragraphs } from "../md";
@@ -89,7 +90,7 @@ export function WorldView({ worldId, tab }: { worldId: string; tab: Tab }) {
       </div>
       {tab === "map" && <MapTab worldId={worldId} />}
       {tab === "story" && <StoryTab world={world} />}
-      {tab === "codex" && <CodexTab worldId={worldId} />}
+      {tab === "codex" && <Codex worldId={worldId} />}
     </>
   );
 }
@@ -288,89 +289,6 @@ function StoryTab({ world }: { world: WorldDetail }) {
           <p className="muted">{ov.calendar_note}</p>
         </section>
       </article>
-    </div>
-  );
-}
-
-// ---- codex ---------------------------------------------------------------------
-
-const CATEGORY_NAMES: Record<string, string> = {
-  world: "The world",
-  history: "History",
-  legend: "Legends",
-  deity: "Gods",
-  race: "Peoples",
-  class: "Classes",
-  region: "Regions",
-  faction: "Factions",
-  settlement: "Settlements",
-  location: "Places",
-  npc: "People",
-  rumor: "Rumors",
-  player: "Your notes",
-};
-const CATEGORY_ORDER = Object.keys(CATEGORY_NAMES);
-
-function CodexTab({ worldId }: { worldId: string }) {
-  const [entries, setEntries] = useState<LoreEntry[] | null>(null);
-  const [current, setCurrent] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-
-  useEffect(() => {
-    api.lore(worldId).then((es) => {
-      setEntries(es);
-      setCurrent(es.find((e) => e.category === "world")?.id ?? es[0]?.id ?? null);
-    });
-  }, [worldId]);
-
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const map = new Map<string, LoreEntry[]>();
-    for (const e of entries ?? []) {
-      if (q && !e.title.toLowerCase().includes(q) && !e.body.toLowerCase().includes(q)) continue;
-      const list = map.get(e.category) ?? [];
-      list.push(e);
-      map.set(e.category, list);
-    }
-    return [...map.entries()].sort((a, b) => {
-      const ia = CATEGORY_ORDER.indexOf(a[0]);
-      const ib = CATEGORY_ORDER.indexOf(b[0]);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-    });
-  }, [entries, query]);
-
-  if (!entries) return <div className="page muted">Opening the codex…</div>;
-  const entry = entries.find((e) => e.id === current);
-
-  return (
-    <div className="page">
-      <div className="wide codex">
-        <nav className="codex-index" aria-label="Codex entries">
-          <input className="codex-search" type="search" placeholder="Search the codex" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search the codex" />
-          {groups.length === 0 && <p className="muted">Nothing matches.</p>}
-          {groups.map(([cat, list]) => (
-            <div key={cat}>
-              <h3>{CATEGORY_NAMES[cat] ?? cat}</h3>
-              <ul>
-                {list.map((e) => (
-                  <li key={e.id}>
-                    <button onClick={() => setCurrent(e.id)} aria-current={e.id === current ? "true" : undefined}>
-                      {e.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </nav>
-        {entry && (
-          <article className="entry">
-            <div className="kind status-note">{CATEGORY_NAMES[entry.category] ?? entry.category}</div>
-            <h2>{entry.title}</h2>
-            <Markdown text={entry.body} />
-          </article>
-        )}
-      </div>
     </div>
   );
 }

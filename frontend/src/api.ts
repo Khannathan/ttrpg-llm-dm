@@ -119,6 +119,23 @@ export interface LoreEntry {
   source: "generated" | "player" | "expanded";
   discovered: boolean;
   tags: string[];
+  created_at: number;
+  updated_at: number;
+  revisions: number;
+}
+
+export interface LoreRevision {
+  id: number;
+  title: string;
+  category: string;
+  body: string;
+  source: LoreEntry["source"];
+  saved_at: number;
+}
+
+export interface LoreDraft {
+  title: string;
+  body: string;
 }
 
 export interface ModelProfile {
@@ -194,6 +211,26 @@ export const api = {
   entity: (worldId: string, entityId: string) =>
     call<Entity>(`/api/worlds/${worldId}/entities/${encodeURIComponent(entityId)}`),
   lore: (worldId: string) => call<LoreEntry[]>(`/api/worlds/${worldId}/lore`),
+  addLore: (worldId: string, entry: { title: string; category: string; body: string; from_ai: boolean }) =>
+    call<LoreEntry>(`/api/worlds/${worldId}/lore`, { method: "POST", body: JSON.stringify(entry) }),
+  editLore: (worldId: string, loreId: string, patch: { title?: string; category?: string; body?: string; from_ai?: boolean }) =>
+    call<LoreEntry>(`/api/worlds/${worldId}/lore/${encodeURIComponent(loreId)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteLore: (worldId: string, loreId: string) =>
+    call<void>(`/api/worlds/${worldId}/lore/${encodeURIComponent(loreId)}`, { method: "DELETE" }),
+  loreRevisions: (worldId: string, loreId: string) =>
+    call<LoreRevision[]>(`/api/worlds/${worldId}/lore/${encodeURIComponent(loreId)}/revisions`),
+  restoreLore: (worldId: string, loreId: string, revisionId: number) =>
+    call<LoreEntry>(`/api/worlds/${worldId}/lore/${encodeURIComponent(loreId)}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ revision_id: revisionId }),
+    }),
+  expandLore: (worldId: string, loreId: string, instruction: string) =>
+    call<LoreDraft>(`/api/worlds/${worldId}/lore/${encodeURIComponent(loreId)}/expand`, {
+      method: "POST",
+      body: JSON.stringify({ instruction }),
+    }),
+  draftLore: (worldId: string, request: string, category: string) =>
+    call<LoreDraft>(`/api/worlds/${worldId}/lore/draft`, { method: "POST", body: JSON.stringify({ request, category }) }),
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
   llmStatus: () => call<LLMStatus>("/api/llm/status"),
