@@ -146,6 +146,7 @@ def quiet_turn(text, **kw):
         "start_combat": False,
         "enemies": [],
         "items_found": [],
+        "reputation": [],
         "names_used": [],
         "suggestions": ["Look around"],
     }
@@ -451,10 +452,11 @@ def test_shopping_in_town(game):
     done = client.post(
         f"/api/worlds/{wid}/play/shop/buy", json={"item_id": rations["id"], "qty": 3}
     ).json()
-    assert done["state"]["character"]["gold"] == gold - 3
+    paid = rations["price"] * 3
+    assert done["state"]["character"]["gold"] == gold - paid
     assert (
         done["state"]["messages"][-1]["text"]
-        == "You buy 3 × Rations (1 day) for 3 gold."
+        == f"You buy 3 × Rations (1 day) for {paid} gold."
     )
     expensive = max(shop["items"], key=lambda i: i["price"])
     if expensive["price"] > gold:
@@ -471,12 +473,97 @@ def test_shopping_in_town(game):
     sold = client.post(
         f"/api/worlds/{wid}/play/shop/sell", json={"item_id": weapon["id"]}
     ).json()
-    assert sold["state"]["character"]["gold"] == gold - 3 + weapon["price"] // 2
+    offer = done["shop"]["sell_prices"][weapon["id"]]
+    assert sold["state"]["character"]["gold"] == gold - paid + offer
     assert any(i["name"] == weapon["name"] for i in sold["shop"]["items"])
     if shop["can_write_specials"]:
         specials = client.post(f"/api/worlds/{wid}/play/shop/specials").json()
         assert specials["items"][0]["rarity"] in ("uncommon", "rare")
         assert client.post(f"/api/worlds/{wid}/play/shop/specials").status_code == 400
+
+
+def rep_turn(text, *changes):
+    return quiet_turn(
+        text,
+        reputation=[{"who": w, "change": c, "reason": r} for w, c, r in changes],
+    )
+
+
+def test_price_factor():
+    from app.play import reputation as rep
+
+    assert rep.price_factor(0) == 1
+    assert rep.price_factor(100) == 0.75 and rep.price_factor(-100) == 1.25
+    assert rep.tier(65) == "revered" and rep.tier(-70) == "hated"
+    assert rep.tier(0) == "neutral" and rep.fame(35) == "well known"
+
+
+def test_deeds_change_standing_and_ripple(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    town = client.get(f"/api/worlds/{wid}/play/shop").json()["settlement"]
+    before = {
+        r["name"]: r for r in client.get(f"/api/worlds/{wid}/play/standing").json()
+    }
+    start = before[town]["affinity"] if town in before else None
+    dm.turns.append(
+        rep_turn(
+            "The town cheers.", (town, 3, "you saved the mill"), ("Nobody", 2, "x")
+        )
+    )
+    state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I fix it"}).json()
+    notes = [m for m in state["messages"] if m["kind"] == "reputation"]
+    assert len(notes) == 1 and town in notes[0]["text"] and "+12" in notes[0]["text"]
+    rows = {r["name"]: r for r in client.get(f"/api/worlds/{wid}/play/standing").json()}
+    row = rows[town]
+    if start is not None:
+        assert row["affinity"] == start + 12
+    assert row["history"][-1]["note"] == "you saved the mill"
+    assert row["notoriety"] >= 6
+
+    # Wronging a member of a faction costs you with the whole faction.
+    npcs = client.get(f"/api/worlds/{wid}/entities", params={"kind": "npc"}).json()
+    npc = next((n for n in npcs if n["data"].get("faction_id")), None)
+    assert npc
+    if npc:
+        faction = client.get(
+            f"/api/worlds/{wid}/entities/{npc['data']['faction_id']}"
+        ).json()
+        f_before = rows.get(faction["name"], {}).get("affinity")
+        dm.turns.append(rep_turn("They glare.", (npc["name"], -2, "you insulted them")))
+        client.post(f"/api/worlds/{wid}/play/act", json={"text": "I insult them"})
+        rows = {
+            r["name"]: r for r in client.get(f"/api/worlds/{wid}/play/standing").json()
+        }
+        assert rows[npc["name"]]["history"][-1]["change"] == -8
+        assert (
+            rows[faction["name"]]["history"][-1]["note"] == "word of you insulted them"
+        )
+        if f_before is not None:
+            assert rows[faction["name"]]["affinity"] == f_before - 4
+
+
+def test_hated_towns_refuse_trade_and_recruits(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    shop = client.get(f"/api/worlds/{wid}/play/shop").json()
+    town = shop["settlement"]
+    assert shop["terms"]["buy"] >= 0.75
+    for _ in range(4):
+        dm.turns.append(rep_turn("Doors slam.", (town, -3, "you set fires")))
+        client.post(f"/api/worlds/{wid}/play/act", json={"text": "I burn things"})
+    assert client.post(f"/api/worlds/{wid}/play/companion/find").status_code == 400
+    wary = client.get(f"/api/worlds/{wid}/play/shop")
+    if wary.status_code == 200:
+        assert wary.json()["terms"]["buy"] > 1
+    for _ in range(4):
+        dm.turns.append(rep_turn("Doors slam.", (town, -3, "you set fires")))
+        client.post(f"/api/worlds/{wid}/play/act", json={"text": "I burn things"})
+    refused = client.get(f"/api/worlds/{wid}/play/shop")
+    assert refused.status_code == 400 and "deal" in refused.text
+    dm.turns.append(quiet_turn("Silence."))
+    client.post(f"/api/worlds/{wid}/play/act", json={"text": "I wait"})
+    assert "STANDING" in dm.prompts[-1] and "hostile" in dm.prompts[-1]
 
 
 # ---- companions ---------------------------------------------------------------------

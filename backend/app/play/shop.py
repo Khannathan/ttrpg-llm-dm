@@ -12,6 +12,7 @@ import random
 from typing import Any
 
 from app.llm.structured import LLMService
+from app.play import reputation as rep_
 from app.play.dm import ShopSpecials, system_prompt
 from app.rules.items import BASES, add_item, make_item, remove_item, sell_price
 from app.storage.world_store import WorldStore
@@ -85,6 +86,10 @@ def get_shop(store: WorldStore) -> dict[str, Any]:
     settlement = settlement_here(store)
     if not settlement:
         raise ShopError("There's no shop out here. Travel to a settlement to trade.")
+    if rep_.town_standing(store, settlement) <= rep_.REFUSE_TRADE_AT:
+        raise ShopError(
+            f"The traders of {settlement['name']} won't deal with you. Your name is mud here."
+        )
     day = int((store.get_meta("clock") or {}).get("day", 1))
     key = f"shop:{settlement['id']}"
     shop = store.get_meta(key)
@@ -123,13 +128,41 @@ def _save(store: WorldStore, shop: dict[str, Any]) -> None:
     store.set_meta(f"shop:{shop['settlement_id']}", shop)
 
 
+def _terms(store: WorldStore) -> dict[str, Any]:
+    """Price multipliers from how the town sees you: friends pay less and get more."""
+    affinity = rep_.town_standing(store, settlement_here(store))
+    factor = rep_.price_factor(affinity)
+    return {
+        "affinity": affinity,
+        "tier": rep_.tier(affinity),
+        "buy": factor,
+        "sell": round(2 - factor, 3),
+    }
+
+
+def _buy_price(item: dict[str, Any], terms: dict[str, Any]) -> int:
+    return max(1, round(item["price"] * terms["buy"]))
+
+
+def _sell_price(item: dict[str, Any], terms: dict[str, Any]) -> int:
+    return round(sell_price(item) * terms["sell"])
+
+
 def view(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
     shop = get_shop(store)
+    terms = _terms(store)
     return {
         **shop,
+        "items": [
+            dict(i, base_price=i["price"], price=_buy_price(i, terms))
+            for i in shop["items"]
+        ],
         "settlement": settlement_here(store)["name"],
         "can_write_specials": shop["tier"] >= 3 and not shop["specials_written"],
-        "sell_prices": {i["id"]: sell_price(i) for i in character.get("inventory", [])},
+        "sell_prices": {
+            i["id"]: _sell_price(i, terms) for i in character.get("inventory", [])
+        },
+        "terms": terms,
     }
 
 
@@ -141,7 +174,7 @@ def buy(
     if ware is None:
         raise ShopError("That's no longer for sale")
     qty = max(1, min(qty, ware["qty"]))
-    cost = ware["price"] * qty
+    cost = _buy_price(ware, _terms(store)) * qty
     if cost > int(character.get("gold", 0)):
         raise ShopError(f"That costs {cost} gold; you have {character.get('gold', 0)}")
     character["gold"] = int(character["gold"]) - cost
@@ -164,7 +197,7 @@ def sell(
     if item is None:
         raise ShopError("You don't have that")
     sold = remove_item(character, item_id, qty)
-    earned = sell_price(sold) * sold["qty"]
+    earned = _sell_price(sold, _terms(store)) * sold["qty"]
     character["gold"] = int(character.get("gold", 0)) + earned
     shop["items"].append(dict(sold, equipped=False, source="shop"))
     _save(store, shop)

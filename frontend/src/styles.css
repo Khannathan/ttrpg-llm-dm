@@ -1753,3 +1753,77 @@ button.combatant[aria-pressed="true"] {
   gap: 0.5rem;
   margin-top: 1rem;
 }
+
+/* ---- reputation ---------------------------------------------------------- */
+.msg-reputation.up {
+  color: #8fc79a;
+}
+.msg-reputation.down {
+  color: var(--seal);
+}
+.shop-terms {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.8rem;
+  border-left: 3px solid var(--line);
+  background: var(--panel);
+}
+.shop-terms.good {
+  border-left-color: #8fc79a;
+}
+.shop-terms.bad {
+  border-left-color: var(--seal);
+}
+.standing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.standing-list > li {
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.standing-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  margin-bottom: 0.35rem;
+}
+.standing-name {
+  font-family: var(--serif);
+  font-size: var(--t-md);
+  flex: 1;
+}
+.tier {
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--ink-dim);
+}
+.tier-friendly,
+.tier-trusted,
+.tier-revered {
+  color: #8fc79a;
+}
+.tier-unfriendly,
+.tier-hostile,
+.tier-hated {
+  color: var(--seal);
+}
+.standing-effect {
+  margin: 0.4rem 0 0;
+}
+.standing-history {
+  list-style: none;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  color: var(--ink-dim);
+}
+.standing-history .num {
+  display: inline-block;
+  min-width: 2.2em;
+}
+.standing-history .up {
+  color: #8fc79a;
+}
+.standing-history .down {
+  color: var(--seal);
+}

@@ -10,11 +10,11 @@ export function mood(approval: number): string {
   return "Unhappy";
 }
 
-function ApprovalBar({ value }: { value: number }) {
+export function ApprovalBar({ value, label = "Approval" }: { value: number; label?: string }) {
   // A meter centred on zero: green to the right, red to the left.
   const pct = Math.min(50, (Math.abs(value) / 100) * 50);
   return (
-    <div className="approval" role="meter" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={value} aria-label="Approval">
+    <div className="approval" role="meter" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={value} aria-label={label}>
       <span className={value >= 0 ? "pos" : "neg"} style={value >= 0 ? { left: "50%", width: `${pct}%` } : { right: "50%", width: `${pct}%` }} />
       <i aria-hidden="true" />
     </div>

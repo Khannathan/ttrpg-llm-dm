@@ -208,6 +208,18 @@ export interface Shop {
   specials_written: boolean;
   can_write_specials: boolean;
   sell_prices: Record<string, number>;
+  terms?: { affinity: number; tier: string; buy: number; sell: number };
+}
+
+export interface Standing {
+  id: string;
+  name: string;
+  kind: "npc" | "faction" | "settlement";
+  affinity: number;
+  tier: string;
+  notoriety: number;
+  fame: string;
+  history: { day: number; change: number; note: string }[];
 }
 
 export interface CompanionInfo {
@@ -265,7 +277,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation";
 
 export interface PlayMessage {
   id: number;
@@ -460,6 +472,7 @@ export const api = {
   dropItem: (worldId: string, itemId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/drop`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
   shop: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop`),
+  standing: (worldId: string) => call<Standing[]>(`/api/worlds/${worldId}/play/standing`),
   trade: (worldId: string, action: "buy" | "sell", itemId: string, qty = 1) =>
     call<{ state: PlayState; shop: Shop }>(`/api/worlds/${worldId}/play/shop/${action}`, {
       method: "POST",

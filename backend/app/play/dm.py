@@ -89,6 +89,12 @@ class FoundItem(BaseModel):
     )
 
 
+class RepChange(BaseModel):
+    who: Short = Field(description="Name of an established person, faction or town")
+    change: ClampedInt(-3, 3, "-3 outraged, -1 annoyed, +1 pleased, +3 deeply grateful")
+    reason: Short = Field(description="What the player did, in a few words")
+
+
 class CheckRequest(BaseModel):
     skill: LooseEnum(CheckSkill) = Field(
         description="The skill (or plain ability) being tested"
@@ -133,6 +139,10 @@ class DMTurn(BaseModel):
         max_length=2,
         description="Items the player actually picks up or is handed in this scene. Usually empty. No gold.",
     )
+    reputation: list[RepChange] = Field(
+        max_length=3,
+        description="People, factions or towns whose view of the player changed in this scene; usually empty",
+    )
     names_used: list[Short] = Field(
         max_length=6,
         description="Established people, places and factions that appear in this narration",
@@ -165,6 +175,10 @@ class Outcome(BaseModel):
     narration: Text(2000)
     loot: list[FoundItem] = Field(
         max_length=2, description="Items worth taking from the fallen foes, if any"
+    )
+    reputation: list[RepChange] = Field(
+        max_length=3,
+        description="People, factions or towns whose view of the player changed; usually empty",
     )
     names_used: list[Short] = Field(max_length=6)
     suggestions: list[Short] = Field(max_length=3)
@@ -211,6 +225,8 @@ def system_prompt(store: WorldStore) -> str:
         "- Never roll dice, state hit points, deal damage numbers, or hand out gold. The game does that.\n"
         "- List an item in items_found only when the player really takes or is given it; pick the closest kind and "
         "the game sets its stats. Shops and prices are run by the game: describe them, don't name prices.\n"
+        "- When the player's deeds change how a person, faction or town sees them, list it in reputation. Respect the "
+        "STANDING notes: people who dislike the player act like it.\n"
         "- Start combat only when someone actually attacks. Name the foes and pick a threat tier; the game runs the fight.\n"
         "- Never speak or act for the player character beyond what they said they do.\n"
         "- Keep it short: 1-3 paragraphs. End at a point where the player can act.\n"
@@ -286,6 +302,19 @@ def location_brief(store: WorldStore, hex_: list[int] | None) -> str:
                     line += f" SECRET (DM only): {d['secret'][:140]}"
                 lines.append(line)
             parts.append("PEOPLE HERE:\n" + "\n".join(lines))
+    from app.play.reputation import (
+        local_brief,
+    )  # reputation uses the store only; avoids a cycle
+
+    settlement = place if place and place["kind"] == "settlement" else None
+    local_npcs = [
+        n["id"]
+        for n in store.list_entities("npc")
+        if settlement and n["data"].get("settlement_id") == settlement["id"]
+    ]
+    standing = local_brief(store, settlement, local_npcs)
+    if standing:
+        parts.append(standing)
     if hex_:
         near = []
         for kind in ("settlement", "poi"):

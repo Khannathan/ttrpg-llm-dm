@@ -16,6 +16,7 @@ from typing import Any
 from app.llm.structured import LLMService
 from app.play import combat as cmb
 from app.play import companion as comp
+from app.play import reputation as rep_
 from app.play import shop
 from app.play.dm import (
     DMTurn,
@@ -253,6 +254,7 @@ def _apply_turn(
     play["suggestions"] = [s for s in turn.suggestions if s][:3]
     _take_items(store, play, character, turn.items_found, "found")
     _react(store, play, getattr(turn, "companion", None))
+    _reputation(store, play, turn.reputation)
     if (
         allow_combat
         and turn.start_combat
@@ -357,6 +359,24 @@ def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cmb.Combat) ->
             itm.remove_item(ally, potion["id"], 1)
             c.potions_used -= 1
         _save_character(store, ally)
+
+
+def _reputation(store: WorldStore, play: dict[str, Any], changes: list[Any]) -> None:
+    """Record how the scene changed people's view of the player, and note it in the log."""
+    if not changes:
+        return
+    day = int((store.get_meta("clock") or {}).get("day", 1))
+    for moved in rep_.apply_changes(store, changes, day):
+        if not moved["change"]:
+            continue
+        store.set_lore_discovered(moved["id"])
+        warmer = moved["change"] > 0
+        verb = "thinks better of you" if warmer else "thinks less of you"
+        if moved["kind"] != "npc":
+            verb = "warms to you" if warmer else "turns against you"
+        text = f"{moved['name']} {verb} ({moved['change']:+d}): {moved['reason']}."
+        store.add_message("reputation", text, moved, play["turn"])
+        store.log_event("reputation", moved)
 
 
 def _react(store: WorldStore, play: dict[str, Any], reaction: Any) -> None:
@@ -470,6 +490,7 @@ async def _end_combat(
     store.add_message("dm", outcome.narration, {}, play["turn"])
     discover(store, outcome.names_used, outcome.narration, play["turn"])
     _react(store, play, getattr(outcome, "companion", None))
+    _reputation(store, play, outcome.reputation)
     if fight.status == "victory" and outcome.loot:
         _take_items(
             store,
@@ -894,6 +915,10 @@ async def find_companion(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     settlement = shop.settlement_here(store)
     if not settlement:
         raise PlayError("Look for companions in a settlement")
+    if rep_.town_standing(store, settlement) <= rep_.NO_RECRUITS_AT:
+        raise PlayError(
+            f"No one in {settlement['name']} wants to travel with you. Mend your reputation here first."
+        )
     old = play.get("candidate_id")
     candidate = await comp.draft_companion(llm, store, character, settlement)
     if old:
@@ -966,3 +991,8 @@ def part_ways(store: WorldStore, companion_id: str | None = None) -> dict[str, A
     store.set_meta("play", play)
     store.log_event("companion_parted", {"id": companion_id})
     return view(store)
+
+
+def standings(store: WorldStore) -> list[dict[str, Any]]:
+    _require(store)
+    return rep_.all_standings(store)

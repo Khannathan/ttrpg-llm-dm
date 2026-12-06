@@ -200,6 +200,30 @@ a list, so version 2's three companions need no new storage; version 1 allows on
   but the companion wins, the hero is back on their feet at 1 HP. Victory XP goes to both;
   defeat leaves both at 1 HP. Long rests heal both.
 
+## Reputation
+
+`app/play/reputation.py` keeps two numbers for every NPC, faction and settlement, in the
+`reputation` meta key: affinity (-100 to 100, how they feel about you) and notoriety (0 to
+100, how much they've heard of you), plus the last 5 changes with day and reason.
+
+- **Where standing starts.** A faction starts from its attitude to outsiders (hostile
+  -35, wary -10, neutral 0, friendly 15); towns start at half their ruling faction's value,
+  people at half their faction's.
+- **What moves it.** `DMTurn` and `Outcome` carry `reputation: [{who, change -3..3,
+  reason}]` (up to 3). Code matches the name, multiplies by 4, and lets word spread: half
+  of a change to a person reaches their faction and home town, half of a change to a town
+  reaches its rulers. Notoriety rises by 2 per point either way. Each change is posted in
+  the story log and reveals that entry in the codex.
+- **What it does.** A town's standing is its own affinity pulled 30% toward its rulers'.
+  Shop prices scale from x0.75 (beloved) to x1.25 (hated), and selling the other way; at
+  -60 shops refuse you, and at -30 no one in town will join you. The DM prompt gets a
+  STANDING section (the town's view, its rulers', NPCs in the scene, your fame) and is told
+  to play people accordingly, including guards in a hostile town.
+- **Tiers.** revered 60+, trusted 30+, friendly 10+, neutral, unfriendly -10, hostile -30,
+  hated -60. Fame: noticed 10+, well known 30+, famous 60+.
+
+`GET /api/worlds/{id}/play/standing` lists every standing you have, for the Standing view.
+
 ## Storage
 
 `data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
@@ -220,9 +244,9 @@ Version 1 stages, one pull request each:
 5. **Play with the AI DM** (done): DM chat with code-rolled skill checks, turn-based
    combat with initiative and HP, travel on the hex map with encounters and fog, long rests
 6. **Inventory and shops** (done): code-set stats for AI-named gear, equipping, starting kits, loot and gold, potions, shops with weekly stock and special wares
-7. **One AI companion** (this stage): recruited in town, with goals, alignment and opinions; approval that moves with your choices; warns, then leaves; fights beside you
-8. Reputation: affinity and notoriety per NPC, faction and town, affecting prices,
-   dialogue and hostility
+7. **One AI companion** (done): recruited in town, with goals, alignment and opinions; approval that moves with your choices; warns, then leaves; fights beside you
+8. **Reputation** (this stage): affinity and notoriety per NPC, faction and town, with
+   word spreading; prices, refused trade, no recruits, and a DM briefed on how you're seen
 9. Save slots and rewind to an earlier turn
 
 Version 2: full party of three companions, a living world (off-screen faction moves,
