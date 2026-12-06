@@ -2388,3 +2388,108 @@ button.combatant[aria-pressed="true"] {
 .fine .btn {
   margin-right: 0.6rem;
 }
+
+/* ---- the living world (V2 stage 7) ----------------------------------------- */
+.msg-news {
+  border-left: 3px solid var(--brass-dim);
+  padding-left: 1rem;
+}
+.msg-news ul {
+  margin: 0.3rem 0 0;
+  padding-left: 1.1rem;
+}
+.msg-news li {
+  margin: 0.2rem 0;
+}
+.pass-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 1.4rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--panel);
+  border-left: 3px solid var(--brass-dim);
+}
+.pass-time input {
+  width: 4.5em;
+}
+.pass-time .muted {
+  flex-basis: 100%;
+}
+.news-cols {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 2rem;
+}
+@media (max-width: 800px) {
+  .news-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.news-list,
+.war-list,
+.town-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.news-list li {
+  display: grid;
+  grid-template-columns: 4.5em 1fr;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.news-day {
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+  padding-top: 0.15rem;
+}
+.news-war span:last-child,
+.news-razed span:last-child,
+.news-death span:last-child,
+.news-capture span:last-child {
+  color: var(--seal);
+}
+.war-list li {
+  padding: 0.3rem 0;
+  color: var(--seal);
+}
+.town-list li {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.town-list li.ruined .town-name {
+  text-decoration: line-through;
+  color: var(--ink-dim);
+}
+.town-list p {
+  margin: 0.2rem 0 0;
+}
+.town-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+.town-name {
+  font-family: var(--serif);
+}
+.pips {
+  display: inline-flex;
+  gap: 3px;
+}
+.pips span {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--brass-dim);
+  transform: rotate(45deg);
+}
+.pips span.on {
+  background: var(--brass);
+  border-color: var(--brass);
+}
+.msg-news .camp-head {
+  font-size: var(--t-md);
+}

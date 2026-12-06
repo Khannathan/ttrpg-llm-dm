@@ -42,6 +42,8 @@ export interface WorldSettings {
   npcs_per_settlement: number;
   notes: string;
   seed: number | null;
+  world_pace?: WorldPace;
+  offscreen_fall?: boolean;
 }
 
 export interface Overview {
@@ -208,7 +210,7 @@ export interface Shop {
   specials_written: boolean;
   can_write_specials: boolean;
   sell_prices: Record<string, number>;
-  terms?: { affinity: number; tier: string; buy: number; sell: number; haggled?: boolean; deal?: number };
+  terms?: { affinity: number; tier: string; buy: number; sell: number; haggled?: boolean; deal?: number; times?: number; conditions?: string[] };
 }
 
 export interface SaveSlot {
@@ -244,6 +246,31 @@ export interface FineTerms {
   after: number;
   ready: boolean;
   next_day: number;
+}
+
+export type WorldPace = "still" | "slow" | "normal" | "fast";
+
+export interface NewsItem {
+  day: number;
+  kind: string;
+  text: string;
+  about: string[];
+}
+
+export interface WorldOverview {
+  day: number;
+  settings: { world_pace: WorldPace; offscreen_fall: boolean };
+  news: NewsItem[];
+  wars: { a: string; b: string; a_name: string; b_name: string; since: number }[];
+  factions: { id: string; name: string; power: number }[];
+  towns: {
+    id: string;
+    name: string;
+    prosperity: number;
+    status: "standing" | "ruined";
+    ruler: string | null;
+    effects: { kind: string; label: string; until: number }[];
+  }[];
 }
 
 export interface Title {
@@ -366,7 +393,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news";
 
 export interface PlayMessage {
   id: number;
@@ -457,6 +484,7 @@ export interface PlayState {
   quests: Quest[];
   titles?: Title[];
   wanted?: Wanted[];
+  news_count?: number;
   messages: PlayMessage[];
 }
 
@@ -658,6 +686,9 @@ export const api = {
   levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
+  passTime: (worldId: string, days: number) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/pass-time`, { method: "POST", body: JSON.stringify({ days }) }),
+  worldNews: (worldId: string) => call<WorldOverview>(`/api/worlds/${worldId}/play/world`),
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
   llmStatus: () => call<LLMStatus>("/api/llm/status"),

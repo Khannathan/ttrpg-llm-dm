@@ -233,6 +233,14 @@ export function ShopView({
             : `: the town is ${shop.terms.tier} toward you.`}
         </p>
       )}
+      {!!shop.terms?.conditions?.length && (
+        <p className="shop-terms bad">
+          {shop.settlement} is living through {shop.terms.conditions.join(", ")}
+          {shop.terms.times && shop.terms.times !== 1
+            ? `: prices are ${Math.round(Math.abs(shop.terms.times - 1) * 100)}% ${shop.terms.times > 1 ? "higher" : "lower"} for everyone.`
+            : "."}
+        </p>
+      )}
       <p className="haggle">
         <button
           className="btn"

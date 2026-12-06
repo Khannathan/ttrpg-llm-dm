@@ -342,7 +342,7 @@ Version 2 stages (plan approved December 2026), one pull request each:
    badly hurt friend if they're fighters (attacks on that friend have disadvantage), and
    the player can order each one: own judgment, focus a foe, or hold back (heal or ward,
    else dodge); `POST /play/combat/order` doesn't use a turn.
-6. **Reputation-gated content and haggling** (this stage): all code, no new model calls.
+6. **Reputation-gated content and haggling** (done): all code, no new model calls.
    Factions at 30/60/85 give the titles Friend of / Sworn ally of / Champion of; at 60+
    a sworn blade may join a fight on the party's side (25%). Towns at 30+ show an
    uncommon item from the back room and at 60+ a rare one. Haggling is a Persuasion check
@@ -353,8 +353,22 @@ Version 2 stages (plan approved December 2026), one pull request each:
    day. People at -30 or worse don't offer quests. Fines, from the Standing view, move a
    faction or town 40 points toward neutral for 2 gold per point of ill will per two
    levels, once a week. Titles and bounties are added to the DM's STANDING brief.
-7. **Living world**: the world ticks on every long rest; a world-creation setting decides
-   whether towns and NPCs can fall while the player is away
+7. **Living world** (this stage): `app/play/world.py`, all code, no model calls. The world
+   ticks once per day the player rests (a long rest, or each day of Pass time). State lives
+   in meta `world`: faction power (1-10) and relations, town prosperity (1-5), ruler,
+   status and timed effects (festival, harvest, plague, siege), region bandits, and wars.
+   Each day, wars may see a battle (power + d6; the loser's town is besieged, then taken)
+   or a truce, and one event may happen (rivalry, which can start a war at -60; a pact;
+   a faction rising or falling; a boom; plague; bandits), more often at a faster
+   `world_pace` (a world-creation setting: still/slow/normal/fast). With `offscreen_fall`
+   on, a starving besieged town can be razed and named NPCs can die, never where the
+   player is and never a quest giver on an active quest. News items come from templates
+   (meta `news`), appear in the story after a rest, go to a "Recent events" section of
+   the codex entries they touch (the old text kept as a revision), and the latest reach
+   the DM as WORLD NEWS. Effects have teeth: prices (festival x0.9, plague x1.2, siege x1.3,
+   war x1.15), half-empty shelves in plague and siege, +1 road danger for bandits and for
+   fighting in a region, no shop or recruits in a ruined town, and a captured town takes
+   its new ruler's view of the player. Pass time costs 1 gold per person per day.
 8. **World editor**: structured editing, map painting, regenerate one piece, export and import
 
 Later: image generation and multiplayer.

@@ -21,6 +21,7 @@ from app.play import companion as comp
 from app.play import quests as qst
 from app.play import reputation as rep_
 from app.play import shop
+from app.play import world as wld
 from app.play.dm import (
     DMTurn,
     check_label,
@@ -124,6 +125,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "quests": qst.visible(store) if play else [],
         "titles": rep_.titles(store) if play else [],
         "wanted": rep_.wanted_by(store) if play else [],
+        "news_count": len(wld.news(store)) if play else 0,
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
@@ -1024,7 +1026,11 @@ async def travel(
         raise PlayError("You can't travel in the middle of a fight")
     terrain, route = _plan(store, dest)
     regions = {e["id"]: e for e in store.list_entities("region")}
-    danger = {rid: int(e["data"].get("danger_level", 2)) for rid, e in regions.items()}
+    unrest = wld.danger_bonus(store)  # bandits, sieges and wars make roads worse
+    danger = {
+        rid: min(5, int(e["data"].get("danger_level", 2)) + unrest.get(rid, 0))
+        for rid, e in regions.items()
+    }
     rng = rng or random.Random()
     encounter = roll_encounter(rng, terrain, route, danger)
     hunters = None
@@ -1354,7 +1360,74 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     _save_character(store, character)
     store.set_meta("play", play)
     store.log_event("long_rest", {"healed": healed, "day": clock["day"]})
+    _world_turns(store, play, character, 1)
     await _camp_scene(llm, store, play, character)
+    return await _finish(llm, store, play, character)
+
+
+def _world_turns(
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    days: int,
+    rng: random.Random | None = None,
+) -> list[dict[str, Any]]:
+    """The world moves on while the party rests; the news goes into the story."""
+    here = (character.get("location") or {}).get("settlement_id")
+    protected = {q["giver_id"] for q in qst.active(store) if q.get("giver_id")}
+    items = wld.tick(store, rng, days=days, here_id=here, protected=protected)
+    if items:
+        store.add_message(
+            "news",
+            "While you rested: " + " ".join(i["text"] for i in items[-4:]),
+            {"items": items[-6:]},
+            play["turn"],
+        )
+    return items
+
+
+LODGING = 1  # gold per person per day
+MAX_PASS_DAYS = 14
+
+
+async def pass_time(
+    llm: LLMService, store: WorldStore, days: int, rng: random.Random | None = None
+) -> dict[str, Any]:
+    """Wait days in a town: rest, heal and let the world move. No DM call."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("You can't wait out a fight")
+    days = max(1, min(MAX_PASS_DAYS, int(days)))
+    town = shop.settlement_here(store)
+    if not town:
+        raise PlayError("Pass time in a settlement, where there's a roof and a bed")
+    if wld.is_ruined(store, town):
+        raise PlayError(f"There's no shelter left in {town['name']}")
+    party = _party(store, play)
+    cost = days * LODGING * (1 + len(party))
+    if int(character.get("gold", 0)) < cost:
+        raise PlayError(f"Lodging for {days} days costs {cost} gold; you have {character.get('gold', 0)}")
+    character["gold"] = int(character["gold"]) - cost
+    character["hp"] = character["max_hp"]
+    _rest_powers(store, character)
+    for ally in party:
+        ally["hp"] = ally["max_hp"]
+        _rest_powers(store, ally)
+        _save_character(store, ally)
+    clock = store.get_meta("clock") or {"day": 1}
+    clock["day"] = int(clock.get("day", 1)) + days
+    store.set_meta("clock", clock)
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message(
+        "rest",
+        f"You spend {days} {'day' if days == 1 else 'days'} in {town['name']} ({cost} gold for lodging). "
+        f"Morning of day {clock['day']}.",
+        {"days": days, "cost": cost},
+        play["turn"],
+    )
+    store.log_event("pass_time", {"days": days, "day": clock["day"]})
+    _world_turns(store, play, character, days, rng)
     return await _finish(llm, store, play, character)
 
 
@@ -1574,6 +1647,8 @@ async def find_companion(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     settlement = shop.settlement_here(store)
     if not settlement:
         raise PlayError("Look for companions in a settlement")
+    if wld.is_ruined(store, settlement):
+        raise PlayError(f"{settlement['name']} is in ruins. No one here is looking for work.")
     if rep_.town_standing(store, settlement) <= rep_.NO_RECRUITS_AT:
         raise PlayError(
             f"No one in {settlement['name']} wants to travel with you. Mend your reputation here first."
