@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import characters, lore, system, worlds
+from app.api import characters, lore, play, system, worlds
 from app.config import REPO_ROOT
 from app.state import AppState
 
@@ -28,11 +28,12 @@ async def lifespan(app: FastAPI):
     await app.state.app.llm.aclose()
 
 
-app = FastAPI(title="TTRPG LLM DM", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="TTRPG LLM DM", version="0.5.0", lifespan=lifespan)
 app.include_router(system.router)
 app.include_router(worlds.router)
 app.include_router(lore.router)
 app.include_router(characters.router)
+app.include_router(play.router)
 
 if (UI_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=UI_DIR / "assets"), name="assets")

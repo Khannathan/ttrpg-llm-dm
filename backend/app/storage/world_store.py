@@ -10,6 +10,7 @@ Tables
 - ``lore_revisions`` earlier versions of edited entries, so an edit can be undone
 - ``characters`` player characters (owner "player"); companions later (owner "ai"),
                 and other humans when multiplayer arrives
+- ``messages``  the play log shown to the player: their actions, DM narration, rolls, combat
 - ``events``    append-only game log; later stages use it for turns, saves and rewind
 
 The folder per world leaves room for save slots and generated images next to the db.
@@ -90,6 +91,14 @@ CREATE TABLE IF NOT EXISTS characters (
     data       TEXT NOT NULL,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    turn       INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    data       TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -352,6 +361,39 @@ class WorldStore:
     def delete_character(self, character_id: str) -> None:
         with self._conn() as db:
             db.execute("DELETE FROM characters WHERE id=?", (character_id,))
+
+    # ---- play log --------------------------------------------------------------
+
+    def add_message(self, kind: str, text: str, data: dict[str, Any] | None = None, turn: int = 0) -> dict[str, Any]:
+        with self._conn() as db:
+            cur = db.execute(
+                "INSERT INTO messages(turn, kind, text, data, created_at) VALUES(?, ?, ?, ?, ?)",
+                (turn, kind, text, json.dumps(data or {}), time.time()),
+            )
+            message_id = int(cur.lastrowid)
+        return {"id": message_id, "turn": turn, "kind": kind, "text": text, "data": data or {}}
+
+    def list_messages(self, after_id: int = 0, limit: int = 200) -> list[dict[str, Any]]:
+        """Messages after ``after_id``, oldest first (the last ``limit`` of them)."""
+        with self._conn() as db:
+            rows = db.execute(
+                "SELECT * FROM (SELECT * FROM messages WHERE id > ? ORDER BY id DESC LIMIT ?) ORDER BY id",
+                (after_id, limit),
+            ).fetchall()
+        return [
+            {"id": r["id"], "turn": r["turn"], "kind": r["kind"], "text": r["text"], "data": json.loads(r["data"])}
+            for r in rows
+        ]
+
+    def clear_messages(self) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM messages")
+
+    def set_lore_discovered(self, entity_id: str) -> bool:
+        """Reveal an entity's codex entry. Returns True if it was hidden before."""
+        with self._conn() as db:
+            cur = db.execute("UPDATE lore SET discovered=1 WHERE entity_id=? AND discovered=0", (entity_id,))
+            return cur.rowcount > 0
 
     # ---- events --------------------------------------------------------------
 

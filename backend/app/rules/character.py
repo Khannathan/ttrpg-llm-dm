@@ -105,6 +105,8 @@ def build_sheet(choices: CharacterChoices, race: dict[str, Any], klass: dict[str
         "ruleset": ruleset,
         "race": {"id": race["id"], "name": race["name"]},
         "class": {"id": klass["id"], "name": klass["name"]},
+        "class_role": klass["data"].get("role", "martial"),
+        "primary_abilities": list(klass["data"].get("primary_abilities", [])),
         "abilities": {
             a: {"base": choices.base_scores[a], "bonus": bonuses.get(a, 0), "score": scores[a], "mod": mods[a]}
             for a in ABILITIES

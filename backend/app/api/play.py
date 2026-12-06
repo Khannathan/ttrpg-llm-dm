@@ -1,0 +1,122 @@
+"""Playing: talk to the DM, roll checks, fight, travel and rest."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.api.lore import _ready
+from app.api.worlds import _state
+from app.llm.client import LLMError
+from app.play import session
+from app.rules.dice import Dice
+
+router = APIRouter(prefix="/api/worlds/{world_id}/play", tags=["play"])
+dice = Dice()
+_locks: dict[str, asyncio.Lock] = {}
+
+
+class StartRequest(BaseModel):
+    character_id: str
+    restart: bool = False
+
+
+class ActRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class CombatRequest(BaseModel):
+    action: Literal["attack", "dodge", "flee"]
+    target_id: str | None = None
+
+
+class TravelRequest(BaseModel):
+    hex: tuple[int, int]
+
+
+async def _run(world_id: str, coro_fn) -> dict[str, Any]:
+    """One DM call per world at a time; a second click while the DM writes gets a 409."""
+    lock = _locks.setdefault(world_id, asyncio.Lock())
+    if lock.locked():
+        raise HTTPException(409, "The DM is still answering")
+    async with lock:
+        try:
+            return await coro_fn()
+        except session.PlayError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except LLMError as exc:
+            raise HTTPException(502, f"The DM couldn't answer: {exc}") from exc
+
+
+@router.get("")
+def get_play(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return session.view(store, after_id=after)
+
+
+@router.post("/start")
+def start(world_id: str, body: StartRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    try:
+        return session.start(store, body.character_id, restart=body.restart)
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/act")
+async def act(world_id: str, body: ActRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(world_id, lambda: session.act(llm, dice, store, body.text))
+
+
+@router.post("/roll")
+async def roll(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(world_id, lambda: session.roll_check(llm, dice, store))
+
+
+@router.post("/combat")
+async def combat(
+    world_id: str, body: CombatRequest, request: Request
+) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(
+        world_id,
+        lambda: session.combat_action(llm, dice, store, body.action, body.target_id),
+    )
+
+
+@router.get("/route")
+def route(world_id: str, col: int, row: int, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    try:
+        return session.route_preview(store, [col, row])
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/travel")
+async def travel(
+    world_id: str, body: TravelRequest, request: Request
+) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(
+        world_id, lambda: session.travel(llm, dice, store, list(body.hex))
+    )
+
+
+@router.post("/rest")
+async def rest(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.long_rest(store)
+
+    return await _run(world_id, go)
