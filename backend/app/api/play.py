@@ -190,3 +190,31 @@ async def specials(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
     return await _run(world_id, lambda: session.shop_specials(llm, store))
+
+
+# ---- companions -----------------------------------------------------------------------
+
+
+class PartRequest(BaseModel):
+    companion_id: str | None = Field(
+        None, description="Leave out to turn down the candidate"
+    )
+
+
+@router.post("/companion/find")
+async def find_companion(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(world_id, lambda: session.find_companion(llm, store))
+
+
+@router.post("/companion/recruit")
+def recruit(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.recruit(store))
+
+
+@router.post("/companion/part")
+def part(world_id: str, body: PartRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.part_ways(store, body.companion_id))

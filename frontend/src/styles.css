@@ -1639,3 +1639,117 @@ button.combatant[aria-pressed="true"] {
   flex-wrap: wrap;
   gap: 0.6rem;
 }
+
+/* ---- companion ------------------------------------------------------------- */
+
+.msg-companion {
+  border-left-color: #8fc79a;
+}
+.msg-companion .speaker {
+  color: #8fc79a;
+}
+.msg-companion p {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.1rem;
+}
+.msg-companion_joined {
+  color: #8fc79a;
+}
+.msg-companion_warn,
+.msg-companion_left {
+  color: var(--seal);
+}
+.companion-card {
+  margin-top: 1.4rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--line);
+}
+.companion-card h3 {
+  margin: 0;
+  font-size: var(--t-md);
+}
+.companion-card h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.companion-card h3 a:hover {
+  text-decoration: underline;
+}
+.companion-card .kind {
+  color: #8fc79a;
+}
+.companion-card .hp-line {
+  margin: 0.5rem 0 0.25rem;
+}
+.mood-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0.8rem 0 0.25rem;
+}
+.mood {
+  font-family: var(--serif);
+  font-size: var(--t-md);
+  color: #8fc79a;
+}
+.mood.bad {
+  color: var(--seal);
+}
+.approval {
+  position: relative;
+  height: 6px;
+  background: var(--table);
+  border-radius: 3px;
+}
+.approval span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transition: width 0.4s ease;
+}
+.approval .pos {
+  background: #8fc79a;
+}
+.approval .neg {
+  background: var(--seal);
+}
+.approval i {
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  bottom: -3px;
+  border-left: 1px solid var(--ink-dim);
+}
+.companion-goal {
+  margin: 0.7rem 0 0.4rem;
+}
+.candidate h3 {
+  font-size: var(--t-lg);
+  margin: 0;
+}
+.pitch {
+  margin: 1.2rem 0;
+  padding: 0.2rem 0 0.2rem 1rem;
+  border-left: 3px solid #8fc79a;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: var(--t-md);
+  line-height: 1.5;
+}
+.candidate-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 2rem;
+}
+@media (max-width: 1100px) {
+  .candidate-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.recruit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}

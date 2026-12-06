@@ -31,6 +31,7 @@ backend/app/
     dm.py              the DM's prompt, context builder, reply schema, rolling summary
     combat.py          turn-based combat: threat tiers -> stat blocks, budget, initiative, attacks
     travel.py          routes over the stored map, days on the road, encounters, fog reveal
+    companion.py       AI companions: the DM drafts them, code builds the sheet, approval and leaving
     shop.py            settlement shops: stock by size, weekly restock, buy/sell, AI-written specials
     session.py         the play loop: act, roll, fight, travel, rest, gear, trade; codex discovery
   jobs.py              background jobs with per-step progress for the UI
@@ -175,6 +176,30 @@ price. The model only ever supplies a name, the closest base type and a descript
   (sometimes rare in cities) items. Selling pays half price; sold gear goes on the shelf.
 - **Potions** heal by their dice; in a fight, drinking one uses your turn.
 
+## Companions
+
+A companion is a character with `owner = "ai"` and a `companion` block: status
+(candidate, active, left, parted), voice, goal, likes, dislikes, the line they joined
+with, and approval from -100 to 100 (they start at 10). The party is `play.companions`,
+a list, so version 2's three companions need no new storage; version 1 allows one.
+
+- **Recruiting.** In a settlement, the DM model drafts a `CompanionDraft` (name, people,
+  class, alignment, personality, voice, backstory, goal, 2-3 likes and dislikes, a pitch).
+  Names are matched to the world's races and classes; the sheet is built by the same
+  `build_sheet` as the player's (standard array, primary abilities first) at the player's
+  level, with the starting kit of their class. Declining deletes the candidate.
+- **Approval.** With a companion present, the DM replies with `PartyTurn`/`PartyOutcome`,
+  which add `companion: {says, approval -3..3}`. The prompt gives the DM the companion's
+  goal, likes, dislikes, alignment and current mood. Code multiplies approval by 3 and
+  clamps it. At -40 or below they warn the player once (cleared after recovering past
+  -25); at -75 or below they leave. Moods: devoted 60+, friendly 20+, neutral, uneasy -20,
+  unhappy -40.
+- **Combat.** Companions are party combatants with `controlled = "ai"`. On their turn code
+  drinks a potion at 35% HP or less (taken from their pack after the fight), otherwise
+  attacks the weakest foe. The encounter budget counts the whole party. If the hero falls
+  but the companion wins, the hero is back on their feet at 1 HP. Victory XP goes to both;
+  defeat leaves both at 1 HP. Long rests heal both.
+
 ## Storage
 
 `data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
@@ -194,8 +219,8 @@ Version 1 stages, one pull request each:
 4. **Character creation** (done): the world's playable peoples and classes, standard array / point buy / 4d6 rolled server-side, alignment grid, 3 skills, AI backstory draft, computed level 1 sheet
 5. **Play with the AI DM** (done): DM chat with code-rolled skill checks, turn-based
    combat with initiative and HP, travel on the hex map with encounters and fog, long rests
-6. **Inventory and shops** (this stage): code-set stats for AI-named gear, equipping, starting kits, loot and gold, potions, shops with weekly stock and special wares
-7. One AI companion with goals, alignment and opinions, who can disagree or leave
+6. **Inventory and shops** (done): code-set stats for AI-named gear, equipping, starting kits, loot and gold, potions, shops with weekly stock and special wares
+7. **One AI companion** (this stage): recruited in town, with goals, alignment and opinions; approval that moves with your choices; warns, then leaves; fights beside you
 8. Reputation: affinity and notoriety per NPC, faction and town, affecting prices,
    dialogue and hostility
 9. Save slots and rewind to an earlier turn
