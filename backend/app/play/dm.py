@@ -148,7 +148,9 @@ class DMTurn(BaseModel):
         description="Established people, places and factions that appear in this narration",
     )
     suggestions: list[Short] = Field(
-        max_length=3, description="Short things the player might do next"
+        max_length=3,
+        description="2-3 short actions the player might take next, each a command that "
+        "names who or what, e.g. 'Ask the ferryman about the fog'",
     )
 
     @model_validator(mode="after")
@@ -192,7 +194,11 @@ class Outcome(BaseModel):
         description="People, factions or towns whose view of the player changed; usually empty",
     )
     names_used: list[Short] = Field(max_length=6)
-    suggestions: list[Short] = Field(max_length=3)
+    suggestions: list[Short] = Field(
+        max_length=3,
+        description="2-3 short actions the player might take next, each a command that "
+        "names who or what, e.g. 'Ask the ferryman about the fog'",
+    )
 
 
 class PartyOutcome(Outcome):

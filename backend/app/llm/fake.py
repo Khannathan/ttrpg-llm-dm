@@ -14,7 +14,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from app.llm.structured import Role, llm_schema
+from app.llm.structured import STREAM_SINK, Role, llm_schema
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -44,6 +44,11 @@ class FakeLLMService:
     async def aclose(self) -> None:
         return None
 
+    async def warm(self, role: Role) -> str:
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        return "ready"
+
     async def generate_text(self, role: Role, messages: list[dict[str, str]], *, temperature: float | None = None) -> str:
         self.calls.append("text")
         return " ".join(self.rng.choice(_WORDS) for _ in range(24)).capitalize() + "."
@@ -52,9 +57,17 @@ class FakeLLMService:
         self, role: Role, schema: type[T], messages: list[dict[str, str]], *, temperature: float | None = None
     ) -> T:
         self.calls.append(schema.__name__)
-        if self.delay:
+        data = self._fill(llm_schema(schema), "root")
+        sink = STREAM_SINK.get()
+        if self.delay and sink and isinstance(data.get("narration"), str):
+            # Write the narration out word by word, like a streaming model.
+            words = data["narration"].split()
+            for i in range(1, len(words) + 1):
+                sink(" ".join(words[:i]))
+                await asyncio.sleep(self.delay / max(1, len(words)))
+        elif self.delay:
             await asyncio.sleep(self.delay)
-        return schema.model_validate(self._fill(llm_schema(schema), "root"))
+        return schema.model_validate(data)
 
     # ---- random filling ---------------------------------------------------
 
@@ -86,6 +99,8 @@ class FakeLLMService:
             return round(self.rng.uniform(node.get("minimum", 0), node.get("maximum", 1)), 2)
         if kind == "boolean":
             return self.rng.random() < _FLAG_ODDS.get(key, 0.5)
+        if key == "narration":
+            return " ".join(self._sentence(self.rng.randint(10, 18)) for _ in range(4))
         if any(h in key for h in _NAME_HINTS) or key == "title":
             return self._name()
         return self._sentence()

@@ -944,3 +944,10 @@ def test_loot_and_rewards_stand_even_if_the_dm_fails(game):
     )
     if end["data"]["status"] == "victory":
         assert state["character"]["xp"] == 25 and "gold" in end["text"]
+
+
+def test_live_narration_and_warmup_endpoints(game):
+    client, wid, pc, _ = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    assert client.get(f"/api/worlds/{wid}/play/live?after=1").json() == {"writing": False, "text": "", "messages": []}
+    assert client.post("/api/llm/warm?role=dm").json()["status"] == "ready"

@@ -20,6 +20,11 @@ export function Play({ worldId }: { worldId: string }) {
   const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [live, setLive] = useState<string>(""); // the DM's narration as it's written
+  const [settled, setSettled] = useState<PlayMessage[]>([]); // rolls and blows already decided
+  const [warming, setWarming] = useState<string | null>(null);
+  const [recap, setRecap] = useState(true); // shown when you come back, until you act
+  const [freshAfter, setFreshAfter] = useState<number>(Infinity); // messages newer than this animate
   const refreshSaves = () =>
     api
       .saves(worldId)
@@ -27,10 +32,65 @@ export function Play({ worldId }: { worldId: string }) {
       .catch(() => {});
 
   useEffect(() => {
-    api.play(worldId).then(setState).catch((e) => setError(e.message));
+    api
+      .play(worldId)
+      .then((s) => {
+        setState(s);
+        setFreshAfter(s.messages.length ? s.messages[s.messages.length - 1].id : 0);
+      })
+      .catch((e) => setError(e.message));
     refreshSaves();
+    // Load the DM model now, so the first turn doesn't wait for it. Only say so if it's slow.
+    let done = false;
+    const slow = window.setTimeout(() => !done && setWarming("Loading the DM model in LM Studio…"), 700);
+    api
+      .warm("dm")
+      .then((r) => setWarming(r.status === "error" ? `The DM model didn't load: ${r.error}` : null))
+      .catch(() => setWarming(null))
+      .finally(() => {
+        done = true;
+        window.clearTimeout(slow);
+      });
+    return () => window.clearTimeout(slow);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId]);
+
+  // Coming back to the story from another panel shouldn't replay old dice.
+  useEffect(() => {
+    if (panel !== "story" && state?.messages.length) setFreshAfter(state.messages[state.messages.length - 1].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panel]);
+
+  // While the DM writes, show the narration as it arrives.
+  useEffect(() => {
+    if (!busy) {
+      setLive("");
+      setSettled([]);
+      return;
+    }
+    let stop = false;
+    const last = state?.messages.length ? state.messages[state.messages.length - 1].id : 0;
+    const tick = async () => {
+      while (!stop) {
+        try {
+          const r = await api.live(worldId, last);
+          if (!stop) {
+            const done = r.messages.filter((m) => m.kind !== "player");
+            setSettled(done);
+            // Once the narration is saved as a message, stop showing the draft of it.
+            setLive(done.some((m) => m.kind === "dm") ? "" : r.text);
+          }
+        } catch {
+          /* the next tick will try again */
+        }
+        await new Promise((ok) => window.setTimeout(ok, 300));
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+    };
+  }, [busy, worldId]);
 
   const loaded = (s: PlayState, slot: SaveSlot) => {
     setState(s);
@@ -58,6 +118,7 @@ export function Play({ worldId }: { worldId: string }) {
     setError(null);
     setPendingText(said ?? null);
     setNotice(null);
+    setRecap(false);
     try {
       setState(await fn());
       refreshSaves();
@@ -118,11 +179,15 @@ export function Play({ worldId }: { worldId: string }) {
         {panel === "story" && (
           <>
             <StoryLog
-              messages={state.messages}
+              messages={busy ? [...state.messages, ...settled.filter((m) => m.id > (state.messages.at(-1)?.id ?? 0))] : state.messages}
               character={state.character}
               pendingText={pendingText}
               busy={busy}
-              notice={notice}
+              notice={notice ?? warming}
+              live={live}
+              freshAfter={freshAfter}
+              recap={recap && state.messages.length > 1 ? recapText(state) : null}
+              day={state.clock.day}
               autos={autos}
               onRewind={busy ? undefined : rewind}
             />
@@ -259,6 +324,10 @@ function StoryLog({
   pendingText,
   busy,
   notice,
+  live,
+  freshAfter,
+  recap,
+  day,
   autos,
   onRewind,
 }: {
@@ -267,6 +336,10 @@ function StoryLog({
   pendingText: string | null;
   busy: string | null;
   notice: string | null;
+  live: string;
+  freshAfter: number;
+  recap: string | null;
+  day: number;
   autos: SaveSlot[];
   onRewind?: (slot: SaveSlot) => void;
 }) {
@@ -275,7 +348,7 @@ function StoryLog({
   const end = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, pendingText, busy]);
+  }, [messages.length, pendingText, busy, live]);
 
   return (
     <div className="story-log" aria-live="polite">
@@ -288,10 +361,17 @@ function StoryLog({
               m={m}
               name={character.name}
               first={i === 0}
+              fresh={m.id > freshAfter}
               onRewind={slot && onRewind ? () => onRewind(slot) : undefined}
             />
           );
         })}
+        {recap && (
+          <aside className="recap" aria-label="Previously">
+            <h3>Previously, by day {day}</h3>
+            <Paragraphs text={recap} />
+          </aside>
+        )}
         {notice && <p className="msg-mark msg-notice"><span>{notice}</span></p>}
         {pendingText && (
           <div className="msg msg-player">
@@ -299,14 +379,37 @@ function StoryLog({
             <p>{pendingText}</p>
           </div>
         )}
-        {busy && <p className="msg-waiting">{busy}</p>}
+        {busy && live && (
+          <div className="msg msg-dm msg-live">
+            <Paragraphs text={live} />
+          </div>
+        )}
+        {busy && <p className="msg-waiting">{live ? "Still writing…" : busy}</p>}
         <div ref={end} />
       </div>
     </div>
   );
 }
 
-function Message({ m, name, first, onRewind }: { m: PlayMessage; name: string; first: boolean; onRewind?: () => void }) {
+// What happened before, for a player coming back: the rolling summary of older events.
+// (Until there is one, the story log above already shows everything.)
+function recapText(s: PlayState): string | null {
+  return s.recap?.trim() || null;
+}
+
+function Message({
+  m,
+  name,
+  first,
+  fresh,
+  onRewind,
+}: {
+  m: PlayMessage;
+  name: string;
+  first: boolean;
+  fresh: boolean;
+  onRewind?: () => void;
+}) {
   switch (m.kind) {
     case "dm":
       return (
@@ -328,7 +431,7 @@ function Message({ m, name, first, onRewind }: { m: PlayMessage; name: string; f
         </div>
       );
     case "roll":
-      return <RollCard m={m} />;
+      return <RollCard m={m} fresh={fresh} />;
     case "companion":
       return (
         <div className="msg msg-player msg-companion">
@@ -339,7 +442,7 @@ function Message({ m, name, first, onRewind }: { m: PlayMessage; name: string; f
     case "combat":
       if (m.data.event === "start" || m.data.event === "end")
         return <p className={`msg-combat-mark ${m.data.status ?? "start"}`}>{m.text}</p>;
-      return <CombatLine m={m} />;
+      return <CombatLine m={m} fresh={fresh} />;
     case "reputation":
       return (
         <p className={`msg-mark msg-reputation ${m.data.change > 0 ? "up" : "down"}`}>
@@ -355,13 +458,14 @@ function Message({ m, name, first, onRewind }: { m: PlayMessage; name: string; f
   }
 }
 
-function RollCard({ m }: { m: PlayMessage }) {
+function RollCard({ m, fresh }: { m: PlayMessage; fresh: boolean }) {
   const { roll, check, success, natural } = m.data;
   const kept: number = roll.kept[0];
+  const rolling = useTumble(fresh, 20, kept);
   return (
-    <div className={`roll-card ${success ? "ok" : "fail"}`}>
-      <span className="d20" aria-hidden="true">
-        <span>{kept}</span>
+    <div className={`roll-card ${success ? "ok" : "fail"}${rolling.done ? "" : " rolling"}`}>
+      <span className={`d20${rolling.done ? "" : " tumbling"}`} aria-hidden="true">
+        <span>{rolling.face}</span>
       </span>
       <div>
         <div className="roll-what">
@@ -376,24 +480,62 @@ function RollCard({ m }: { m: PlayMessage }) {
           {natural === 1 && " · natural 1"}
         </div>
       </div>
-      <span className="verdict">{success ? "Success" : "Failure"}</span>
+      <span className="verdict">{rolling.done ? (success ? "Success" : "Failure") : ""}</span>
     </div>
   );
 }
 
-function CombatLine({ m }: { m: PlayMessage }) {
+// A short tumble of random faces before a fresh roll settles (skipped for reduced motion).
+function useTumble(fresh: boolean, sides: number, final: number) {
+  const still = !fresh || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const [face, setFace] = useState(still ? final : 1 + Math.floor(Math.random() * sides));
+  const [done, setDone] = useState(still);
+  useEffect(() => {
+    if (still) return;
+    const spin = window.setInterval(() => setFace(1 + Math.floor(Math.random() * sides)), 70);
+    const stop = window.setTimeout(() => {
+      window.clearInterval(spin);
+      setFace(final);
+      setDone(true);
+    }, 650);
+    return () => {
+      window.clearInterval(spin);
+      window.clearTimeout(stop);
+    };
+  }, [still, sides, final]);
+  return { face, done };
+}
+
+// Dice faces with the modifier laid out: [14] + 5 = 19.
+function DiceMath({ roll, extra }: { roll: { rolls: number[]; kept: number[]; modifier: number; total: number }; extra?: { kept: number[] } }) {
+  const faces = [...roll.kept, ...(extra?.kept ?? [])];
+  const total = roll.total + (extra ? faces.slice(roll.kept.length).reduce((a, b) => a + b, 0) : 0);
+  return (
+    <span className="dice-math num">
+      {faces.map((f, i) => (
+        <span key={i} className="die">
+          {f}
+        </span>
+      ))}
+      {roll.modifier !== 0 && <span className="mod">{roll.modifier > 0 ? `+ ${roll.modifier}` : `− ${Math.abs(roll.modifier)}`}</span>}
+      {(faces.length > 1 || roll.modifier !== 0) && <span className="eq">= {total}</span>}
+    </span>
+  );
+}
+
+function CombatLine({ m, fresh }: { m: PlayMessage; fresh: boolean }) {
   const d = m.data;
   if (d.type === "attack") {
     const mine = d.attacker_side === "party";
     return (
-      <p className={`msg-combat ${mine ? "mine" : "theirs"}`}>
-        <span className="who">{d.attacker}</span> → {d.target} with {d.attack_name}:{" "}
-        <span className="num">
-          {d.roll.total} vs AC {d.target_ac}
-        </span>{" "}
+      <p className={`msg-combat ${mine ? "mine" : "theirs"}${fresh ? " fresh" : ""}`}>
+        <span className="who">{d.attacker}</span> → {d.target} with {d.attack_name}: <DiceMath roll={d.roll} />{" "}
+        <span className="muted">vs AC {d.target_ac}</span>{" "}
         {d.hit ? (
           <>
-            <strong>{d.crit ? "critical hit" : "hit"}</strong> for <strong className="num">{d.damage_total}</strong>
+            <strong>{d.crit ? "critical hit" : "hit"}</strong> for{" "}
+            {d.damage ? <DiceMath roll={d.damage} extra={d.crit_extra} /> : null}{" "}
+            <strong className="num">{d.damage_total}</strong> damage
             {d.target_down && <span className="down"> · {d.target} falls</span>}
           </>
         ) : (

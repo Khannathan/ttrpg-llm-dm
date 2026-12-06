@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import time
+from typing import Literal
+
 from fastapi import APIRouter, Request
 
 from app.config import AppSettings
@@ -68,3 +71,18 @@ async def llm_status(request: Request) -> dict[str, Any]:
         for role, p in (("worldgen", settings.worldgen), ("dm", settings.dm))
     }
     return {"mode": "lmstudio", "reachable": True, "models": listing, "profiles": profiles}
+
+
+@router.post("/llm/warm")
+async def llm_warm(request: Request, role: Literal["dm", "worldgen"] = "dm") -> dict[str, Any]:
+    """Load a role's model ahead of time (the Play page asks for the DM when it opens)."""
+    llm = _state(request).llm
+    started = time.monotonic()
+    warm = getattr(llm, "warm", None)
+    if warm is None:
+        return {"status": "ready", "seconds": 0}
+    try:
+        status = await warm(role)
+    except LLMError as exc:
+        return {"status": "error", "error": str(exc), "seconds": round(time.monotonic() - started, 1)}
+    return {"status": status, "seconds": round(time.monotonic() - started, 1)}

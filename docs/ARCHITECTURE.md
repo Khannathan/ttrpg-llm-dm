@@ -288,12 +288,16 @@ Version 1 stages, one pull request each:
 
 Version 2 stages (plan approved December 2026), one pull request each:
 
-1. **Leveling up** (this stage): XP table to level 10 (`app/rules/leveling.py`), average or
+1. **Leveling up** (done): XP table to level 10 (`app/rules/leveling.py`), average or
    rolled hit points, proficiency by level, ability increases at 4 and 8 (a higher CON
    counts for every level), one generated class feature per level; companions level on
    their own and join at the player's level. All code, no model calls.
-   - Then a small speed and comfort PR: streamed narration, keep the DM model loaded,
-     "previously on" recap, action-worded suggestion chips, visible dice.
+   - Speed and comfort (this PR): the DM's narration streams as it's written (play
+     requests set `STREAM_SINK`; the model's JSON is read as it arrives and its
+     `narration` field goes to `GET /play/live`, which the UI polls along with the
+     messages the game has already settled, like a roll); the Play page loads the DM
+     model on open (`POST /api/llm/warm`); a "previously" recap from the rolling summary;
+     suggestion chips worded as actions; dice faces and modifiers in rolls and combat.
 2. **Abilities and spells**: generated class progressions; the model picks names, flavour,
    an effect template and a tier, code sets the numbers; slots, points or uses per ruleset
 3. **Deeper combat**: conditions, range bands, enemy specials, morale, boss phases, balance

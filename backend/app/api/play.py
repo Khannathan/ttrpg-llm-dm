@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.api.lore import _ready
 from app.api.worlds import _state
 from app.llm.client import LLMError
+from app.llm.structured import STREAM_SINK
 from app.play import saves, session
 from app.rules.dice import Dice
 from app.rules.leveling import LevelUpChoice
@@ -18,6 +19,8 @@ from app.rules.leveling import LevelUpChoice
 router = APIRouter(prefix="/api/worlds/{world_id}/play", tags=["play"])
 dice = Dice()
 _locks: dict[str, asyncio.Lock] = {}
+# The narration the DM is writing right now, per world, for the UI to show as it arrives.
+_live: dict[str, str] = {}
 
 
 class StartRequest(BaseModel):
@@ -49,12 +52,29 @@ async def _run(world_id: str, coro_fn, store=None, before: str = "") -> dict[str
     async with lock:
         if before and store is not None:
             saves.autosave(store, before)
+        _live[world_id] = ""
+        token = STREAM_SINK.set(lambda text: _live.__setitem__(world_id, text))
         try:
             return await coro_fn()
         except session.PlayError as exc:
             raise HTTPException(400, str(exc)) from exc
         except LLMError as exc:
             raise HTTPException(502, f"The DM couldn't answer: {exc}") from exc
+        finally:
+            STREAM_SINK.reset(token)
+            _live.pop(world_id, None)
+
+
+@router.get("/live")
+def live(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
+    """What the DM has written so far in the answer it's working on, and with ``after``,
+    the messages the game has already settled (a roll, combat blows) while it writes."""
+    lock = _locks.get(world_id)
+    writing = bool(lock and lock.locked())
+    messages = []
+    if after and writing:
+        messages = _ready(request, world_id).list_messages(after_id=after, limit=100)
+    return {"writing": writing, "text": _live.get(world_id, ""), "messages": messages}
 
 
 def _clip(text: str, n: int = 70) -> str:
