@@ -349,7 +349,9 @@ def test_rest_heals_and_passes_a_day(game):
     )
     state = client.post(f"/api/worlds/{wid}/play/rest").json()
     assert state["character"]["hp"] == state["character"]["max_hp"]
-    assert state["clock"]["day"] == 2 and state["messages"][-1]["kind"] == "rest"
+    # The rest note, then possibly news of the world (which ticks on each rest).
+    after = [m["kind"] for m in state["messages"]][-2:]
+    assert state["clock"]["day"] == 2 and "rest" in after and set(after) <= {"rest", "news", "dm"}
 
 
 def test_the_dm_reveals_codex_entries(game):

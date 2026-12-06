@@ -3,13 +3,14 @@ import { api, type Entity, type Hex, type LoreEntry, type PlayState, type RouteP
 import { Chronicle, useJob } from "../components/Chronicle";
 import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
+import { Editor } from "../components/Editor";
 import { HexMap, TERRAIN_NAMES } from "../components/HexMap";
 import { Play } from "../components/Play";
 import { go } from "../router";
 import { key } from "../hex";
 import { Markdown, Paragraphs } from "../md";
 
-type Tab = "play" | "map" | "story" | "codex" | "characters";
+type Tab = "play" | "map" | "story" | "codex" | "characters" | "edit";
 
 export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; sub?: string }) {
   const [world, setWorld] = useState<WorldDetail | null>(null);
@@ -85,6 +86,7 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
               ["story", "Story"],
               ["codex", "Codex"],
               ["characters", "Characters"],
+              ["edit", "Edit"],
             ] as [Tab, string][]
           ).map(([t, label]) => (
             <a key={t} className="tab" href={`#/world/${worldId}/${t}`} aria-current={tab === t ? "page" : undefined}>
@@ -98,6 +100,7 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
       {tab === "story" && <StoryTab world={world} />}
       {tab === "codex" && <Codex worldId={worldId} />}
       {tab === "characters" && <Characters key={sub ?? "list"} worldId={worldId} sub={sub} />}
+      {tab === "edit" && <Editor worldId={worldId} sub={sub} />}
     </>
   );
 }

@@ -12,6 +12,7 @@ Tables
                 and other humans when multiplayer arrives
 - ``messages``  the play log shown to the player: their actions, DM narration, rolls, combat
 - ``events``    append-only game log; later stages use it for turns, saves and rewind
+- ``edits``     the world editor's history: what each edit changed, so any edit can be undone
 
 The folder per world leaves room for save slots and generated images next to the db.
 """
@@ -100,6 +101,16 @@ CREATE TABLE IF NOT EXISTS messages (
     data       TEXT NOT NULL DEFAULT '{}',
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS edits (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    action   TEXT NOT NULL,
+    target   TEXT NOT NULL,
+    label    TEXT NOT NULL,
+    before   TEXT NOT NULL,
+    after    TEXT NOT NULL,
+    saved_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS edits_target ON edits(target);
 CREATE TABLE IF NOT EXISTS events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     turn       INTEGER NOT NULL,
@@ -191,6 +202,10 @@ class WorldStore:
                 rows = db.execute("SELECT * FROM entities ORDER BY kind, created_at, rowid")
             return [_entity(r) for r in rows.fetchall()]
 
+    def delete_entity(self, entity_id: str) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM entities WHERE id=?", (entity_id,))
+
     def clear_entities(self, kind: str) -> None:
         with self._conn() as db:
             db.execute("DELETE FROM entities WHERE kind=?", (kind,))
@@ -206,6 +221,34 @@ class WorldStore:
                    VALUES(:col, :row, :terrain, :elevation, :region_id, :feature_id, :road)""",
                 hexes,
             )
+            db.executemany(
+                "INSERT INTO roads(from_id, to_id, path) VALUES(?, ?, ?)",
+                [(r["from_id"], r["to_id"], json.dumps(r["path"])) for r in roads],
+            )
+
+    def get_hexes(self, cells: list[tuple[int, int]]) -> list[dict[str, Any]]:
+        if not cells:
+            return []
+        with self._conn() as db:
+            rows = []
+            for c, r in cells:
+                row = db.execute("SELECT * FROM hexes WHERE col=? AND row=?", (c, r)).fetchone()
+                if row:
+                    rows.append({**dict(row), "road": bool(row["road"])})
+        return rows
+
+    def put_hexes(self, hexes: list[dict[str, Any]]) -> None:
+        """Write some cells back (the editor's painting and its undo)."""
+        with self._conn() as db:
+            db.executemany(
+                """UPDATE hexes SET terrain=:terrain, elevation=:elevation, region_id=:region_id,
+                   feature_id=:feature_id, road=:road WHERE col=:col AND row=:row""",
+                [{**h, "road": int(bool(h["road"]))} for h in hexes],
+            )
+
+    def set_roads(self, roads: list[dict[str, Any]]) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM roads")
             db.executemany(
                 "INSERT INTO roads(from_id, to_id, path) VALUES(?, ?, ?)",
                 [(r["from_id"], r["to_id"], json.dumps(r["path"])) for r in roads],
@@ -332,6 +375,45 @@ class WorldStore:
         with self._conn() as db:
             db.execute("DELETE FROM lore WHERE source=?", (source,))
 
+    def put_lore_row(self, entry: dict[str, Any]) -> None:
+        """Put back an entry exactly as it was (undoing a delete in the editor)."""
+        with self._conn() as db:
+            db.execute(
+                """INSERT OR REPLACE INTO lore(id, title, category, body, entity_id, source, discovered, tags,
+                   created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    entry["id"], entry["title"], entry["category"], entry["body"], entry.get("entity_id"),
+                    entry["source"], int(entry.get("discovered", True)), json.dumps(entry.get("tags") or []),
+                    entry.get("created_at") or time.time(), time.time(),
+                ),
+            )
+
+    # ---- world editor history ------------------------------------------------
+
+    def log_edit(self, action: str, target: str, label: str, before: Any, after: Any) -> int:
+        with self._conn() as db:
+            cur = db.execute(
+                "INSERT INTO edits(action, target, label, before, after, saved_at) VALUES(?, ?, ?, ?, ?, ?)",
+                (action, target, label, json.dumps(before), json.dumps(after), time.time()),
+            )
+            return int(cur.lastrowid)
+
+    def list_edits(self, target: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM edits"
+        args: list[Any] = []
+        if target:
+            sql += " WHERE target=?"
+            args.append(target)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(limit)
+        with self._conn() as db:
+            return [_edit(r) for r in db.execute(sql, args).fetchall()]
+
+    def get_edit(self, edit_id: int) -> dict[str, Any] | None:
+        with self._conn() as db:
+            row = db.execute("SELECT * FROM edits WHERE id=?", (edit_id,)).fetchone()
+        return _edit(row) if row else None
+
     # ---- characters ----------------------------------------------------------
 
     def put_character(self, name: str, data: dict[str, Any], owner: str = "player", character_id: str | None = None) -> str:
@@ -442,6 +524,18 @@ def _lore(row: sqlite3.Row) -> dict[str, Any]:
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "revisions": row["revisions"] if "revisions" in row.keys() else 0,
+    }
+
+
+def _edit(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "action": row["action"],
+        "target": row["target"],
+        "label": row["label"],
+        "before": json.loads(row["before"]),
+        "after": json.loads(row["after"]),
+        "saved_at": row["saved_at"],
     }
 
 
