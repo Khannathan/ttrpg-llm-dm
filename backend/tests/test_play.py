@@ -65,7 +65,7 @@ def test_budget_downgrades_and_caps():
     assert tiers([{"name": "Ogre", "threat": "standard", "count": 1}], health=0.3) == [
         "minion"
     ]
-    assert len(tiers([{"name": "Rat", "threat": "minion", "count": 6}], level=4)) >= 5
+    assert len(tiers([{"name": "Rat", "threat": "minion", "count": 6}], level=4)) >= 4
     # Unknown tiers fall back to standard.
     assert (
         cmb.fit_budget([{"name": "X", "threat": "god", "count": 1}], 1)[0]["threat"]

@@ -8,10 +8,12 @@ start and the end, which keeps fights fast on a local model.
 
 from __future__ import annotations
 
+import random
 import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from app.play import tactics as tac
 from app.rules import abilities as abl
 from app.rules.dice import Dice
 from app.rules.items import average, equipped, weapon_profile
@@ -22,14 +24,15 @@ Threat = Literal["minion", "standard", "elite", "boss"]
 THREATS: dict[str, dict[str, Any]] = {
     "minion": {"hp": 5, "ac": 11, "attack": 2, "damage": "1d4", "init": 1, "xp": 25},
     "standard": {"hp": 10, "ac": 12, "attack": 3, "damage": "1d6+1", "init": 2, "xp": 50},
-    "elite": {"hp": 25, "ac": 13, "attack": 4, "damage": "1d8+2", "init": 2, "xp": 100},
-    "boss": {"hp": 45, "ac": 14, "attack": 5, "damage": "2d6+3", "init": 3, "xp": 200},
+    "elite": {"hp": 25, "ac": 13, "attack": 4, "damage": "1d8+2", "init": 2, "xp": 175},
+    "boss": {"hp": 32, "ac": 14, "attack": 5, "damage": "2d6+3", "init": 3, "xp": 250},
 }  # fmt: skip
 TIER_ORDER = ["minion", "standard", "elite", "boss"]
 SAVE_BONUS = {"minion": 0, "standard": 1, "elite": 3, "boss": 5}
 XP_BUDGET_PER_LEVEL = 75  # per party member: a "hard" fight for a lone level 1 hero
-CROWD_FACTOR = 0.2  # each enemy past the first makes the fight this much harder
+CROWD_FACTOR = 0.25  # each enemy past the first makes the fight this much harder
 MAX_ENEMIES = 6
+COST_PER_LEVEL = 0.2
 
 
 @dataclass
@@ -55,14 +58,31 @@ class Combatant:
     potions: int = 0
     potion_heal: str = "2d4+2"
     potions_used: int = 0
-    powers: list[dict[str, Any]] = field(default_factory=list)  # usable abilities, numbers worked out
-    resources: dict[str, Any] = field(default_factory=dict)  # slots, points or uses left
+    powers: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # usable abilities, numbers worked out
+    resources: dict[str, Any] = field(
+        default_factory=dict
+    )  # slots, points or uses left
     ward: int = 0  # temporary hit points
     save_bonus: int = 0
+    saves: dict[str, int] = field(default_factory=dict)  # per ability, for heroes
+    conditions: list[dict[str, Any]] = field(default_factory=list)  # {"name", "rounds"}
+    band: Literal["front", "back"] = "front"  # archers and casters hang back
+    engaged_by: str | None = None  # the melee foe on this hero (ranged attacks suffer)
+    special: dict[str, Any] | None = None
+    phase: int = 1  # bosses fight harder once bloodied
+    out: str = ""  # "fled" or "surrendered": out of the fight but not dead
+    morale_checked: bool = False
+    started: bool = False  # start-of-turn effects done
+    attacks: int = 1  # weapon swings per Attack action
 
     @property
     def alive(self) -> bool:
-        return self.hp > 0
+        return self.hp > 0 and not self.out
+
+    def has(self, condition: str) -> bool:
+        return any(c["name"] == condition for c in self.conditions)
 
 
 @dataclass
@@ -74,6 +94,8 @@ class Combat:
     round: int = 1
     status: Literal["active", "victory", "defeat", "fled"] = "active"
     log: list[dict[str, Any]] = field(default_factory=list)
+    start_enemies: int = 0
+    leader_down: bool = False
 
     # ---- (de)serialisation -------------------------------------------------
 
@@ -90,6 +112,8 @@ class Combat:
             round=d["round"],
             status=d["status"],
             log=d.get("log", []),
+            start_enemies=d.get("start_enemies", 0),
+            leader_down=d.get("leader_down", False),
         )
 
     # ---- helpers -----------------------------------------------------------
@@ -106,7 +130,11 @@ class Combat:
 
     @property
     def xp_total(self) -> int:
-        return sum(c.xp for c in self.combatants if c.side == "enemy" and not c.alive)
+        total = 0
+        for c in self.combatants:
+            if c.side == "enemy" and not c.alive:
+                total += c.xp // 2 if c.out == "fled" else c.xp
+        return total
 
 
 # ---- building an encounter ------------------------------------------------------
@@ -163,14 +191,22 @@ def innate_attack(sheet: dict[str, Any]) -> dict[str, Any]:
 
 
 def fit_budget(
-    specs: list[dict[str, Any]], level: int, party_size: int = 1, health: float = 1.0
+    specs: list[dict[str, Any]],
+    level: int,
+    party_size: int = 1,
+    health: float = 1.0,
+    scale: float = 1.0,
 ) -> list[dict[str, Any]]:
     """Downgrade or drop enemies until the fight is survivable for the party.
 
     The DM picks *what* attacks; the code decides *how much*. Numbers count: two foes are
     harder than one of twice the XP, and a wounded party gets an easier fight.
     """
-    budget = XP_BUDGET_PER_LEVEL * level * party_size * max(0.4, min(1.0, health))
+    # Foes grow with the party (see start_combat), so each one costs more at higher levels.
+    power = 1 + COST_PER_LEVEL * (level - 1)
+    budget = (
+        XP_BUDGET_PER_LEVEL * level * party_size * max(0.4, min(1.0, health)) * scale
+    )
     specs = [
         dict(s, threat=s.get("threat") if s.get("threat") in THREATS else "standard")
         for s in specs
@@ -184,8 +220,10 @@ def fit_budget(
     expanded = expanded[:MAX_ENEMIES]
 
     def cost() -> float:
-        return sum(THREATS[e["threat"]]["xp"] for e in expanded) * (
-            1 + CROWD_FACTOR * (len(expanded) - 1)
+        return (
+            sum(THREATS[e["threat"]]["xp"] for e in expanded)
+            * power
+            * (1 + CROWD_FACTOR * (len(expanded) - 1))
         )
 
     while cost() > budget and expanded:
@@ -231,7 +269,58 @@ def _party_member(sheet: dict[str, Any], cid: str, controlled: str) -> Combatant
         ],
         resources={**(sheet.get("resources") or {}), "fight_used": []},
         save_bonus=sheet["proficiency_bonus"],
+        saves=dict(sheet.get("saving_throws") or {}),
+        attacks=attacks_per_action(sheet),
     )
+
+
+HIT_ODDS = 0.65  # a typical chance to hit, for the companion AI's sums
+EXTRA_ATTACK_ROLES = ("martial", "skirmisher", "hybrid")
+EXTRA_ATTACK_LEVEL = 5
+
+
+def attacks_per_action(sheet: dict[str, Any]) -> int:
+    """Fighters learn to strike twice: weapon roles get a second swing at level 5."""
+    role = sheet.get("class_role") or "martial"
+    level = int(sheet.get("level", 1))
+    return 2 if role in EXTRA_ATTACK_ROLES and level >= EXTRA_ATTACK_LEVEL else 1
+
+
+def _weapon_attacks(
+    dice: Dice,
+    combat: Combat,
+    actor: Combatant,
+    target: Combatant,
+    disadvantage: bool = False,
+    swings: int | None = None,
+) -> None:
+    """The Attack action: each extra swing goes to the same foe, or the next one in reach."""
+    for swing in range(actor.attacks if swings is None else swings):
+        if swing or not target.alive:
+            if not target.alive:
+                foes = [
+                    f for f in combat.living("enemy") if reachable(combat, actor, f)
+                ]
+                if not foes:
+                    return
+                target = min(foes, key=lambda f: (f.hp, f.ac))
+            disadvantage = False  # only the charging blow is clumsy
+        _attack(dice, combat, actor, target, disadvantage=disadvantage)
+
+
+DIFFICULTY = {"story": 0.7, "normal": 1.0, "hard": 1.35}
+HP_PER_LEVEL = (
+    0.25  # foes get tougher with the party, but the budget also buys more of them
+)
+
+
+def _scaled_damage(expr: str, level: int) -> str:
+    """Foes hit a little harder as the party levels: +1 damage every 2 levels."""
+    extra = (level - 1) // 2
+    if not extra:
+        return expr
+    dice_part, _, flat = expr.partition("+")
+    return f"{dice_part}+{int(flat or 0) + extra}"
 
 
 def start_combat(
@@ -239,14 +328,22 @@ def start_combat(
     character: dict[str, Any],
     enemy_specs: list[dict[str, Any]],
     allies: list[dict[str, Any]] | None = None,
+    difficulty: str = "normal",
 ) -> Combat:
     """Start a fight: the player's hero, any companions (run by code), and the foes."""
     allies = [a for a in (allies or []) if a.get("hp", 0) > 0]
     level = int(character.get("level", 1))
     party = [character, *allies]
     health = sum(m["hp"] for m in party) / max(1, sum(m["max_hp"] for m in party))
-    enemies = fit_budget(enemy_specs, level, party_size=len(party), health=health)
-    scale = 1 + 0.5 * (level - 1)
+    enemies = fit_budget(
+        enemy_specs,
+        level,
+        party_size=len(party),
+        health=health,
+        scale=DIFFICULTY.get(difficulty, 1.0),
+    )
+    rng = getattr(dice, "rng", None) or random.Random()
+    scale = 1 + HP_PER_LEVEL * (level - 1)
     combatants = [_party_member(character, "pc", "player")]
     combatants += [_party_member(a, f"ally{i + 1}", "ai") for i, a in enumerate(allies)]
     names: dict[str, int] = {}
@@ -263,13 +360,21 @@ def start_combat(
                 hp=hp,
                 max_hp=hp,
                 ac=t["ac"] + (level - 1) // 4,
-                attack_bonus=t["attack"] + (level - 1) // 4,
-                damage=t["damage"],
+                attack_bonus=t["attack"] + (level - 1) // 3,
+                damage=_scaled_damage(t["damage"], level),
                 attack_name=spec.get("attack_name") or "an attack",
                 init_bonus=t["init"],
                 threat=spec["threat"],
                 xp=t["xp"],
                 save_bonus=SAVE_BONUS[spec["threat"]] + (level - 1) // 4,
+                band="back" if spec.get("ranged") else "front",
+                special=tac.pick_special(
+                    rng,
+                    spec["threat"],
+                    spec.get("attack_name") or "",
+                    spec.get("description", ""),
+                    level,
+                ),
                 ranged=bool(spec.get("ranged")),
                 description=spec.get("description", ""),
             )
@@ -281,7 +386,11 @@ def start_combat(
             seen[c.name] = seen.get(c.name, 0) + 1
             c.name = f"{c.name} {seen[c.name]}"
 
-    combat = Combat(id=uuid.uuid4().hex[:8], combatants=combatants)
+    combat = Combat(
+        id=uuid.uuid4().hex[:8],
+        combatants=combatants,
+        start_enemies=sum(c.side == "enemy" for c in combatants),
+    )
     rolls = []
     for c in combatants:
         r = dice.d20(c.init_bonus)
@@ -304,11 +413,87 @@ def start_combat(
 # ---- resolving turns ---------------------------------------------------------------
 
 
+def _attack_mods(
+    combat: Combat, attacker: Combatant, target: Combatant, ranged: bool
+) -> tuple[bool, bool]:
+    """Advantage and disadvantage from conditions, dodging and who's in melee with whom."""
+    adv = any(target.has(c) for c in tac.TARGET_ADVANTAGE)
+    dis = target.dodging or any(attacker.has(c) for c in tac.ATTACK_DISADVANTAGE)
+    if target.has("prone"):
+        if ranged:
+            dis = True
+        else:
+            adv = True
+    if ranged:
+        if attacker.side == "party" and attacker.engaged_by:
+            foe = next(
+                (c for c in combat.combatants if c.id == attacker.engaged_by), None
+            )
+            dis = dis or bool(foe and foe.alive)
+        elif attacker.side == "enemy" and attacker.band == "front" and attacker.ranged:
+            dis = True  # someone charged the archer
+    return adv, dis
+
+
+def _save(
+    dice: Dice, c: Combatant, ability: str, dc: int
+) -> tuple[dict[str, Any], bool]:
+    if ability in ("STR", "DEX") and any(c.has(x) for x in tac.FAIL_PHYSICAL_SAVES):
+        return {
+            "expression": "",
+            "rolls": [],
+            "kept": [],
+            "modifier": 0,
+            "total": 0,
+            "detail": "stunned: fails",
+        }, False
+    bonus = c.saves.get(ability, c.save_bonus) if c.saves else c.save_bonus
+    roll = dice.d20(bonus)
+    return roll.to_dict(), roll.total >= dc
+
+
+def _afflict(c: Combatant, name: str, rounds: int | None = None) -> None:
+    rounds = rounds or tac.duration(name)
+    for existing in c.conditions:
+        if existing["name"] == name:
+            existing["rounds"] = max(existing["rounds"], rounds)
+            return
+    c.conditions.append({"name": name, "rounds": rounds})
+
+
+def _rider(
+    dice: Dice,
+    combat: Combat,
+    source: Combatant,
+    target: Combatant,
+    entry: dict[str, Any],
+) -> None:
+    """A foe's on-hit special: the target saves or suffers the condition."""
+    sp = source.special
+    if not sp or sp["kind"] != "rider" or not target.alive:
+        return
+    save, ok = _save(dice, target, sp["save"], sp["dc"])
+    entry["rider"] = {
+        "label": sp["label"],
+        "condition": sp["condition"],
+        "save": save,
+        "dc": sp["dc"],
+        "saved": ok,
+    }
+    if not ok:
+        _afflict(target, sp["condition"])
+
+
 def _attack(
-    dice: Dice, combat: Combat, attacker: Combatant, target: Combatant
+    dice: Dice,
+    combat: Combat,
+    attacker: Combatant,
+    target: Combatant,
+    disadvantage: bool = False,
 ) -> dict[str, Any]:
-    disadvantage = target.dodging
-    roll = dice.d20(attacker.attack_bonus, disadvantage=disadvantage)
+    adv, dis = _attack_mods(combat, attacker, target, attacker.ranged)
+    dis = dis or disadvantage
+    roll = dice.d20(attacker.attack_bonus, advantage=adv, disadvantage=dis)
     natural = roll.total - attacker.attack_bonus
     crit = natural == 20
     hit = crit or (natural != 1 and roll.total >= target.ac)
@@ -322,8 +507,11 @@ def _attack(
         "target_ac": target.ac,
         "hit": hit,
         "crit": crit,
-        "disadvantage": disadvantage,
+        "disadvantage": dis and not adv,
+        "advantage": adv and not dis,
     }
+    if attacker.side == "enemy" and not attacker.ranged and target.side == "party":
+        target.engaged_by = attacker.id
     if hit:
         dmg = dice.roll(attacker.damage)
         total = dmg.total
@@ -332,7 +520,7 @@ def _attack(
             total += extra.total
             entry["crit_extra"] = extra.to_dict()
         total = max(1, total)
-        absorbed = _hurt(target, total)
+        absorbed = _hurt(combat, target, total)
         entry.update(
             damage=dmg.to_dict(),
             damage_total=total,
@@ -341,15 +529,24 @@ def _attack(
         )
         if absorbed:
             entry["absorbed"] = absorbed
+        if attacker.side == "enemy":
+            _rider(dice, combat, attacker, target, entry)
     combat.log.append(entry)
     return entry
 
 
-def _hurt(target: Combatant, amount: int) -> int:
+def _hurt(combat: Combat | None, target: Combatant, amount: int) -> int:
     """Take damage, the ward first. Returns how much the ward soaked up."""
     absorbed = min(target.ward, amount)
     target.ward -= absorbed
     target.hp = max(0, target.hp - (amount - absorbed))
+    if (
+        combat is not None
+        and target.hp == 0
+        and target.side == "enemy"
+        and target.threat in ("elite", "boss")
+    ):
+        combat.leader_down = True
     return absorbed
 
 
@@ -360,7 +557,9 @@ def usable_powers(actor: Combatant) -> list[dict[str, Any]]:
     return [p for p in actor.powers if abl.can_use(p, actor.resources)[0]]
 
 
-def _targets(combat: Combat, actor: Combatant, power: dict[str, Any], target_id: str | None) -> list[Combatant]:
+def _targets(
+    combat: Combat, actor: Combatant, power: dict[str, Any], target_id: str | None
+) -> list[Combatant]:
     friendly = power["effect"] in ("heal", "shield")
     pool = combat.living("party" if friendly else "enemy")
     if not pool:
@@ -374,11 +573,30 @@ def _targets(combat: Combat, actor: Combatant, power: dict[str, Any], target_id:
         chosen = next((c for c in pool if c.id == target_id), None)
         if chosen is None:
             raise ValueError("Pick a living target for that")
+        if power["effect"] == "strike" and not reachable(combat, actor, chosen):
+            raise ValueError(f"{chosen.name} is behind the line; charge to reach them")
         return [chosen]
-    return [actor] if friendly else [pool[0]]
+    if friendly:
+        return [actor]
+    if power["effect"] == "strike":
+        return [next((c for c in pool if reachable(combat, actor, c)), pool[0])]
+    return [pool[0]]
 
 
-def use_power(dice: Dice, combat: Combat, actor: Combatant, power_id: str, target_id: str | None = None) -> dict[str, Any]:
+def reachable(combat: Combat, actor: Combatant, target: Combatant) -> bool:
+    """Melee can't reach foes standing back while others hold the front line."""
+    if actor.ranged or target.band == "front":
+        return True
+    return not any(c.band == "front" for c in combat.living("enemy"))
+
+
+def use_power(
+    dice: Dice,
+    combat: Combat,
+    actor: Combatant,
+    power_id: str,
+    target_id: str | None = None,
+) -> dict[str, Any]:
     """Resolve one ability. Spends its cost, rolls everything, logs one entry."""
     power = next((p for p in actor.powers if p["id"] == power_id), None)
     if power is None:
@@ -397,23 +615,40 @@ def use_power(dice: Dice, combat: Combat, actor: Combatant, power_id: str, targe
     }
     for t in targets:
         hit: dict[str, Any] = {"name": t.name}
+        landed = False
         if power["effect"] == "attack":
-            roll = dice.d20(n["bonus"], disadvantage=t.dodging)
+            adv, dis = _attack_mods(combat, actor, t, ranged=True)
+            roll = dice.d20(n["bonus"], advantage=adv, disadvantage=dis)
             natural = roll.total - n["bonus"]
             ok = natural == 20 or (natural != 1 and roll.total >= t.ac)
             hit.update(roll=roll.to_dict(), ac=t.ac, hit=ok, crit=natural == 20)
             if ok:
+                landed = True
                 dmg = dice.roll(n["dice"])
-                total = dmg.total + (dice.roll(n["dice"].split("+")[0].split("-")[0]).total if natural == 20 else 0)
-                hit.update(damage=dmg.to_dict(), damage_total=max(1, total), absorbed=_hurt(t, max(1, total)))
+                total = dmg.total + (
+                    dice.roll(n["dice"].split("+")[0].split("-")[0]).total
+                    if natural == 20
+                    else 0
+                )
+                hit.update(
+                    damage=dmg.to_dict(),
+                    damage_total=max(1, total),
+                    absorbed=_hurt(combat, t, max(1, total)),
+                )
         elif power["effect"] == "blast":
-            save = dice.d20(t.save_bonus)
-            saved = save.total >= n["dc"]
+            save, saved = _save(dice, t, n["save"], n["dc"])
             dmg = dice.roll(n["dice"])
             total = dmg.total // 2 if saved else dmg.total
-            hit.update(save=save.to_dict(), dc=n["dc"], saved=saved, damage=dmg.to_dict(), damage_total=total)
+            hit.update(
+                save=save,
+                dc=n["dc"],
+                saved=saved,
+                damage=dmg.to_dict(),
+                damage_total=total,
+            )
+            landed = not saved
             if total:
-                hit["absorbed"] = _hurt(t, total)
+                hit["absorbed"] = _hurt(combat, t, total)
         elif power["effect"] == "heal":
             roll = dice.roll(n["dice"])
             healed = min(roll.total, t.max_hp - t.hp)
@@ -427,9 +662,12 @@ def use_power(dice: Dice, combat: Combat, actor: Combatant, power_id: str, targe
             blow = _attack(dice, combat, actor, t)
             combat.log.remove(blow)
             if blow["hit"]:
+                landed = True
                 extra = dice.roll(n["extra"])
-                bonus = extra.total + (dice.roll(n["extra"]).total if blow["crit"] else 0)
-                absorbed = _hurt(t, bonus)
+                bonus = extra.total + (
+                    dice.roll(n["extra"]).total if blow["crit"] else 0
+                )
+                absorbed = _hurt(combat, t, bonus)
                 blow.update(
                     extra=extra.to_dict(),
                     damage_total=blow["damage_total"] + bonus,
@@ -438,20 +676,43 @@ def use_power(dice: Dice, combat: Combat, actor: Combatant, power_id: str, targe
                     absorbed=blow.get("absorbed", 0) + absorbed,
                 )
             hit.update(blow=blow)
+        cond = power.get("condition")
+        if landed and cond in tac.CONDITIONS and t.alive:
+            if power["effect"] == "blast":
+                _afflict(t, cond)
+                hit["condition"] = cond
+            else:  # a hit: the target gets a save to shrug it off
+                save, ok = _save(dice, t, "CON", n["dc"])
+                hit["rider"] = {
+                    "condition": cond,
+                    "save": save,
+                    "dc": n["dc"],
+                    "saved": ok,
+                }
+                if not ok:
+                    _afflict(t, cond)
         hit["down"] = t.side == "enemy" and not t.alive
         entry["targets"].append(hit)
     combat.log.append(entry)
+    if power["effect"] == "strike" and actor.attacks > 1 and targets:
+        # A strike is the first swing of the Attack action; the rest still follow.
+        _weapon_attacks(dice, combat, actor, targets[0], swings=actor.attacks - 1)
     return entry
 
 
-def _best_power(actor: Combatant, combat: Combat) -> tuple[dict[str, Any], str | None] | None:
+def _best_power(
+    actor: Combatant, combat: Combat
+) -> tuple[dict[str, Any], str | None] | None:
     """A companion's choice: heal the badly hurt, else the strongest attack worth spending on."""
     usable = usable_powers(actor)
     hurt = [c for c in combat.living("party") if c.hp <= c.max_hp * 0.4]
     heals = [p for p in usable if p["effect"] == "heal"]
     if hurt and heals:
         target = min(hurt, key=lambda c: c.hp / c.max_hp)
-        return max(heals, key=lambda p: p["tier"]), target.id
+        best = max(heals, key=lambda p: average(p["n"]["dice"]))
+        # A trickle of healing on a big hero only wastes the turn; hitting back does more.
+        if average(best["n"]["dice"]) >= target.max_hp * 0.2:
+            return best, target.id
     foes = combat.living("enemy")
     if not foes:
         return None
@@ -461,16 +722,21 @@ def _best_power(actor: Combatant, combat: Combat) -> tuple[dict[str, Any], str |
         attacks = [p for p in attacks if int(p["tier"]) == 0]
     if not attacks:
         return None
-    if len(foes) >= 2:
-        areas = [p for p in attacks if p.get("area")]
-        if areas:
-            attacks = areas
-    choice = max(attacks, key=lambda p: (int(p["tier"]), p["effect"] != "strike"))
-    if (
-        int(choice["tier"]) == 0
-        and choice["effect"] != "strike"
-        and average(choice["n"]["dice"]) < average(actor.damage)
-    ):
+    weapon = average(actor.damage) * HIT_ODDS
+
+    def value(p: dict[str, Any]) -> float:
+        """Rough expected damage this turn, to compare with simply swinging."""
+        n = p["n"]
+        if p["effect"] == "strike":
+            return weapon * actor.attacks + average(n["extra"]) * HIT_ODDS
+        hits = min(len(foes), 3) if p.get("area") else 1
+        odds = (
+            0.75 if p["effect"] == "blast" else HIT_ODDS
+        )  # a saved blast still halves
+        return average(n["dice"]) * odds * hits
+
+    choice = max(attacks, key=lambda p: (value(p), -int(p["tier"])))
+    if value(choice) <= weapon * actor.attacks:
         return None  # their weapon does better
     target = min(foes, key=lambda f: (f.hp, f.ac))
     return choice, target.id
@@ -494,8 +760,153 @@ def _next_turn(combat: Combat) -> None:
             return
 
 
+def _shaken(combat: Combat) -> bool:
+    """The foes' nerve breaks once half of them are gone or their leader falls."""
+    if combat.start_enemies < 2:
+        return False
+    living = len(combat.living("enemy"))
+    return combat.leader_down or living <= combat.start_enemies // 2
+
+
+def _begin_turn(dice: Dice, combat: Combat, actor: Combatant) -> bool:
+    """Start-of-turn effects. Returns False if the actor can't act this turn."""
+    actor.dodging = False  # dodge lasts until your next turn
+    if actor.has("prone"):
+        actor.conditions = [c for c in actor.conditions if c["name"] != "prone"]
+        combat.log.append(
+            {
+                "type": "condition_end",
+                "actor": actor.name,
+                "condition": "prone",
+                "text": "stands up",
+            }
+        )
+    if actor.has("burning"):
+        roll = dice.roll("1d6")
+        _hurt(combat, actor, roll.total)
+        combat.log.append(
+            {
+                "type": "burn",
+                "actor": actor.name,
+                "roll": roll.to_dict(),
+                "down": not actor.alive,
+            }
+        )
+        if not actor.alive:
+            return False
+    if actor.side == "enemy":
+        if (
+            actor.threat == "boss"
+            and actor.phase == 1
+            and actor.hp <= actor.max_hp // 2
+        ):
+            actor.phase = 2
+            actor.attack_bonus += 2
+            if actor.special:
+                actor.special["ready"] = True
+            combat.log.append({"type": "phase", "actor": actor.name})
+        sp = actor.special
+        if sp and sp["kind"] == "active" and not sp["ready"]:
+            r = dice.roll("1d6")
+            sp["ready"] = r.total >= 5
+        if actor.threat != "boss" and not actor.morale_checked and _shaken(combat):
+            actor.morale_checked = True
+            roll = dice.d20(actor.save_bonus)
+            dc = tac.morale_dc(combat.leader_down)
+            if roll.total < dc:
+                rng = getattr(dice, "rng", None) or random.Random()
+                actor.out = (
+                    "fled"
+                    if actor.threat == "minion" or rng.random() < 0.5
+                    else "surrendered"
+                )
+            combat.log.append(
+                {
+                    "type": "morale",
+                    "actor": actor.name,
+                    "roll": roll.to_dict(),
+                    "dc": dc,
+                    "result": actor.out or "holds",
+                }
+            )
+            if actor.out:
+                return False
+    if actor.has("stunned"):
+        combat.log.append({"type": "stunned", "actor": actor.name})
+        return False
+    return True
+
+
+def _end_turn(combat: Combat, actor: Combatant) -> None:
+    actor.started = False
+    kept = []
+    for c in actor.conditions:
+        c["rounds"] -= 1
+        if c["rounds"] > 0:
+            kept.append(c)
+        else:
+            combat.log.append(
+                {
+                    "type": "condition_end",
+                    "actor": actor.name,
+                    "condition": c["name"],
+                    "text": f"is no longer {c['name']}",
+                }
+            )
+    actor.conditions = kept
+
+
+def _use_special(
+    dice: Dice, combat: Combat, actor: Combatant, targets: list[Combatant]
+) -> None:
+    """An enemy's active special: everyone it reaches saves, or suffers damage and/or a condition."""
+    sp = actor.special or {}
+    sp["ready"] = False
+    hit = targets if sp.get("area") else [min(targets, key=lambda t: t.hp)]
+    entry: dict[str, Any] = {
+        "type": "special",
+        "actor": actor.name,
+        "label": sp["label"],
+        "save": sp["save"],
+        "dc": sp["dc"],
+        "targets": [],
+    }
+    for t in hit:
+        save, ok = _save(dice, t, sp["save"], sp["dc"])
+        row: dict[str, Any] = {"name": t.name, "save": save, "saved": ok}
+        if sp.get("dice"):
+            dmg = dice.roll(sp["dice"])
+            total = dmg.total // 2 if ok else dmg.total
+            row.update(damage=dmg.to_dict(), damage_total=total)
+            if total:
+                _hurt(combat, t, total)
+        if sp.get("condition") and not ok:
+            _afflict(t, sp["condition"])
+            row["condition"] = sp["condition"]
+        row["down"] = not t.alive
+        entry["targets"].append(row)
+    combat.log.append(entry)
+
+
+def _enemy_turn(dice: Dice, combat: Combat, actor: Combatant) -> None:
+    targets = combat.living("party")
+    if not targets:
+        return
+    sp = actor.special
+    if sp and sp["kind"] == "active" and sp["ready"]:
+        _use_special(dice, combat, actor, targets)
+        return
+    # A bloodied boss lashes out twice, but only when it has a party to spread its blows over.
+    swings = 2 if actor.phase == 2 and len(targets) > 1 else 1
+    for _ in range(swings):
+        targets = combat.living("party")
+        if not targets:
+            return
+        _attack(dice, combat, actor, min(targets, key=lambda t: t.hp))
+
+
 def _ally_turn(dice: Dice, combat: Combat, ally: Combatant) -> None:
-    """A companion's turn: drink a potion when badly hurt, otherwise focus the weakest foe."""
+    """A companion's turn: drink a potion when badly hurt, use an ability if one fits, else attack."""
     if ally.potions > 0 and ally.hp <= ally.max_hp * 0.35:
         roll = dice.roll(ally.potion_heal)
         healed = min(roll.total, ally.max_hp - ally.hp)
@@ -514,43 +925,57 @@ def _ally_turn(dice: Dice, combat: Combat, ally: Combatant) -> None:
         return
     pick = _best_power(ally, combat)
     if pick:
-        use_power(dice, combat, ally, pick[0]["id"], pick[1])
-        return
-    foes = combat.living("enemy")
+        try:
+            use_power(dice, combat, ally, pick[0]["id"], pick[1])
+            return
+        except ValueError:
+            pass  # out of reach after all: just attack
+    foes = [f for f in combat.living("enemy") if reachable(combat, ally, f)]
     if foes:
-        _attack(dice, combat, ally, min(foes, key=lambda f: (f.hp, f.ac)))
+        _weapon_attacks(dice, combat, ally, min(foes, key=lambda f: (f.hp, f.ac)))
 
 
 def advance_to_player(dice: Dice, combat: Combat) -> None:
-    """Run enemy and companion turns until the player's hero acts or the fight ends."""
+    """Run turns until the player's hero has to choose, or the fight ends."""
     guard = 0
-    while (
-        combat.status == "active"
-        and combat.current.controlled == "ai"
-        or (combat.status == "active" and combat.current.side == "enemy")
-    ):
+    while combat.status == "active":
         guard += 1
-        if guard > 200:
+        if guard > 300:
             break
         actor = combat.current
-        actor.dodging = False
+        if not actor.started:
+            actor.started = True
+            able = _begin_turn(dice, combat, actor)
+            if _check_end(combat):
+                return
+            if not able:
+                _end_turn(combat, actor)
+                _next_turn(combat)
+                continue
+        if actor.side == "party" and actor.controlled == "player":
+            return
         if actor.side == "enemy":
-            targets = combat.living("party")
-            if targets:
-                _attack(dice, combat, actor, min(targets, key=lambda t: t.hp))
+            _enemy_turn(dice, combat, actor)
         else:
             _ally_turn(dice, combat, actor)
+        _end_turn(combat, actor)
         if _check_end(combat):
             return
         _next_turn(combat)
-    if combat.status == "active":
-        combat.current.dodging = False  # dodge lasts until your next turn
+
+
+def _finish_player_turn(dice: Dice, combat: Combat, actor: Combatant) -> None:
+    _end_turn(combat, actor)
+    if _check_end(combat):
+        return
+    _next_turn(combat)
+    advance_to_player(dice, combat)
 
 
 def player_action(
     dice: Dice,
     combat: Combat,
-    action: Literal["attack", "dodge", "flee", "ability"],
+    action: Literal["attack", "dodge", "flee", "ability", "charge"],
     target_id: str | None = None,
     flee_bonus: int = 0,
     ability_id: str | None = None,
@@ -560,16 +985,26 @@ def player_action(
     actor = combat.current
     if actor.side != "party":
         raise ValueError("It isn't your turn")
-    if action == "attack":
+    if action in ("attack", "charge"):
         enemies = combat.living("enemy")
         target = (
             next((e for e in enemies if e.id == target_id), None)
             if target_id
-            else (enemies[0] if enemies else None)
+            else next((e for e in enemies if reachable(combat, actor, e)), None)
         )
         if target is None:
             raise ValueError("Pick a living enemy to attack")
-        _attack(dice, combat, actor, target)
+        if action == "attack" and not reachable(combat, actor, target):
+            raise ValueError(f"{target.name} is behind the line; charge to reach them")
+        if action == "charge":
+            # Push past the front line: the blow is clumsy, but now you're on them.
+            target.band = "front"
+            combat.log.append(
+                {"type": "charge", "actor": actor.name, "target": target.name}
+            )
+            _weapon_attacks(dice, combat, actor, target, disadvantage=True)
+        else:
+            _weapon_attacks(dice, combat, actor, target)
     elif action == "ability":
         use_power(dice, combat, actor, ability_id or "", target_id)
     elif action == "dodge":
@@ -593,10 +1028,7 @@ def player_action(
             return
     else:
         raise ValueError(f"Unknown action {action!r}")
-    if _check_end(combat):
-        return
-    _next_turn(combat)
-    advance_to_player(dice, combat)
+    _finish_player_turn(dice, combat, actor)
 
 
 def use_item(dice: Dice, combat: Combat, item_name: str, heal: str) -> int:
@@ -618,8 +1050,7 @@ def use_item(dice: Dice, combat: Combat, item_name: str, heal: str) -> int:
             "healed": healed,
         }
     )
-    _next_turn(combat)
-    advance_to_player(dice, combat)
+    _finish_player_turn(dice, combat, actor)
     return healed
 
 
@@ -638,7 +1069,11 @@ def describe_log_entry(e: dict[str, Any]) -> str:
             return f"{head}. Miss."
         crit = " Critical hit!" if e["crit"] else ""
         down = f" {e['target']} goes down." if e.get("target_down") else ""
-        return f"{head}.{crit} Hit for {e['damage_total']} damage.{down}"
+        rider = ""
+        if e.get("rider"):
+            r2 = e["rider"]
+            rider = f" {e['target']} {'resists' if r2['saved'] else 'is now'} {r2['condition']}."
+        return f"{head}.{crit} Hit for {e['damage_total']} damage.{down}{rider}"
     if e["type"] == "dodge":
         return f"{e['actor']} takes the Dodge action; attacks against them have disadvantage."
     if e["type"] == "flee":
@@ -647,6 +1082,34 @@ def describe_log_entry(e: dict[str, Any]) -> str:
         return f"{e['actor']} tries to flee: {r['detail']} vs DC {e['dc']}, {outcome}"
     if e["type"] == "power":
         return describe_power(e)
+    if e["type"] == "special":
+        parts = []
+        for t in e["targets"]:
+            bit = f"{t['name']} {'saves' if t['saved'] else 'fails'} ({t['save']['total']} vs DC {e['dc']})"
+            if "damage_total" in t:
+                bit += f", takes {t['damage_total']}"
+            if t.get("condition"):
+                bit += f", {t['condition']}"
+            parts.append(bit)
+        return f"{e['actor']} unleashes {e['label']}: " + "; ".join(parts) + "."
+    if e["type"] == "morale":
+        what = {
+            "fled": "breaks and flees!",
+            "surrendered": "throws down their weapon and surrenders!",
+        }
+        return f"{e['actor']} {what.get(e['result'], 'holds their ground.')}"
+    if e["type"] == "phase":
+        return f"{e['actor']} is bloodied and fights with fury: two attacks a turn now."
+    if e["type"] == "charge":
+        return f"{e['actor']} charges past the line at {e['target']}."
+    if e["type"] == "stunned":
+        return f"{e['actor']} is stunned and loses the turn."
+    if e["type"] == "burn":
+        return f"{e['actor']} burns for {e['roll']['total']} damage." + (
+            " They fall." if e.get("down") else ""
+        )
+    if e["type"] == "condition_end":
+        return f"{e['actor']} {e['text']}."
     if e["type"] == "item":
         return f"{e['actor']} uses {e['item']}: {e['roll']['detail']}, healing {e['healed']} HP."
     return str(e)
@@ -659,12 +1122,16 @@ def describe_power(e: dict[str, Any]) -> str:
         if e["effect"] == "attack":
             r = t["roll"]
             if t["hit"]:
-                parts.append(f"{t['name']}: {r['detail']} vs AC {t['ac']}, hit for {t['damage_total']}")
+                parts.append(
+                    f"{t['name']}: {r['detail']} vs AC {t['ac']}, hit for {t['damage_total']}"
+                )
             else:
                 parts.append(f"{t['name']}: {r['detail']} vs AC {t['ac']}, miss")
         elif e["effect"] == "blast":
             how = "saves" if t["saved"] else "fails the save"
-            parts.append(f"{t['name']} {how} ({t['save']['total']} vs DC {t['dc']}), takes {t['damage_total']}")
+            parts.append(
+                f"{t['name']} {how} ({t['save']['total']} vs DC {t['dc']}), takes {t['damage_total']}"
+            )
         elif e["effect"] == "heal":
             parts.append(f"{t['name']} heals {t['healed']}")
         elif e["effect"] == "shield":

@@ -79,12 +79,12 @@ def _kind_for(role: str, effect: str) -> str:
 DEFAULTS: dict[str, list[dict[str, Any]]] = {
     "caster": [
         {"name": "Spark", "level": 1, "effect": "attack", "tier": 0, "area": False, "description": "A bolt of raw power."},
-        {"name": "Searing Burst", "level": 1, "effect": "blast", "tier": 1, "area": True, "description": "Fire blooms around your foes."},
+        {"name": "Searing Burst", "level": 1, "effect": "blast", "tier": 1, "area": True, "condition": "burning", "description": "Fire blooms around your foes."},
         {"name": "Warding Sigil", "level": 2, "effect": "shield", "tier": 1, "area": False, "description": "A glowing sign takes the blows."},
         {"name": "Piercing Ray", "level": 3, "effect": "attack", "tier": 2, "area": False, "description": "A narrow beam that burns through."},
         {"name": "Second Sight", "level": 4, "effect": "utility", "tier": 1, "area": False, "description": "See what is hidden."},
         {"name": "Firestorm", "level": 5, "effect": "blast", "tier": 3, "area": True, "description": "Flames sweep the field."},
-        {"name": "Lance of Night", "level": 7, "effect": "attack", "tier": 4, "area": False, "description": "Darkness made sharp."},
+        {"name": "Lance of Night", "level": 7, "effect": "attack", "tier": 4, "area": False, "condition": "blinded", "description": "Darkness made sharp."},
         {"name": "Cataclysm", "level": 9, "effect": "blast", "tier": 5, "area": True, "description": "The ground itself breaks."},
     ],
     "support": [
@@ -99,7 +99,7 @@ DEFAULTS: dict[str, list[dict[str, Any]]] = {
     ],
     "hybrid": [
         {"name": "Charged Blade", "level": 1, "effect": "strike", "tier": 0, "area": False, "description": "Your weapon crackles with power."},
-        {"name": "Smite", "level": 2, "effect": "strike", "tier": 1, "area": False, "description": "Pour power into a blow."},
+        {"name": "Smite", "level": 2, "effect": "strike", "tier": 1, "area": False, "condition": "frightened", "description": "Pour power into a blow."},
         {"name": "Ward", "level": 3, "effect": "shield", "tier": 1, "area": False, "description": "Turn aside the next blows."},
         {"name": "Lay on Hands", "level": 4, "effect": "heal", "tier": 1, "area": False, "description": "Heal with a touch."},
         {"name": "Thunder Wave", "level": 6, "effect": "blast", "tier": 2, "area": True, "description": "A shockwave throws foes back."},
@@ -108,20 +108,33 @@ DEFAULTS: dict[str, list[dict[str, Any]]] = {
     "martial": [
         {"name": "Power Attack", "level": 1, "effect": "strike", "tier": 0, "area": False, "description": "Put your weight behind it."},
         {"name": "Second Wind", "level": 2, "effect": "heal", "tier": 1, "area": False, "description": "Catch your breath and fight on."},
-        {"name": "Crushing Blow", "level": 3, "effect": "strike", "tier": 1, "area": False, "description": "A blow that staggers."},
+        {"name": "Crushing Blow", "level": 3, "effect": "strike", "tier": 1, "area": False, "condition": "prone", "description": "A blow that staggers."},
         {"name": "Hold the Line", "level": 5, "effect": "shield", "tier": 2, "area": False, "description": "Brace for what's coming."},
         {"name": "Sweeping Cut", "level": 6, "effect": "blast", "tier": 2, "area": True, "description": "One swing, many foes."},
         {"name": "Devastating Strike", "level": 9, "effect": "strike", "tier": 4, "area": False, "description": "Everything into one blow."},
     ],
     "skirmisher": [
         {"name": "Quick Shot", "level": 1, "effect": "strike", "tier": 0, "area": False, "description": "Strike before they see you."},
-        {"name": "Sneak Attack", "level": 2, "effect": "strike", "tier": 1, "area": False, "description": "Find the gap in their guard."},
+        {"name": "Sneak Attack", "level": 2, "effect": "strike", "tier": 1, "area": False, "condition": "poisoned", "description": "Find the gap in their guard."},
         {"name": "Slip Away", "level": 3, "effect": "shield", "tier": 1, "area": False, "description": "Hard to pin down."},
         {"name": "Fan of Knives", "level": 5, "effect": "blast", "tier": 2, "area": True, "description": "Blades for everyone."},
         {"name": "Vanish", "level": 6, "effect": "utility", "tier": 1, "area": False, "description": "Disappear from sight."},
         {"name": "Killing Blow", "level": 9, "effect": "strike", "tier": 4, "area": False, "description": "Strike the heart."},
     ],
 }
+
+
+RIDER_CONDITIONS = ("poisoned", "frightened", "blinded", "restrained", "prone", "stunned", "burning")
+
+
+def _condition(value: Any, effect: str, tier: int) -> str | None:
+    """Damaging abilities may carry a condition; stunning is too strong below tier 2."""
+    value = getattr(value, "value", value)
+    if value not in RIDER_CONDITIONS or effect not in ("attack", "blast", "strike"):
+        return None
+    if value == "stunned" and tier < 2:
+        return "frightened"
+    return value
 
 
 def build_progression(role: str, drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -145,6 +158,7 @@ def build_progression(role: str, drafts: list[dict[str, Any]]) -> list[dict[str,
                 "effect": effect,
                 "tier": tier,
                 "area": bool(d.get("area")) and effect in ("blast", "heal", "shield"),
+                "condition": _condition(d.get("condition"), effect, tier),
                 "description": " ".join(str(d.get("description", "")).split())[:300],
             }
         )
@@ -192,7 +206,7 @@ def numbers(power: dict[str, Any], sheet: dict[str, Any]) -> dict[str, Any]:
     ab = cast_ability(sheet)
     mod = modifier(int(sheet["abilities"][ab]["score"]))
     tier, effect, area = int(power["tier"]), power["effect"], bool(power.get("area"))
-    out: dict[str, Any] = {"ability": ab, "mod": mod}
+    out: dict[str, Any] = {"ability": ab, "mod": mod, "dc": 8 + prof + mod}
     if effect == "attack":
         dice = ATTACK[tier]
         if tier == 0 and level >= 5:
@@ -202,7 +216,7 @@ def numbers(power: dict[str, Any], sheet: dict[str, Any]) -> dict[str, Any]:
         dice = (BLAST_AREA if area else BLAST_ONE)[tier]
         if tier == 0 and level >= 5:
             dice = "2d8" if not area else "2d6"
-        out.update(dice=dice, dc=8 + prof + mod, save="DEX" if area else "CON")
+        out.update(dice=dice, save="DEX" if area else "CON")
     elif effect in ("heal", "shield"):
         dice = (HEAL_AREA if area and effect == "heal" else HEAL if effect == "heal" else SHIELD)[tier]
         bonus = max(0, mod) + (level if effect == "heal" and power.get("kind") == "technique" else 0)
@@ -232,6 +246,9 @@ def summary(power: dict[str, Any], sheet: dict[str, Any], ruleset: str) -> str:
         what = f"A weapon attack that deals {n['extra']} extra damage on a hit."
     else:
         what = "The DM narrates what it does."
+    if power.get("condition"):
+        how = "on a failed save" if effect == "blast" else f"on a hit (DC {n['dc']} CON save)"
+        what += f" Leaves the target {power['condition']} {how}."
     return f"{what} {cost_text(power, ruleset)}"
 
 
