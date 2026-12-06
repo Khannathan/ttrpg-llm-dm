@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Entity, type Hex, type LoreEntry, type WorldDetail, type WorldMap } from "../api";
+import { api, type Entity, type Hex, type LoreEntry, type PlayState, type RoutePreview, type WorldDetail, type WorldMap } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
 import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
 import { HexMap, TERRAIN_NAMES } from "../components/HexMap";
+import { Play } from "../components/Play";
+import { go } from "../router";
 import { key } from "../hex";
 import { Markdown, Paragraphs } from "../md";
 
-type Tab = "map" | "story" | "codex" | "characters";
+type Tab = "play" | "map" | "story" | "codex" | "characters";
 
 export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; sub?: string }) {
   const [world, setWorld] = useState<WorldDetail | null>(null);
@@ -78,6 +80,7 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
         <nav aria-label="World">
           {(
             [
+              ["play", "Play"],
               ["map", "Map"],
               ["story", "Story"],
               ["codex", "Codex"],
@@ -90,6 +93,7 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
           ))}
         </nav>
       </div>
+      {tab === "play" && <Play worldId={worldId} />}
       {tab === "map" && <MapTab worldId={worldId} />}
       {tab === "story" && <StoryTab world={world} />}
       {tab === "codex" && <Codex worldId={worldId} />}
@@ -106,10 +110,13 @@ function MapTab({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Hex | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [play, setPlay] = useState<PlayState | null>(null);
+  const [route, setRoute] = useState<RoutePreview | null>(null);
 
   useEffect(() => {
     api.map(worldId).then(setMap).catch((e) => setError(e.message));
     api.lore(worldId).then(setLore).catch(() => {});
+    api.play(worldId).then(setPlay).catch(() => {});
   }, [worldId]);
 
   if (error) return <div className="page error">{error}</div>;
@@ -118,7 +125,13 @@ function MapTab({ worldId }: { worldId: string }) {
   return (
     <div className="map-layout">
       <div className="map-pane">
-        <HexMap map={map} showAll={showAll} selected={selected ? [selected.col, selected.row] : null} onSelect={setSelected} />
+        <HexMap
+          map={map}
+          showAll={showAll}
+          selected={selected ? [selected.col, selected.row] : null}
+          onSelect={setSelected}
+          route={route?.path}
+        />
         <label className="map-toggle">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
           Reveal the whole map (spoilers)
@@ -126,7 +139,85 @@ function MapTab({ worldId }: { worldId: string }) {
       </div>
       <aside className="sidebar" aria-live="polite">
         <HexDetails worldId={worldId} map={map} hex={selected} showAll={showAll} lore={lore} />
+        {play?.active && selected && (
+          <TravelBox worldId={worldId} map={map} play={play} hex={selected} onRoute={setRoute} />
+        )}
       </aside>
+    </div>
+  );
+}
+
+function TravelBox({
+  worldId,
+  map,
+  play,
+  hex,
+  onRoute,
+}: {
+  worldId: string;
+  map: WorldMap;
+  play: PlayState;
+  hex: Hex;
+  onRoute: (r: RoutePreview | null) => void;
+}) {
+  const [preview, setPreview] = useState<RoutePreview | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [going, setGoing] = useState(false);
+  const here = map.party?.hex;
+  const isHere = here && here[0] === hex.col && here[1] === hex.row;
+
+  useEffect(() => {
+    setPreview(null);
+    setProblem(null);
+    onRoute(null);
+    if (isHere) return;
+    let live = true;
+    api
+      .route(worldId, [hex.col, hex.row])
+      .then((r) => {
+        if (!live) return;
+        setPreview(r);
+        onRoute(r);
+      })
+      .catch((e) => live && setProblem(e.message));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [worldId, hex.col, hex.row, isHere]);
+
+  if (isHere) return null;
+  const inFight = play.play?.mode === "combat";
+  const travel = async () => {
+    setGoing(true);
+    setProblem(null);
+    try {
+      await api.travel(worldId, [hex.col, hex.row]);
+      go(`/world/${worldId}/play`);
+    } catch (e) {
+      setProblem((e as Error).message);
+      setGoing(false);
+    }
+  };
+  return (
+    <div className="travel-box">
+      <h3>Travel</h3>
+      {problem && <p className="muted">{problem}</p>}
+      {preview && (
+        <>
+          <p>
+            {preview.days} {preview.days === 1 ? "day" : "days"} on foot to {preview.destination ?? "this spot"}.
+            {preview.regions.length > 0 && (
+              <span className="muted"> Through {preview.regions.map((r) => map.regions[r]?.name ?? r).join(", ")}.</span>
+            )}
+          </p>
+          <p className="muted small">Roads are quicker and safer. Wild, dangerous regions can bring trouble on the way.</p>
+          <button className="btn btn-primary" onClick={travel} disabled={going || inFight}>
+            {going ? "On the road…" : "Travel here"}
+          </button>
+          {inFight && <p className="muted small">Finish the fight first.</p>}
+        </>
+      )}
     </div>
   );
 }
@@ -159,8 +250,8 @@ function HexDetails({
         <h2>The map</h2>
         <p className="muted">Click any hex to see what's there. Drag to move around, scroll to zoom.</p>
         <p className="muted">
-          The ring marks your party's starting town. Shaded hexes are lands you haven't explored yet; they open up as you travel once
-          play begins.
+          The ring marks your party. Shaded hexes are lands you haven't explored yet; they open up as you travel. Once your
+          adventure has begun, click a hex to travel there.
         </p>
         <MapKey />
       </>

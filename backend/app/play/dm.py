@@ -1,0 +1,354 @@
+"""The AI Dungeon Master: what it is told each turn, and what it must answer.
+
+The DM writes the story. It never rolls dice, sets hit points, or hands out items: when
+an outcome is uncertain it asks for a check and the engine rolls it; when a fight starts
+it names the enemies and picks a threat tier, and the combat code does the rest.
+
+Context is kept small for an 8K-token local model: rules, a world brief, where the
+party is and who lives there, the character, a rolling summary of older events, and the
+last few messages word for word.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.domain import ClampedInt
+from app.llm.structured import LLMService
+from app.rules.character import ABILITIES, SKILLS
+from app.storage.world_store import WorldStore
+from app.worldgen.hexmap import hex_distance
+from app.worldgen.schemas import LooseEnum, Short, Text
+
+RECENT_MESSAGES = 10  # kept word for word in the prompt
+SUMMARIZE_AFTER = (
+    18  # unsummarized messages before older ones are folded into the summary
+)
+MESSAGE_CHARS = 900
+ABILITY_NAMES = {
+    "STR": "strength", "DEX": "dexterity", "CON": "constitution",
+    "INT": "intelligence", "WIS": "wisdom", "CHA": "charisma",
+}  # fmt: skip
+
+# What a check can test: the 18 skills, or a plain ability.
+CheckSkill = Enum(  # type: ignore[misc]
+    "CheckSkill",
+    {s.lower().replace(" ", "_"): s.lower().replace(" ", "_") for s in SKILLS}
+    | {name: name for name in ABILITY_NAMES.values()},
+    type=str,
+)
+
+
+def check_label(skill: str) -> str:
+    """'sleight_of_hand' -> 'Sleight of Hand', 'strength' -> 'Strength'."""
+    for s in SKILLS:
+        if s.lower().replace(" ", "_") == skill:
+            return s
+    return skill.capitalize()
+
+
+def check_modifier(sheet: dict[str, Any], skill: str) -> int:
+    label = check_label(skill)
+    if label in sheet.get("skills", {}):
+        return int(sheet["skills"][label])
+    for code, name in ABILITY_NAMES.items():
+        if name == skill:
+            return int(sheet["abilities"][code]["mod"])
+    return 0
+
+
+class RollMode(str, Enum):
+    normal = "normal"
+    advantage = "advantage"
+    disadvantage = "disadvantage"
+
+
+class Threat(str, Enum):
+    minion = "minion"
+    standard = "standard"
+    elite = "elite"
+    boss = "boss"
+
+
+class CheckRequest(BaseModel):
+    skill: LooseEnum(CheckSkill) = Field(
+        description="The skill (or plain ability) being tested"
+    )
+    dc: ClampedInt(
+        5, 25, "Difficulty: 5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard"
+    )
+    reason: Short = Field(
+        description="What the roll decides, e.g. 'climb the slick wall'"
+    )
+    mode: LooseEnum(RollMode) = Field(
+        description="advantage if circumstances help, disadvantage if they hinder"
+    )
+
+
+class EnemySpec(BaseModel):
+    name: Short = Field(description="What the foe is, e.g. 'Bandit' or 'Ash wolf'")
+    threat: LooseEnum(Threat) = Field(
+        description="minion: weak; standard: a fair fight; elite: dangerous; boss: deadly"
+    )
+    count: ClampedInt(1, 6)
+    description: Text(200)
+    attack_name: Short = Field(description="How it attacks, e.g. 'a rusty sabre'")
+    ranged: bool
+
+
+class DMTurn(BaseModel):
+    narration: Text(2500) = Field(
+        description="What happens next, in second person, 1-3 short paragraphs. End where the player decides."
+    )
+    needs_check: bool = Field(
+        description="True only if the player's action has an uncertain outcome right now"
+    )
+    check: CheckRequest = Field(
+        description="The check to roll; ignored when needs_check is false"
+    )
+    start_combat: bool = Field(description="True only if a fight breaks out right now")
+    enemies: list[EnemySpec] = Field(
+        max_length=4, description="Who fights; empty unless start_combat"
+    )
+    names_used: list[Short] = Field(
+        max_length=6,
+        description="Established people, places and factions that appear in this narration",
+    )
+    suggestions: list[Short] = Field(
+        max_length=3, description="Short things the player might do next"
+    )
+
+
+class Outcome(BaseModel):
+    """The DM's narration of something the code already decided (a roll result, a fight's end)."""
+
+    narration: Text(2000)
+    names_used: list[Short] = Field(max_length=6)
+    suggestions: list[Short] = Field(max_length=3)
+
+
+class StorySummary(BaseModel):
+    summary: Text(2200) = Field(
+        description="The story so far: key events, promises, enemies, clues, in past tense"
+    )
+
+
+# ---- context -----------------------------------------------------------------
+
+RULESET_NOTES = {
+    "5e_like": "Ask for checks like a fifth-edition DM: whenever success is uncertain and failure matters.",
+    "homebrew": "Ask for checks when success is uncertain and failure matters; keep rules light.",
+    "narrative": "Favour story over rules: ask for a check only at dramatic moments with real stakes.",
+}
+
+
+def system_prompt(store: WorldStore) -> str:
+    settings = store.get_meta("settings") or {}
+    ov = store.get_meta("overview") or {}
+    ruleset = settings.get("ruleset", "5e_like")
+    return (
+        "You are the Dungeon Master of a solo tabletop roleplaying game. Write vivid, concrete, second-person "
+        "narration that reacts to what the player does and keeps the world consistent with the facts given. "
+        "Play every non-player character with their own wants and voice; reveal secrets only when earned.\n"
+        "RULES YOU MUST FOLLOW:\n"
+        "- Never decide the result of an uncertain action yourself. Set needs_check and describe the attempt, "
+        "stopping before the outcome. The game rolls the dice.\n"
+        "- Never roll dice, state hit points, deal damage numbers, or give the player items or gold. The game does that.\n"
+        "- Start combat only when someone actually attacks. Name the foes and pick a threat tier; the game runs the fight.\n"
+        "- Never speak or act for the player character beyond what they said they do.\n"
+        "- Keep it short: 1-3 paragraphs. End at a point where the player can act.\n"
+        f"- {RULESET_NOTES.get(ruleset, RULESET_NOTES['5e_like'])}\n"
+        f"Content rating: {settings.get('content_rating', 'teen')}. Reply with one JSON object matching the schema.\n\n"
+        f"WORLD: {ov.get('name', 'Unnamed')} - {ov.get('tagline', '')}\n"
+        f"Genre {settings.get('genre', 'fantasy')}, tone {settings.get('tone', '')}, magic {settings.get('magic_level', '')}, "
+        f"technology {settings.get('tech_level', '')}.\n{(ov.get('premise') or '')[:700]}"
+    )
+
+
+def _entity_at(
+    store: WorldStore, hex_: list[int] | tuple[int, int] | None
+) -> dict[str, Any] | None:
+    if not hex_:
+        return None
+    for kind in ("settlement", "poi"):
+        for e in store.list_entities(kind):
+            if e["data"].get("hex") == list(hex_):
+                return e
+    return None
+
+
+def _region_of(store: WorldStore, hex_: list[int] | None) -> dict[str, Any] | None:
+    if not hex_:
+        return None
+    hexes = store.load_map()["hexes"]
+    cell = next((h for h in hexes if h["col"] == hex_[0] and h["row"] == hex_[1]), None)
+    if cell and cell["region_id"]:
+        return store.get_entity(cell["region_id"])
+    return None
+
+
+def location_brief(store: WorldStore, hex_: list[int] | None) -> str:
+    """Where the party is, who is around, and what lies nearby."""
+    parts = []
+    region = _region_of(store, hex_)
+    place = _entity_at(store, hex_)
+    if place:
+        d = place["data"]
+        label = d.get("kind", place["kind"])
+        parts.append(
+            f"CURRENT LOCATION: {place['name']} ({label}). {d.get('description', '')[:700]}"
+        )
+        if d.get("notable_places"):
+            parts.append("Notable places: " + ", ".join(d["notable_places"]))
+        if place["kind"] == "poi" and d.get("rumor"):
+            parts.append(f"Rumor: {d['rumor']}")
+        if place["kind"] == "poi":
+            parts.append(f"Danger {d.get('danger_level', 2)}/5.")
+    else:
+        parts.append("CURRENT LOCATION: the open country, away from any settlement.")
+    if region:
+        rd = region["data"]
+        parts.append(
+            f"REGION: {region['name']} ({rd.get('biome')}, danger {rd.get('danger_level')}/5). "
+            f"{rd.get('description', '')[:400]}"
+        )
+    if place and place["kind"] == "settlement":
+        npcs = [
+            n
+            for n in store.list_entities("npc")
+            if n["data"].get("settlement_id") == place["id"]
+        ][:6]
+        if npcs:
+            lines = []
+            for n in npcs:
+                d = n["data"]
+                line = f"- {n['name']}, {d.get('occupation', '')}: {d.get('personality', '')[:160]}"
+                if d.get("wants"):
+                    line += f" Wants: {d['wants'][:140]}"
+                if d.get("secret"):
+                    line += f" SECRET (DM only): {d['secret'][:140]}"
+                lines.append(line)
+            parts.append("PEOPLE HERE:\n" + "\n".join(lines))
+    if hex_:
+        near = []
+        for kind in ("settlement", "poi"):
+            for e in store.list_entities(kind):
+                h = e["data"].get("hex")
+                if h and h != list(hex_):
+                    dist = hex_distance(tuple(h), tuple(hex_))
+                    if dist <= 5:
+                        near.append(
+                            (
+                                dist,
+                                f"{e['name']} ({e['data'].get('kind', kind)}, {dist} hexes away)",
+                            )
+                        )
+        if near:
+            parts.append("NEARBY: " + "; ".join(t for _, t in sorted(near)[:5]))
+    return "\n".join(parts)
+
+
+def character_brief(c: dict[str, Any]) -> str:
+    abil = ", ".join(f"{a} {c['abilities'][a]['score']}" for a in ABILITIES)
+    trained = ", ".join(c.get("skill_proficiencies", []))
+    feats = "; ".join(f["name"] for f in c.get("features", []))
+    return (
+        f"PLAYER CHARACTER: {c['name']} ({c.get('pronouns') or 'they/them'}), level {c.get('level', 1)} "
+        f"{c['race']['name']} {c['class']['name']}, {c.get('alignment', '')}. HP {c['hp']}/{c['max_hp']}, "
+        f"AC {c['armor_class']}. {abil}. Trained in: {trained}. Features: {feats}.\n"
+        f"Personality: {(c.get('personality') or '')[:240]}\nBackstory: {(c.get('backstory') or '')[:400]}"
+    )
+
+
+def _message_line(m: dict[str, Any]) -> str:
+    who = {"player": "PLAYER", "dm": "DM", "roll": "ROLL", "combat": "COMBAT"}.get(
+        m["kind"], "GAME"
+    )
+    return f"{who}: {m['text'][:MESSAGE_CHARS]}"
+
+
+def build_messages(
+    store: WorldStore,
+    character: dict[str, Any],
+    hex_: list[int] | None,
+    task: str,
+) -> list[dict[str, str]]:
+    summary = store.get_meta("summary") or {}
+    after = int(summary.get("upto_id", 0))
+    recent = store.list_messages(after_id=after, limit=RECENT_MESSAGES)
+    clock = store.get_meta("clock") or {"day": 1}
+    hooks = (store.get_meta("opening") or {}).get("hooks", [])
+    hook_text = "; ".join(h["title"] for h in hooks)
+    context = "\n\n".join(
+        x
+        for x in [
+            f"DAY {clock.get('day', 1)} of the adventure. Open leads: {hook_text}"
+            if hook_text
+            else "",
+            location_brief(store, hex_),
+            character_brief(character),
+            f"STORY SO FAR:\n{summary['text']}" if summary.get("text") else "",
+            "RECENT EVENTS:\n" + "\n".join(_message_line(m) for m in recent)
+            if recent
+            else "",
+        ]
+        if x
+    )
+    return [
+        {"role": "system", "content": system_prompt(store)},
+        {"role": "user", "content": f"{context}\n\nNOW:\n{task}"},
+    ]
+
+
+async def dm_turn(
+    llm: LLMService,
+    store: WorldStore,
+    character: dict[str, Any],
+    hex_: list[int] | None,
+    task: str,
+) -> DMTurn:
+    return await llm.generate_json(
+        "dm", DMTurn, build_messages(store, character, hex_, task)
+    )
+
+
+async def dm_outcome(
+    llm: LLMService,
+    store: WorldStore,
+    character: dict[str, Any],
+    hex_: list[int] | None,
+    task: str,
+) -> Outcome:
+    return await llm.generate_json(
+        "dm", Outcome, build_messages(store, character, hex_, task)
+    )
+
+
+async def maybe_summarize(llm: LLMService, store: WorldStore) -> bool:
+    """Fold older messages into the rolling summary once enough have piled up."""
+    summary = store.get_meta("summary") or {}
+    after = int(summary.get("upto_id", 0))
+    pending = store.list_messages(after_id=after, limit=500)
+    if len(pending) <= SUMMARIZE_AFTER:
+        return False
+    fold = pending[: len(pending) - RECENT_MESSAGES]
+    log = "\n".join(_message_line(m)[:500] for m in fold)
+    messages = [
+        {
+            "role": "system",
+            "content": "You keep the campaign journal for a tabletop game. Write a compact, factual summary. "
+            "Reply with one JSON object matching the schema.",
+        },
+        {
+            "role": "user",
+            "content": f"SUMMARY SO FAR:\n{summary.get('text') or '(none)'}\n\nNEW EVENTS:\n{log}\n\n"
+            "TASK: Rewrite the summary to include the new events. Keep names, promises, debts, enemies, clues "
+            "and unfinished business. Under 300 words.",
+        },
+    ]
+    result = await llm.generate_json("dm", StorySummary, messages, temperature=0.3)
+    store.set_meta("summary", {"text": result.summary, "upto_id": fold[-1]["id"]})
+    return True

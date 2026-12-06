@@ -1,0 +1,385 @@
+import random
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.llm.fake import FakeLLMService
+from app.play import combat as cmb
+from app.play.dm import DMTurn, check_label, check_modifier
+from app.rules.dice import Dice
+
+
+def sheet(**kw):
+    abilities = {
+        a: {"score": 14, "mod": 2} for a in ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+    }
+    return {
+        "id": "pc:test",
+        "name": "Test",
+        "level": 1,
+        "hp": 12,
+        "max_hp": 12,
+        "armor_class": 12,
+        "initiative": 2,
+        "proficiency_bonus": 2,
+        "abilities": abilities,
+        "class_role": "martial",
+        "primary_abilities": ["STR"],
+        **kw,
+    }
+
+
+def test_attack_profiles_follow_class_role():
+    s = sheet()
+    s["abilities"]["INT"] = {"score": 18, "mod": 4}
+    assert cmb.player_attack_profile(s)["damage"] == "1d8+2"
+    caster = cmb.player_attack_profile(
+        {**s, "class_role": "caster", "primary_abilities": ["INT"]}
+    )
+    assert (
+        caster["attack_bonus"] == 6
+        and caster["ranged"]
+        and caster["damage"] == "1d10+4"
+    )
+
+
+def test_budget_downgrades_and_caps():
+    specs = [
+        {"name": "Dragon", "threat": "boss", "count": 3},
+        {"name": "Rat", "threat": "minion", "count": 9},
+    ]
+    fitted = cmb.fit_budget(specs, level=1)
+    assert len(fitted) <= cmb.MAX_ENEMIES
+    assert (
+        sum(cmb.THREATS[e["threat"]]["xp"] for e in fitted) <= cmb.XP_BUDGET_PER_LEVEL
+    )
+
+    def tiers(specs, level=1, health=1.0):
+        return [e["threat"] for e in cmb.fit_budget(specs, level, health=health)]
+
+    # A lone level 1 hero faces two minions at most, or one standard foe.
+    assert tiers([{"name": "Rat", "threat": "minion", "count": 6}]) == ["minion"] * 2
+    assert tiers([{"name": "Ogre", "threat": "elite", "count": 1}]) == ["standard"]
+    # Wounded heroes get an easier fight; higher levels allow more.
+    assert tiers([{"name": "Ogre", "threat": "standard", "count": 1}], health=0.3) == [
+        "minion"
+    ]
+    assert len(tiers([{"name": "Rat", "threat": "minion", "count": 6}], level=4)) >= 5
+    # Unknown tiers fall back to standard.
+    assert (
+        cmb.fit_budget([{"name": "X", "threat": "god", "count": 1}], 1)[0]["threat"]
+        == "standard"
+    )
+
+
+def test_a_fight_runs_to_an_end():
+    for seed in range(20):
+        dice = Dice(random.Random(seed))
+        fight = cmb.start_combat(
+            dice, sheet(), [{"name": "Bandit", "threat": "minion", "count": 2}]
+        )
+        assert [c.name for c in fight.combatants[1:]] == ["Bandit 1", "Bandit 2"]
+        assert fight.log[0]["type"] == "initiative"
+        for _ in range(100):
+            if fight.status != "active":
+                break
+            assert fight.current.side == "party"
+            cmb.player_action(dice, fight, "attack")
+        assert fight.status in ("victory", "defeat")
+        # Round-trips through JSON storage.
+        assert cmb.Combat.from_dict(fight.to_dict()).status == fight.status
+        for e in fight.log:
+            assert cmb.describe_log_entry(e)
+
+
+def test_cant_act_out_of_turn_or_after_the_end():
+    dice = Dice(random.Random(1))
+    fight = cmb.start_combat(
+        dice, sheet(), [{"name": "Rat", "threat": "minion", "count": 1}]
+    )
+    fight.status = "victory"
+    with pytest.raises(ValueError):
+        cmb.player_action(dice, fight, "attack")
+
+
+def test_check_modifiers():
+    s = {"skills": {"Sleight of Hand": 5}, "abilities": {"STR": {"mod": 3}}}
+    assert check_label("sleight_of_hand") == "Sleight of Hand"
+    assert check_modifier(s, "sleight_of_hand") == 5
+    assert check_modifier(s, "strength") == 3
+
+
+# ---- the play API, with a scripted DM ---------------------------------------------
+
+
+class ScriptedDM(FakeLLMService):
+    """The fake model, except DM turns come from a queue the test fills."""
+
+    def __init__(self):
+        super().__init__(seed=5)
+        self.turns: list[dict] = []
+        self.prompts: list[str] = []
+
+    async def generate_json(self, role, schema, messages, *, temperature=None):
+        if schema is DMTurn:
+            self.prompts.append(messages[-1]["content"])
+            if self.turns:
+                return DMTurn.model_validate(self.turns.pop(0))
+            return DMTurn.model_validate(quiet_turn("The road is quiet."))
+        return await super().generate_json(
+            role, schema, messages, temperature=temperature
+        )
+
+
+def quiet_turn(text, **kw):
+    base = {
+        "narration": text,
+        "needs_check": False,
+        "check": {
+            "skill": "perception",
+            "dc": 10,
+            "reason": "notice",
+            "mode": "normal",
+        },
+        "start_combat": False,
+        "enemies": [],
+        "names_used": [],
+        "suggestions": ["Look around"],
+    }
+    return {**base, **kw}
+
+
+@pytest.fixture
+def game(monkeypatch):
+    monkeypatch.setenv("TTRPG_FAKE_LLM", "1")
+    from app.main import app
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/api/worlds",
+            json={"prompt": "a world of rivers", "world_size": "small", "seed": 3},
+        ).json()["world_id"]
+        for _ in range(200):
+            if client.get(f"/api/worlds/{wid}").json()["status"] == "ready":
+                break
+            time.sleep(0.05)
+        opts = client.get(f"/api/worlds/{wid}/character-options").json()
+        pc = client.post(
+            f"/api/worlds/{wid}/characters",
+            json={
+                "name": "Ysolde",
+                "race_id": opts["races"][0]["id"],
+                "class_id": opts["classes"][0]["id"],
+                "alignment": "neutral good",
+                "method": "standard_array",
+                "base_scores": dict(zip(opts["abilities"], opts["standard_array"])),
+                "skills": ["Perception", "Stealth", "Sleight of Hand"],
+            },
+        ).json()
+        dm = ScriptedDM()
+        app.state.app.llm = dm
+        yield client, wid, pc, dm
+
+
+def test_start_shows_the_opening(game):
+    client, wid, pc, _ = game
+    assert client.get(f"/api/worlds/{wid}/play").json()["active"] is False
+    state = client.post(
+        f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]}
+    ).json()
+    assert state["active"] and state["play"]["mode"] == "explore"
+    assert state["messages"][0]["kind"] == "dm" and state["messages"][0]["text"]
+    assert state["play"]["suggestions"]  # the opening hooks
+    assert state["character"]["class_role"]
+    again = client.post(
+        f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]}
+    )
+    assert again.status_code == 400
+    assert (
+        client.post(
+            f"/api/worlds/{wid}/play/start",
+            json={"character_id": pc["id"], "restart": True},
+        ).status_code
+        == 200
+    )
+
+
+def test_checks_are_rolled_by_the_game(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    assert (
+        client.post(f"/api/worlds/{wid}/play/roll").status_code == 400
+    )  # nothing to roll yet
+    dm.turns.append(
+        quiet_turn(
+            "The lock is old but stubborn.",
+            needs_check=True,
+            check={
+                "skill": "Sleight of Hand",
+                "dc": 13,
+                "reason": "pick the lock",
+                "mode": "advantage",
+            },
+        )
+    )
+    state = client.post(
+        f"/api/worlds/{wid}/play/act", json={"text": "I pick the lock"}
+    ).json()
+    check = state["play"]["pending_check"]
+    assert check["label"] == "Sleight of Hand" and check["dc"] == 13
+    assert check["modifier"] == state["character"]["skills"]["Sleight of Hand"]
+    assert [m["kind"] for m in state["messages"][-2:]] == ["player", "dm"]
+
+    dm.turns.append(quiet_turn("The tumblers fall into place, or don't."))
+    state = client.post(f"/api/worlds/{wid}/play/roll").json()
+    roll = next(m for m in state["messages"] if m["kind"] == "roll")
+    assert roll["data"]["roll"]["expression"].startswith("2d20kh1")
+    assert roll["data"]["success"] == (roll["data"]["roll"]["total"] >= 13)
+    assert ("SUCCESS" if roll["data"]["success"] else "FAILURE") in dm.prompts[-1]
+    assert state["play"]["pending_check"] is None
+
+
+def test_a_fight_from_start_to_finish(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    enemy = {
+        "name": "Bandit",
+        "threat": "minion",
+        "count": 1,
+        "description": "A thug",
+        "attack_name": "a club",
+        "ranged": False,
+    }
+    dm.turns.append(quiet_turn("A bandit lunges!", start_combat=True, enemies=[enemy]))
+    state = client.post(
+        f"/api/worlds/{wid}/play/act", json={"text": "I insult the bandit"}
+    ).json()
+    if state["play"]["mode"] == "combat":
+        fight = state["combat"]
+        assert fight["current"] == "pc" and len(fight["combatants"]) == 2
+        target = next(c["id"] for c in fight["combatants"] if c["side"] == "enemy")
+        for _ in range(60):
+            state = client.post(
+                f"/api/worlds/{wid}/play/combat",
+                json={"action": "attack", "target_id": target},
+            ).json()
+            if state["play"]["mode"] == "explore":
+                break
+    assert state["play"]["mode"] == "explore" and state["combat"] is None
+    end = next(
+        m
+        for m in reversed(state["messages"])
+        if m["kind"] == "combat" and m["data"].get("event") == "end"
+    )
+    if end["data"]["status"] == "victory":
+        assert state["character"]["xp"] == 25
+    else:
+        assert state["character"]["hp"] == 1
+    assert state["messages"][-1]["kind"] == "dm"  # the DM narrates the aftermath
+    assert (
+        client.post(
+            f"/api/worlds/{wid}/play/combat", json={"action": "attack"}
+        ).status_code
+        == 400
+    )
+
+
+def test_travel_moves_the_party_and_clears_fog(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    m = client.get(f"/api/worlds/{wid}/map").json()
+    here = m["party"]["hex"]
+    land = {
+        (h["col"], h["row"])
+        for h in m["hexes"]
+        if h["terrain"] not in ("ocean", "shallows")
+    }
+    far = max(
+        (tuple(h) for h in m["revealed"] if tuple(h) in land),
+        key=lambda h: abs(h[0] - here[0]) + abs(h[1] - here[1]),
+    )
+    preview = client.get(
+        f"/api/worlds/{wid}/play/route", params={"col": far[0], "row": far[1]}
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["days"] >= 1 and preview.json()["path"][0] == here
+
+    dm.turns.append(quiet_turn("You arrive."))
+    before = len(m["revealed"])
+    state = client.post(
+        f"/api/worlds/{wid}/play/travel", json={"hex": list(far)}
+    ).json()
+    travel = next(m for m in state["messages"] if m["kind"] == "travel")
+    assert state["clock"]["day"] == 1 + travel["data"]["days"]
+    assert state["party"]["hex"] == travel["data"]["path"][-1]
+    assert len(client.get(f"/api/worlds/{wid}/map").json()["revealed"]) >= before
+
+    hidden = next(
+        h
+        for h in land
+        if [h[0], h[1]] not in client.get(f"/api/worlds/{wid}/map").json()["revealed"]
+    )
+    bad = client.post(f"/api/worlds/{wid}/play/travel", json={"hex": list(hidden)})
+    assert bad.status_code == 400
+
+
+def test_rest_heals_and_passes_a_day(game):
+    client, wid, pc, _ = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    from app.main import app
+
+    store = app.state.app.worlds.open(wid)
+    c = store.get_character(pc["id"])
+    store.put_character(
+        c["name"],
+        {
+            **{
+                k: v
+                for k, v in c.items()
+                if k not in ("id", "owner", "name", "created_at")
+            },
+            "hp": 1,
+        },
+        character_id=c["id"],
+    )
+    state = client.post(f"/api/worlds/{wid}/play/rest").json()
+    assert state["character"]["hp"] == state["character"]["max_hp"]
+    assert state["clock"]["day"] == 2 and state["messages"][-1]["kind"] == "rest"
+
+
+def test_the_dm_reveals_codex_entries(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    hidden = [
+        e
+        for e in client.get(f"/api/worlds/{wid}/entities").json()
+        if e["kind"] == "npc"
+    ]
+    lore = {e["title"] for e in client.get(f"/api/worlds/{wid}/lore").json()}
+    npc = next(e for e in hidden if e["name"] not in lore)
+    dm.turns.append(
+        quiet_turn(f"{npc['name']} waves at you.", names_used=[npc["name"]])
+    )
+    state = client.post(
+        f"/api/worlds/{wid}/play/act", json={"text": "I wave back"}
+    ).json()
+    assert any(
+        m["kind"] == "discovery" and npc["name"] in m["text"] for m in state["messages"]
+    )
+    assert npc["name"] in {
+        e["title"] for e in client.get(f"/api/worlds/{wid}/lore").json()
+    }
+
+
+def test_older_events_fold_into_a_summary(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    for i in range(12):
+        client.post(f"/api/worlds/{wid}/play/act", json={"text": f"I do thing {i}"})
+    from app.main import app
+
+    summary = app.state.app.worlds.open(wid).get_meta("summary")
+    assert summary and summary["text"] and summary["upto_id"] > 0
+    # The prompt now carries the summary instead of every old message.
+    assert "STORY SO FAR" in dm.prompts[-1] and "thing 0" not in dm.prompts[-1]

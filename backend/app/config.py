@@ -40,7 +40,7 @@ class LLMSettings(BaseModel):
         model="google/gemma-4-26b-a4b", context_length=8192, temperature=0.9, max_tokens=4096
     )
     dm: ModelProfile = ModelProfile(
-        model="google/gemma-4-12b", context_length=8192, temperature=0.8, max_tokens=1024
+        model="google/gemma-4-12b", context_length=8192, temperature=0.8, max_tokens=1536
     )
     # Use the built-in fake model instead of LM Studio (for tests and offline demos).
     fake: bool = False

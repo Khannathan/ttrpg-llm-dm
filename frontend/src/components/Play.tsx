@@ -1,0 +1,467 @@
+// The game itself: the story log, what you say to the DM, rolls, fights and rest.
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { api, type Character, type CombatState, type PlayMessage, type PlayState } from "../api";
+import { Paragraphs } from "../md";
+
+function signed(n: number) {
+  return n >= 0 ? `+${n}` : `${n}`;
+}
+
+export function Play({ worldId }: { worldId: string }) {
+  const [state, setState] = useState<PlayState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
+  const [pendingText, setPendingText] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.play(worldId).then(setState).catch((e) => setError(e.message));
+  }, [worldId]);
+
+  const run = async (label: string, fn: () => Promise<PlayState>, said?: string) => {
+    setBusy(label);
+    setError(null);
+    setPendingText(said ?? null);
+    try {
+      setState(await fn());
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(null);
+      setPendingText(null);
+    }
+  };
+
+  if (!state) return error ? <div className="page error">{error}</div> : <div className="page muted">Opening the adventure…</div>;
+  if (!state.active || !state.play || !state.character) {
+    return <Begin worldId={worldId} onStart={(id) => run("Setting the scene…", () => api.startPlay(worldId, id))} error={error} />;
+  }
+
+  return (
+    <div className="play-layout">
+      <section className="play-main" aria-label="Story">
+        <StoryLog messages={state.messages} character={state.character} pendingText={pendingText} busy={busy} />
+        <Composer
+          state={state}
+          busy={busy}
+          error={error}
+          onSay={(text) => run("The DM is writing…", () => api.act(worldId, text), text)}
+          onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
+        />
+      </section>
+      <aside className="sidebar play-side">
+        <CharacterPanel worldId={worldId} pc={state.character} day={state.clock.day} />
+        {state.combat ? (
+          <CombatPanel
+            fight={state.combat}
+            busy={!!busy}
+            onAction={(action, target) => run("Resolving…", () => api.combatAction(worldId, action, target))}
+          />
+        ) : (
+          <div className="side-actions">
+            <a className="btn" href={`#/world/${worldId}/map`}>
+              Travel on the map
+            </a>
+            <button
+              className="btn"
+              disabled={!!busy || state.character.hp >= state.character.max_hp}
+              onClick={() => run("Resting…", () => api.rest(worldId))}
+              title={state.character.hp >= state.character.max_hp ? "You're already at full health" : undefined}
+            >
+              Take a long rest
+            </button>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+// ---- before the adventure -----------------------------------------------------
+
+function Begin({ worldId, onStart, error }: { worldId: string; onStart: (id: string) => void; error: string | null }) {
+  const [list, setList] = useState<Character[] | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  useEffect(() => {
+    api.characters(worldId).then((cs) => {
+      const players = cs.filter((c) => c.owner === "player");
+      setList(players);
+      if (players.length) setPick(players[players.length - 1].id);
+    });
+  }, [worldId]);
+
+  if (!list) return <div className="page muted">Gathering your heroes…</div>;
+  return (
+    <div className="page">
+      <div className="measure">
+        <h1>Who sets out?</h1>
+        {list.length === 0 ? (
+          <>
+            <p className="lede">You'll need a hero first.</p>
+            <a className="btn btn-primary" href={`#/world/${worldId}/characters/new`}>
+              Create a character
+            </a>
+          </>
+        ) : (
+          <>
+            <p className="lede">Pick your hero. The DM opens with the scene written when this world was made.</p>
+            <div className="pick-list" role="radiogroup" aria-label="Character">
+              {list.map((c) => (
+                <label key={c.id} className="pick" data-selected={pick === c.id || undefined}>
+                  <input type="radio" name="hero" checked={pick === c.id} onChange={() => setPick(c.id)} />
+                  <span className="pick-name">{c.name}</span>
+                  <span className="pick-facts">
+                    Level {c.level} {c.race.name} {c.class.name}
+                  </span>
+                </label>
+              ))}
+            </div>
+            {error && <div className="error">{error}</div>}
+            <p className="begin-row">
+              <button className="btn btn-primary" disabled={!pick} onClick={() => pick && onStart(pick)}>
+                Begin the adventure
+              </button>
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---- the story log ---------------------------------------------------------------
+
+function StoryLog({
+  messages,
+  character,
+  pendingText,
+  busy,
+}: {
+  messages: PlayMessage[];
+  character: Character;
+  pendingText: string | null;
+  busy: string | null;
+}) {
+  const end = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, pendingText, busy]);
+
+  return (
+    <div className="story-log" aria-live="polite">
+      <div className="story-col">
+        {messages.map((m, i) => (
+          <Message key={m.id} m={m} name={character.name} first={i === 0} />
+        ))}
+        {pendingText && (
+          <div className="msg msg-player">
+            <span className="speaker">{character.name}</span>
+            <p>{pendingText}</p>
+          </div>
+        )}
+        {busy && <p className="msg-waiting">{busy}</p>}
+        <div ref={end} />
+      </div>
+    </div>
+  );
+}
+
+function Message({ m, name, first }: { m: PlayMessage; name: string; first: boolean }) {
+  switch (m.kind) {
+    case "dm":
+      return (
+        <div className={`msg msg-dm${first ? " narration" : ""}`}>
+          {first && m.data.title && <h2>{m.data.title}</h2>}
+          <Paragraphs text={m.text} />
+        </div>
+      );
+    case "player":
+      return (
+        <div className="msg msg-player">
+          <span className="speaker">{name}</span>
+          <p>{m.text}</p>
+        </div>
+      );
+    case "roll":
+      return <RollCard m={m} />;
+    case "combat":
+      if (m.data.event === "start" || m.data.event === "end")
+        return <p className={`msg-combat-mark ${m.data.status ?? "start"}`}>{m.text}</p>;
+      return <CombatLine m={m} />;
+    default:
+      return (
+        <p className={`msg-mark msg-${m.kind}`}>
+          <span>{m.text}</span>
+        </p>
+      );
+  }
+}
+
+function RollCard({ m }: { m: PlayMessage }) {
+  const { roll, check, success, natural } = m.data;
+  const kept: number = roll.kept[0];
+  return (
+    <div className={`roll-card ${success ? "ok" : "fail"}`}>
+      <span className="d20" aria-hidden="true">
+        <span>{kept}</span>
+      </span>
+      <div>
+        <div className="roll-what">
+          {check.label} check{check.mode !== "normal" ? ` with ${check.mode}` : ""} to {check.reason}
+        </div>
+        <div className="roll-math num">
+          {roll.rolls.length > 1 && <span className="muted">rolled {roll.rolls.join(" and ")}, kept {kept} · </span>}
+          {kept}
+          {roll.modifier !== 0 && ` ${roll.modifier > 0 ? "+" : "−"} ${Math.abs(roll.modifier)}`} = <strong>{roll.total}</strong> against DC{" "}
+          {check.dc}
+          {natural === 20 && " · natural 20"}
+          {natural === 1 && " · natural 1"}
+        </div>
+      </div>
+      <span className="verdict">{success ? "Success" : "Failure"}</span>
+    </div>
+  );
+}
+
+function CombatLine({ m }: { m: PlayMessage }) {
+  const d = m.data;
+  if (d.type === "attack") {
+    const mine = d.attacker_side === "party";
+    return (
+      <p className={`msg-combat ${mine ? "mine" : "theirs"}`}>
+        <span className="who">{d.attacker}</span> → {d.target} with {d.attack_name}:{" "}
+        <span className="num">
+          {d.roll.total} vs AC {d.target_ac}
+        </span>{" "}
+        {d.hit ? (
+          <>
+            <strong>{d.crit ? "critical hit" : "hit"}</strong> for <strong className="num">{d.damage_total}</strong>
+            {d.target_down && <span className="down"> · {d.target} falls</span>}
+          </>
+        ) : (
+          <span className="muted">miss</span>
+        )}
+      </p>
+    );
+  }
+  return <p className="msg-combat">{m.text}</p>;
+}
+
+// ---- what the player says ------------------------------------------------------
+
+function Composer({
+  state,
+  busy,
+  error,
+  onSay,
+  onRoll,
+}: {
+  state: PlayState;
+  busy: string | null;
+  error: string | null;
+  onSay: (text: string) => Promise<boolean>;
+  onRoll: () => void;
+}) {
+  const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const play = state.play!;
+  const check = play.pending_check;
+  const inCombat = play.mode === "combat";
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const said = text.trim();
+    if (!said || busy) return;
+    setText("");
+    const ok = await onSay(said);
+    if (!ok) setText(said); // keep what they wrote if the DM couldn't answer
+    input.current?.focus();
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  if (inCombat) {
+    return (
+      <div className="composer">
+        <p className="muted composer-note">You're in a fight. Choose your action in the panel on the right.</p>
+        {error && <div className="error">{error}</div>}
+      </div>
+    );
+  }
+
+  return (
+    <form className="composer" onSubmit={submit}>
+      {check && (
+        <div className="check-call">
+          <div>
+            <strong>
+              {check.label} check, DC {check.dc}
+            </strong>
+            <span className="muted">
+              {" "}
+              to {check.reason} · your bonus {signed(check.modifier)}
+              {check.mode !== "normal" && ` · ${check.mode}`}
+            </span>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={onRoll} disabled={!!busy}>
+            Roll the d20
+          </button>
+        </div>
+      )}
+      {!check && play.suggestions.length > 0 && (
+        <div className="suggestions" aria-label="Ideas">
+          {play.suggestions.map((s) => (
+            <button key={s} type="button" className="chip" onClick={() => setText(s)} disabled={!!busy}>
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <div className="error">{error}</div>}
+      <div className="say">
+        <label className="sr-only" htmlFor="say">
+          What do you do?
+        </label>
+        <textarea
+          id="say"
+          ref={input}
+          rows={2}
+          value={text}
+          placeholder={check ? "Or do something else instead…" : "What do you do? Speak in quotes to talk to someone."}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          disabled={!!busy}
+        />
+        <button className="btn btn-primary" disabled={!!busy || !text.trim()}>
+          Send
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---- sidebar -----------------------------------------------------------------------
+
+function HpBar({ hp, max, label }: { hp: number; max: number; label?: string }) {
+  const pct = Math.max(0, Math.min(100, (hp / max) * 100));
+  const tone = pct <= 25 ? "low" : pct <= 50 ? "mid" : "high";
+  return (
+    <div className={`hp-bar ${tone}`} role="meter" aria-valuemin={0} aria-valuemax={max} aria-valuenow={hp} aria-label={label ?? "Hit points"}>
+      <span style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+function CharacterPanel({ worldId, pc, day }: { worldId: string; pc: Character; day: number }) {
+  return (
+    <div className="pc-panel">
+      <div className="kind">Day {day}</div>
+      <h2>
+        <a href={`#/world/${worldId}/characters/${pc.id}`}>{pc.name}</a>
+      </h2>
+      <p className="muted small">
+        Level {pc.level} {pc.race.name} {pc.class.name}
+      </p>
+      <div className="hp-line num">
+        <span>
+          <strong>{pc.hp}</strong>/{pc.max_hp} HP
+        </span>
+      </div>
+      <HpBar hp={pc.hp} max={pc.max_hp} />
+      <dl className="facts num">
+        <dt>Armor class</dt>
+        <dd>{pc.armor_class}</dd>
+        <dt>Gold</dt>
+        <dd>{pc.gold}</dd>
+        <dt>Experience</dt>
+        <dd>{pc.xp} XP</dd>
+      </dl>
+    </div>
+  );
+}
+
+function CombatPanel({
+  fight,
+  busy,
+  onAction,
+}: {
+  fight: CombatState;
+  busy: boolean;
+  onAction: (action: "attack" | "dodge" | "flee", target?: string) => void;
+}) {
+  const byId = Object.fromEntries(fight.combatants.map((c) => [c.id, c]));
+  // Foes in turn order, so the default target is the next one to act.
+  const enemies = fight.order.map((id) => byId[id]).filter((c) => c.side === "enemy" && c.alive);
+  const [target, setTarget] = useState<string | null>(enemies[0]?.id ?? null);
+  useEffect(() => {
+    if (!enemies.some((e) => e.id === target)) setTarget(enemies[0]?.id ?? null);
+  }, [enemies, target]);
+  const myTurn = fight.current === "pc";
+
+  return (
+    <div className="combat-panel">
+      <h2>Round {fight.round}</h2>
+      <ol className="initiative" aria-label="Turn order">
+        {fight.order.map((id) => {
+          const c = byId[id];
+          const isTarget = c.side === "enemy" && c.alive;
+          return (
+            <li key={id} className={`${c.side} ${c.alive ? "" : "down"} ${fight.current === id ? "current" : ""}`}>
+              {isTarget ? (
+                <button
+                  className="combatant"
+                  aria-pressed={target === id}
+                  onClick={() => setTarget(id)}
+                  title={c.description || undefined}
+                >
+                  <CombatantRow c={c} />
+                </button>
+              ) : (
+                <div className="combatant">
+                  <CombatantRow c={c} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div className="combat-actions">
+        <button
+          className="btn btn-primary attack"
+          disabled={busy || !myTurn || !target}
+          onClick={() => onAction("attack", target ?? undefined)}
+        >
+          Attack {target ? byId[target]?.name : ""}
+        </button>
+        <button className="btn" disabled={busy || !myTurn} onClick={() => onAction("dodge")} title="Attacks against you have disadvantage until your next turn">
+          Dodge
+        </button>
+        <button className="btn" disabled={busy || !myTurn} onClick={() => onAction("flee")} title="Roll to break away; harder against more foes">
+          Flee
+        </button>
+      </div>
+      <p className="muted small">Pick a foe in the list, then attack. The game rolls every die; the DM tells the story when the fight ends.</p>
+    </div>
+  );
+}
+
+function CombatantRow({ c }: { c: CombatState["combatants"][number] }) {
+  return (
+    <>
+      <span className="init num">{c.initiative}</span>
+      <span className="c-name">
+        {c.name}
+        {c.threat && <span className="threat"> {c.threat}</span>}
+        {c.dodging && <span className="threat"> dodging</span>}
+      </span>
+      <span className="c-hp num">{c.alive ? `${c.hp}/${c.max_hp}` : "down"}</span>
+      <HpBar hp={c.hp} max={c.max_hp} label={`${c.name} hit points`} />
+    </>
+  );
+}

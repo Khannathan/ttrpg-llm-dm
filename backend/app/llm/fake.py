@@ -25,6 +25,9 @@ _WORDS = (
     "pact whisper moon tide ash hollow spire bloom"
 ).split()
 
+# Flags the fake DM should raise only sometimes, so offline play isn't a fight every turn.
+_FLAG_ODDS = {"start_combat": 0.15, "needs_check": 0.4}
+
 _NAME_HINTS = ("name", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
 
 
@@ -77,7 +80,7 @@ class FakeLLMService:
         if kind == "number":
             return round(self.rng.uniform(node.get("minimum", 0), node.get("maximum", 1)), 2)
         if kind == "boolean":
-            return self.rng.random() < 0.5
+            return self.rng.random() < _FLAG_ODDS.get(key, 0.5)
         if any(h in key for h in _NAME_HINTS) or key == "title":
             return self._name()
         return self._sentence()
