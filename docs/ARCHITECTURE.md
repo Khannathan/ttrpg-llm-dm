@@ -353,7 +353,7 @@ Version 2 stages (plan approved December 2026), one pull request each:
    day. People at -30 or worse don't offer quests. Fines, from the Standing view, move a
    faction or town 40 points toward neutral for 2 gold per point of ill will per two
    levels, once a week. Titles and bounties are added to the DM's STANDING brief.
-7. **Living world** (this stage): `app/play/world.py`, all code, no model calls. The world
+7. **Living world** (done): `app/play/world.py`, all code, no model calls. The world
    ticks once per day the player rests (a long rest, or each day of Pass time). State lives
    in meta `world`: faction power (1-10) and relations, town prosperity (1-5), ruler,
    status and timed effects (festival, harvest, plague, siege), region bandits, and wars.
@@ -369,6 +369,21 @@ Version 2 stages (plan approved December 2026), one pull request each:
    war x1.15), half-empty shelves in plague and siege, +1 road danger for bandits and for
    fighting in a region, no shop or recruits in a ruined town, and a captured town takes
    its new ruler's view of the player. Pass time costs 1 gold per person per day.
-8. **World editor**: structured editing, map painting, regenerate one piece, export and import
+8. **World editor** (this stage): `app/editor/`, the Edit tab. `fields.py` types every
+   editable field per kind (text, choices from the world builder's enums, links by id,
+   clamped numbers) and recomputes template numbers (a people's bonuses and speed, a
+   class's hit die, armor and saves). `edit.py` saves, creates and removes things, keeps
+   the plain-name copies of links in step on a rename, and re-writes the codex entry
+   (keeping its Recent events and its revisions; entries the player wrote keep their
+   text). Every change goes in the `edits` table with what it replaced, and any edit can
+   be undone (the undo is an edit too). `mapedit.py` paints terrain and regions with a
+   brush, moves and adds towns and places (always on free land), and builds or removes
+   roads (A* over land, as at creation). `regen.py` asks the world-building model for a
+   new version of one thing as a draft that fills the form; nothing is saved until Save.
+   `links.py` finds broken links (missing towns, regions, factions, peoples; places in
+   the sea or on top of each other; codex entries about removed things; a start town or
+   a character's location that's gone; people living in ruins) and offers fixes.
+   `transfer.py` exports a world as one zip (world.db via SQLite backup, plus saves) and
+   imports it as a new world, and lets the world pace settings change after creation.
 
 Later: image generation and multiplayer.

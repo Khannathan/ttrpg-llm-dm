@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type WorldSummary } from "../api";
+import { api, editor, type WorldSummary } from "../api";
+import { go } from "../router";
 
 export function WorldList() {
   const [worlds, setWorlds] = useState<WorldSummary[] | null>(null);
@@ -25,14 +26,35 @@ export function WorldList() {
     }
   };
 
+  const [importing, setImporting] = useState(false);
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    setImporting(true);
+    setError(null);
+    try {
+      const { world_id } = await editor.importWorld(file);
+      go(`/world/${world_id}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <div className="page">
       <div className="measure">
         <h1>Your worlds</h1>
         <p className="lede">Each world is built by your local model from a few lines of your own. Pick one to explore, or start a new one.</p>
-        <a className="btn btn-primary" href="#/new">
-          Create a world
-        </a>
+        <div className="list-actions">
+          <a className="btn btn-primary" href="#/new">
+            Create a world
+          </a>
+          <label className="btn file-btn">
+            {importing ? "Importing…" : "Import a world"}
+            <input type="file" accept=".zip,application/zip" disabled={importing} onChange={(e) => importFile(e.target.files?.[0])} />
+          </label>
+        </div>
         {error && <div className="error">{error}</div>}
         {worlds && worlds.length === 0 && (
           <div className="empty muted">

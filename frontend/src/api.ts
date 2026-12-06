@@ -560,6 +560,87 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return resp.status === 204 ? (undefined as T) : resp.json();
 }
 
+// ---- the world editor ----------------------------------------------------------
+
+export interface EditorField {
+  key: string;
+  label: string;
+  type: "text" | "long" | "int" | "bool" | "select" | "list" | "objects" | "ref" | "refs";
+  options?: string[];
+  ref?: string;
+  required?: boolean;
+  min?: number;
+  max?: number;
+  max_items?: number;
+  item?: EditorField[];
+}
+
+export interface EditorSchema {
+  kinds: string[];
+  fields: Record<string, EditorField[]>;
+}
+
+export interface EditRecord {
+  id: number;
+  action: "update" | "create" | "delete" | "map" | "settings";
+  target: string;
+  label: string;
+  saved_at: number;
+}
+
+export interface LinkIssue {
+  id: string;
+  entity_id: string;
+  entity_name: string;
+  kind: string;
+  field: string;
+  message: string;
+  fixes: { label: string }[];
+}
+
+const json = (body: unknown) => ({ body: JSON.stringify(body) });
+
+export const editor = {
+  schema: () => call<EditorSchema>("/api/editor/schema"),
+  update: (w: string, id: string, form: Record<string, unknown>) =>
+    call<Entity>(`/api/worlds/${w}/editor/entities/${encodeURIComponent(id)}`, { method: "PATCH", ...json({ form }) }),
+  create: (w: string, kind: string, form: Record<string, unknown>) =>
+    call<Entity>(`/api/worlds/${w}/editor/entities`, { method: "POST", ...json({ kind, form }) }),
+  remove: (w: string, id: string) => call<void>(`/api/worlds/${w}/editor/entities/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  history: (w: string, target?: string) =>
+    call<EditRecord[]>(`/api/worlds/${w}/editor/history${target ? `?target=${encodeURIComponent(target)}` : ""}`),
+  undo: (w: string, editId: number) => call<unknown>(`/api/worlds/${w}/editor/history/${editId}/undo`, { method: "POST" }),
+  paint: (w: string, hex: [number, number], brush: number, terrain?: string, regionId?: string) =>
+    call<{ edit_id: number | null; changed: number }>(`/api/worlds/${w}/editor/map/paint`, {
+      method: "POST",
+      ...json({ hex, brush, terrain: terrain ?? null, region_id: regionId ?? null }),
+    }),
+  move: (w: string, entityId: string, hex: [number, number]) =>
+    call<{ edit_id: number }>(`/api/worlds/${w}/editor/map/move`, { method: "POST", ...json({ entity_id: entityId, hex }) }),
+  place: (w: string, kind: "settlement" | "poi", name: string, placeKind: string, hex: [number, number]) =>
+    call<{ entity: Entity }>(`/api/worlds/${w}/editor/map/place`, { method: "POST", ...json({ kind, name, place_kind: placeKind, hex }) }),
+  addRoad: (w: string, fromId: string, toId: string) =>
+    call<{ edit_id: number }>(`/api/worlds/${w}/editor/map/roads`, { method: "POST", ...json({ from_id: fromId, to_id: toId }) }),
+  removeRoad: (w: string, index: number) => call<{ edit_id: number }>(`/api/worlds/${w}/editor/map/roads/${index}`, { method: "DELETE" }),
+  regenerate: (w: string, id: string, guidance: string) =>
+    call<{ entity_id: string; kind: string; form: Record<string, unknown> }>(`/api/worlds/${w}/editor/regenerate/${encodeURIComponent(id)}`, {
+      method: "POST",
+      ...json({ guidance }),
+    }),
+  links: (w: string) => call<LinkIssue[]>(`/api/worlds/${w}/editor/links`),
+  fix: (w: string, issueId: string, choice: number) =>
+    call<LinkIssue[]>(`/api/worlds/${w}/editor/links/fix`, { method: "POST", ...json({ issue_id: issueId, choice }) }),
+  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean }) =>
+    call<WorldSettings>(`/api/worlds/${w}/settings`, { method: "PATCH", ...json(changes) }),
+  exportUrl: (w: string) => `/api/worlds/${w}/export`,
+  importWorld: (file: File) =>
+    call<{ world_id: string; name: string }>("/api/worlds/import", {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/zip" },
+    }),
+};
+
 export const api = {
   worlds: () => call<WorldSummary[]>("/api/worlds"),
   world: (id: string) => call<WorldDetail>(`/api/worlds/${id}`),
@@ -569,6 +650,8 @@ export const api = {
   deleteWorld: (id: string) => call<void>(`/api/worlds/${id}`, { method: "DELETE" }),
   job: (id: string) => call<Job>(`/api/jobs/${id}`),
   map: (id: string) => call<WorldMap>(`/api/worlds/${id}/map`),
+  entities: (worldId: string, kind?: string) =>
+    call<Entity[]>(`/api/worlds/${worldId}/entities${kind ? `?kind=${kind}` : ""}`),
   entity: (worldId: string, entityId: string) =>
     call<Entity>(`/api/worlds/${worldId}/entities/${encodeURIComponent(entityId)}`),
   lore: (worldId: string) => call<LoreEntry[]>(`/api/worlds/${worldId}/lore`),

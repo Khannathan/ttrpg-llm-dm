@@ -16,7 +16,7 @@ export function App() {
       <WorldView
         key={id}
         worldId={id}
-        tab={tab === "map" || tab === "story" || tab === "codex" || tab === "characters" ? tab : "play"}
+        tab={tab === "map" || tab === "story" || tab === "codex" || tab === "characters" || tab === "edit" ? tab : "play"}
         sub={sub}
       />
     );

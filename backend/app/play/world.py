@@ -47,7 +47,7 @@ DEATH_ODDS = 0.3  # someone named dies in a plague or a fall
 def settings(store: WorldStore) -> dict[str, Any]:
     s = store.get_meta("settings") or {}
     return {
-        "world_pace": s.get("world_pace", "normal"),
+        "world_pace": s.get("world_pace") or "normal",
         "offscreen_fall": bool(s.get("offscreen_fall", False)),
     }
 
