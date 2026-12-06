@@ -6,8 +6,13 @@ it does for the player, keeps their approval as a number, and decides when they 
 you or leave. In play the DM voices them and says how each scene sits with them, as a
 small number; the code clamps it and keeps the score.
 
-Companions are stored as characters with ``owner = "ai"``. The party keeps a list of
-them, so a full party of three (version 2) needs no new storage.
+Companions are stored as characters with ``owner = "ai"``. Up to two travel at once.
+With two, each also has a view of the other (a "bond", -100 to 100) that the DM nudges
+the same way: two who can't stand each other clash, and one will eventually walk.
+
+Each companion arrives with a personal quest, written with them in the same call. It
+stays hidden until a camp scene at a long rest brings it up; finishing it earns their
+devotion and an heirloom.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from app.domain import Alignment
 from app.llm.structured import LLMService
-from app.play.dm import CompanionReaction, system_prompt
+from app.play.dm import CompanionReaction, FoundItem, system_prompt
 from app.rules.character import (
     ABILITIES,
     SKILLS,
@@ -34,10 +39,14 @@ from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
 from app.worldgen.schemas import AlignmentField, Short, Text
 
-MAX_COMPANIONS = 1  # version 1; the party list already allows more
+MAX_COMPANIONS = 2
 APPROVAL_STEP = 3  # each point the DM gives moves approval this much
 WARN_AT = -40
 LEAVE_AT = -75
+BOND_STEP = 5  # each point of toward_other moves a bond this much
+CLASH_AT = -50  # one of them says it's them or me
+SPLIT_AT = -80  # and then one of them goes
+QUEST_APPROVAL = 25  # finishing their personal quest
 MOODS = [
     (60, "devoted"),
     (20, "friendly"),
@@ -70,6 +79,13 @@ class CompanionDraft(BaseModel):
     )
     pitch: Text(400) = Field(
         description="What they say when they offer to join the player, in their own voice"
+    )
+    quest_title: Short = Field(description="A name for the task their goal needs")
+    quest_steps: list[Short] = Field(
+        min_length=1, max_length=3, description="1-3 concrete steps toward their goal"
+    )
+    keepsake: FoundItem = Field(
+        description="An heirloom they will give the player once their goal is done"
     )
 
 
@@ -172,6 +188,12 @@ async def draft_companion(
         **sheet,
         "companion": {
             "status": "candidate",
+            "quest": {
+                "title": draft.quest_title,
+                "steps": draft.quest_steps,
+                "keepsake": draft.keepsake.model_dump(mode="json"),
+            },
+            "bonds": {},
             "voice": draft.voice,
             "goal": draft.goal,
             "likes": draft.likes,
@@ -190,8 +212,18 @@ async def draft_companion(
     return store.get_character(character_id)
 
 
-def companion_brief(c: dict[str, Any]) -> str:
+def bond_word(value: int) -> str:
+    for floor, label in ((50, "close to"), (15, "fond of"), (-14, "neutral toward"), (-49, "wary of")):
+        if value >= floor:
+            return label
+    return "at odds with"
+
+
+def companion_brief(c: dict[str, Any], others: list[dict[str, Any]] | None = None) -> str:
     comp = c["companion"]
+    bonds = "".join(
+        f" They are {bond_word(comp.get('bonds', {}).get(o['id'], 0))} {o['name']}." for o in others or []
+    )
     return (
         f"COMPANION: {c['name']} ({c.get('pronouns') or 'they/them'}), {c['race']['name']} {c['class']['name']}, "
         f"{c.get('alignment', '')}. HP {c['hp']}/{c['max_hp']}. Voice: {comp['voice']}. "
@@ -199,6 +231,7 @@ def companion_brief(c: dict[str, Any]) -> str:
         f"Their goal: {comp['goal']}\nApproves of: {'; '.join(comp['likes'])}. Can't stand: {'; '.join(comp['dislikes'])}.\n"
         f"Feeling toward the player: {mood(comp['approval'])} ({comp['approval']} of 100)."
         + (" They have warned the player they may leave." if comp.get("warned") else "")
+        + bonds
     )
 
 
@@ -217,3 +250,49 @@ def apply_reaction(c: dict[str, Any], reaction: CompanionReaction) -> dict[str, 
     elif comp["approval"] > WARN_AT + 15:
         comp["warned"] = False
     return out
+
+
+def initial_bond(a: dict[str, Any], b: dict[str, Any]) -> int:
+    """Where two companions start: kindred alignments get on, opposed ones bristle."""
+    ga, gb = _axis(a.get("alignment", "")), _axis(b.get("alignment", ""))
+    score = 10 if ga == gb else -25 if {ga, gb} == {"good", "evil"} else 0
+    la, lb = _law(a.get("alignment", "")), _law(b.get("alignment", ""))
+    if {la, lb} == {"lawful", "chaotic"}:
+        score -= 10
+    return score
+
+
+def _axis(alignment: str) -> str:
+    return "good" if "good" in alignment else "evil" if "evil" in alignment else "neutral"
+
+
+def _law(alignment: str) -> str:
+    return "lawful" if "lawful" in alignment else "chaotic" if "chaotic" in alignment else "neutral"
+
+
+def apply_bond(c: dict[str, Any], other: dict[str, Any], points: int) -> dict[str, bool]:
+    """Move how c sees the other companion. Returns whether they clash or split now."""
+    bonds = c["companion"].setdefault("bonds", {})
+    before = bonds.get(other["id"], initial_bond(c, other))
+    after = max(-100, min(100, before + points * BOND_STEP))
+    bonds[other["id"]] = after
+    clashed = c["companion"].setdefault("clashed", [])
+    out = {"clash": False, "split": False}
+    if after <= SPLIT_AT:
+        out["split"] = True
+    elif after <= CLASH_AT and other["id"] not in clashed:
+        clashed.append(other["id"])
+        out["clash"] = True
+    elif after > CLASH_AT + 15 and other["id"] in clashed:
+        clashed.remove(other["id"])
+    return out
+
+
+def personal_quest(c: dict[str, Any]) -> dict[str, Any]:
+    """Their personal quest as drafted, or one made from their goal for older companions."""
+    q = c["companion"].get("quest") or {}
+    return {
+        "title": q.get("title") or f"{c['name']}'s goal",
+        "steps": [s for s in q.get("steps") or [] if s][:3] or [c["companion"]["goal"][:80]],
+        "keepsake": q.get("keepsake"),
+    }

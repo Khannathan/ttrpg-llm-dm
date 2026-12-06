@@ -26,6 +26,7 @@ from app.play.dm import (
     check_label,
     check_modifier,
     dm_aftermath,
+    dm_camp,
     dm_scene,
     dm_turn,
     maybe_summarize,
@@ -67,7 +68,7 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _party(store: WorldStore, play: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Companions travelling with the player (version 1 allows one)."""
+    """Companions travelling with the player (up to two)."""
     out = []
     for cid in (play or {}).get("companions", []):
         c = store.get_character(cid)
@@ -120,7 +121,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "clock": store.get_meta("clock") or {"day": 1},
         "leveling": lvl.status(character) if character else None,
         "recap": (store.get_meta("summary") or {}).get("text") if play else None,
-        "quests": qst.all_quests(store) if play else [],
+        "quests": qst.visible(store) if play else [],
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
@@ -155,6 +156,10 @@ def combat_view(c: dict[str, Any]) -> dict[str, Any]:
                 ],
                 "reachable": x.side == "enemy" and pc is not None and cmb.reachable(fight, pc, x),
                 "attacks": x.attacks,
+                "controlled": x.controlled,
+                "order": x.order,
+                "focus_id": x.focus_id,
+                "guarding": x.guarding,
                 "band": x.band,
                 "ranged": x.ranged,
                 "out": x.out,
@@ -315,7 +320,7 @@ def _apply_turn(
     discover(store, turn.names_used, turn.narration, play["turn"])
     play["suggestions"] = [s for s in turn.suggestions if s][:3]
     _take_items(store, play, character, turn.items_found, "found")
-    _react(store, play, getattr(turn, "companion", None))
+    _react(store, play, getattr(turn, "companions", None))
     _reputation(store, play, turn.reputation)
     _quest_progress(store, play, character, turn.quest_updates)
     if turn.quest_offer:
@@ -587,45 +592,86 @@ def _reputation(store: WorldStore, play: dict[str, Any], changes: list[Any]) -> 
         store.log_event("reputation", moved)
 
 
-def _react(store: WorldStore, play: dict[str, Any], reaction: Any) -> None:
-    """The companion speaks, and their approval moves; they may warn the player or leave."""
+def _react(store: WorldStore, play: dict[str, Any], reactions: Any) -> None:
+    """Companions speak and their approval moves; they may warn the player, leave, or fall out
+    with each other."""
     party = _party(store, play)
-    if not reaction or not party:
+    if not reactions or not party:
         return
-    c = party[0]
-    if reaction.says.strip():
-        store.add_message(
-            "companion",
-            reaction.says.strip(),
-            {"name": c["name"], "id": c["id"]},
-            play["turn"],
-        )
-    change = comp.apply_reaction(c, reaction)
-    if change["delta"]:
-        store.log_event(
-            "approval",
-            {
-                "companion": c["id"],
-                "delta": change["delta"],
-                "approval": c["companion"]["approval"],
-            },
-        )
-    if change["leave"]:
-        play["companions"] = [x for x in play.get("companions", []) if x != c["id"]]
-        store.add_message(
-            "companion_left",
-            f"{c['name']} has had enough and leaves the party.",
-            {"id": c["id"]},
-            play["turn"],
-        )
-    elif change["warn"]:
-        store.add_message(
-            "companion_warn",
-            f"{c['name']} is unhappy with how things are going. Keep crossing them and they'll leave.",
-            {"id": c["id"]},
-            play["turn"],
-        )
-    _save_character(store, c)
+    matcher = NameMatcher({c["name"]: c["id"] for c in party})
+    paired: dict[str, Any] = {}
+    for r in reactions:
+        cid = matcher.match(r.who)
+        if cid and cid not in paired:
+            paired[cid] = r
+    for r in reactions:  # a reaction under the wrong name goes to whoever hasn't spoken
+        if r not in paired.values():
+            free = next((c["id"] for c in party if c["id"] not in paired), None)
+            if free:
+                paired[free] = r
+    gone: set[str] = set()
+    for c in party:
+        reaction = paired.get(c["id"])
+        if reaction is None:
+            continue
+        if reaction.says.strip():
+            store.add_message(
+                "companion",
+                reaction.says.strip(),
+                {"name": c["name"], "id": c["id"]},
+                play["turn"],
+            )
+        change = comp.apply_reaction(c, reaction)
+        if change["delta"]:
+            store.log_event(
+                "approval",
+                {"companion": c["id"], "delta": change["delta"], "approval": c["companion"]["approval"]},
+            )
+        if change["leave"]:
+            gone.add(c["id"])
+            store.add_message(
+                "companion_left",
+                f"{c['name']} has had enough and leaves the party.",
+                {"id": c["id"]},
+                play["turn"],
+            )
+        elif change["warn"]:
+            store.add_message(
+                "companion_warn",
+                f"{c['name']} is unhappy with how things are going. Keep crossing them and they'll leave.",
+                {"id": c["id"]},
+                play["turn"],
+            )
+        other = next((o for o in party if o["id"] != c["id"]), None)
+        if other and reaction.toward_other and other["id"] not in gone and c["id"] not in gone:
+            fell = comp.apply_bond(c, other, reaction.toward_other)
+            if fell["split"]:
+                # The one who likes the player less is the one who goes.
+                leaver = min((c, other), key=lambda x: x["companion"]["approval"])
+                leaver["companion"]["status"] = "left"
+                gone.add(leaver["id"])
+                store.add_message(
+                    "companion_left",
+                    f"{leaver['name']} won't travel another day beside "
+                    f"{(other if leaver is c else c)['name']}, and leaves the party.",
+                    {"id": leaver["id"]},
+                    play["turn"],
+                )
+            elif fell["clash"]:
+                store.add_message(
+                    "companion_warn",
+                    f"{c['name']} and {other['name']} are at each other's throats. {c['name']} wants you to choose: "
+                    f"part ways with {other['name']}, or expect one of them to walk.",
+                    {"id": c["id"], "other": other["id"]},
+                    play["turn"],
+                )
+    for c in party:
+        if c["id"] in gone:
+            c["companion"]["status"] = "left"
+            qst.drop_personal(store, c["id"], play["turn"])
+        _save_character(store, c)
+    if gone:
+        play["companions"] = [x for x in play.get("companions", []) if x not in gone]
 
 
 async def _end_combat(
@@ -728,7 +774,7 @@ async def _end_combat(
         return
     store.add_message("dm", outcome.narration, {}, play["turn"])
     discover(store, outcome.names_used, outcome.narration, play["turn"])
-    _react(store, play, getattr(outcome, "companion", None))
+    _react(store, play, getattr(outcome, "companions", None))
     _reputation(store, play, outcome.reputation)
     _quest_progress(store, play, character, outcome.quest_updates)
 
@@ -872,6 +918,22 @@ async def combat_action(
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
+
+
+def combat_order(store: WorldStore, ally_id: str, order: str, focus_id: str | None) -> dict[str, Any]:
+    """Tell a companion how to fight: their own judgment, focus a foe, or hold back."""
+    play, _ = _require(store)
+    if play["mode"] != "combat" or not play.get("combat"):
+        raise PlayError("You aren't in a fight")
+    fight = cmb.Combat.from_dict(play["combat"])
+    try:
+        ally = cmb.set_order(fight, ally_id, order, focus_id)
+    except ValueError as exc:
+        raise PlayError(str(exc)) from exc
+    play["combat"] = fight.to_dict()
+    store.set_meta("play", play)
+    store.log_event("order", {"ally": ally.id, "order": order, "focus": focus_id})
+    return view(store)
 
 
 def route_preview(store: WorldStore, dest: list[int]) -> dict[str, Any]:
@@ -1179,7 +1241,7 @@ def _rest_powers(store: WorldStore, sheet: dict[str, Any]) -> None:
         )
 
 
-def long_rest(store: WorldStore) -> dict[str, Any]:
+async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     play, character = _require(store)
     if play["mode"] == "combat":
         raise PlayError("You can't rest during a fight")
@@ -1205,7 +1267,55 @@ def long_rest(store: WorldStore) -> dict[str, Any]:
     _save_character(store, character)
     store.set_meta("play", play)
     store.log_event("long_rest", {"healed": healed, "day": clock["day"]})
-    return view(store)
+    await _camp_scene(llm, store, play, character)
+    return await _finish(llm, store, play, character)
+
+
+async def _camp_scene(
+    llm: LLMService, store: WorldStore, play: dict[str, Any], character: dict[str, Any]
+) -> None:
+    """Around the fire: one companion talks. The first time, they bring up their own quest."""
+    party = _party(store, play)
+    if not party:
+        return
+    for c in party:  # companions who joined before personal quests existed get theirs now
+        if not qst.personal_of(store, c["id"]):
+            qst.add_personal(store, c, int(character.get("level", 1)))
+    hidden = [c for c in party if (q := qst.personal_of(store, c["id"])) and q["status"] == "hidden"]
+    if hidden:
+        speaker = hidden[0]
+    else:
+        speaker = party[int(play.get("camp_count", 0)) % len(party)]
+    play["camp_count"] = int(play.get("camp_count", 0)) + 1
+    quest = qst.personal_of(store, speaker["id"])
+    if quest and quest["status"] == "hidden":
+        steps = "; ".join(o["text"] for o in quest["objectives"])
+        topic = (
+            f"{speaker['name']} opens up about their goal ({speaker['companion']['goal']}) and asks the player "
+            f"for help with it: {quest['title']} ({steps})."
+        )
+    else:
+        others = [o["name"] for o in party if o["id"] != speaker["id"]]
+        topic = (
+            f"{speaker['name']} talks about something on their mind: the road so far, their past, or "
+            + (f"how they feel about {others[0]}." if others else "what they think of the player.")
+        )
+    task = (
+        f"CAMP SCENE during the long rest. {topic} Keep it short and in their voice, and end on a question "
+        "or a pause the player can answer. In 'companions', give their reaction to simply being heard out "
+        "(usually 0 or +1)."
+    )
+    try:
+        scene = await dm_camp(llm, store, character, _party_hex(store), task, party)
+    except LLMError:
+        log.warning("The DM couldn't write the camp scene", exc_info=True)
+        return
+    store.add_message("camp", scene.narration, {"id": speaker["id"], "name": speaker["name"]}, play["turn"])
+    _react(store, play, scene.companions)
+    if quest and quest["status"] == "hidden" and any(c["id"] == speaker["id"] for c in _party(store, play)):
+        qst.reveal(store, speaker["id"], play["turn"])
+    play["suggestions"] = [f"Answer {speaker['name']}"]
+    store.set_meta("play", play)
 
 
 # ---- gear ------------------------------------------------------------------------------
@@ -1371,7 +1481,12 @@ def recruit(store: WorldStore) -> dict[str, Any]:
     candidate["companion"]["status"] = "active"
     candidate["companion"]["joined_day"] = (store.get_meta("clock") or {}).get("day", 1)
     candidate["hp"] = candidate["max_hp"]
+    for other in _party(store, play):  # they size each other up
+        candidate["companion"].setdefault("bonds", {})[other["id"]] = comp.initial_bond(candidate, other)
+        other["companion"].setdefault("bonds", {})[cid] = comp.initial_bond(other, candidate)
+        _save_character(store, other)
     _save_character(store, candidate)
+    qst.add_personal(store, candidate, int(character.get("level", 1)))
     play["companions"] = [*play.get("companions", []), cid]
     play["candidate_id"] = None
     play["turn"] += 1
@@ -1411,6 +1526,7 @@ def part_ways(store: WorldStore, companion_id: str | None = None) -> dict[str, A
     if c:
         c["companion"]["status"] = "parted"
         _save_character(store, c)
+        qst.drop_personal(store, companion_id, play["turn"])
         store.add_message(
             "companion_left",
             f"You part ways with {c['name']}.",

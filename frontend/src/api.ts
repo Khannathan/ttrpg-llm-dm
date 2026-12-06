@@ -245,6 +245,7 @@ export interface CompanionInfo {
   pitch: string;
   approval: number;
   warned: boolean;
+  bonds?: Record<string, number>;
 }
 
 export interface Character {
@@ -341,7 +342,7 @@ export interface PendingCheck {
   modifier: number;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp";
 
 export interface PlayMessage {
   id: number;
@@ -373,6 +374,10 @@ export interface Combatant {
   phase: number;
   special: string | null;
   attacks: number;
+  controlled: "player" | "ai";
+  order: CompanionOrder;
+  focus_id: string | null;
+  guarding: string | null;
   powers: { id: string; name: string; effect: Power["effect"]; area: boolean; summary: string; ready: boolean; why: string }[];
   resources: Resources;
 }
@@ -399,6 +404,8 @@ export interface Quest {
   day_offered: number;
   day_closed: number | null;
 }
+
+export type CompanionOrder = "free" | "focus" | "hold";
 
 export type Difficulty = "story" | "normal" | "hard";
 export type CombatActionKind = "attack" | "charge" | "dodge" | "flee" | "ability";
@@ -566,6 +573,11 @@ export const api = {
     call<PlayState>(`/api/worlds/${worldId}/play/combat`, {
       method: "POST",
       body: JSON.stringify({ action, target_id: targetId ?? null, ability_id: abilityId ?? null }),
+    }),
+  combatOrder: (worldId: string, allyId: string, order: CompanionOrder, targetId?: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/combat/order`, {
+      method: "POST",
+      body: JSON.stringify({ ally_id: allyId, order, target_id: targetId ?? null }),
     }),
   useAbility: (worldId: string, abilityId: string, targetId?: string, text = "") =>
     call<PlayState>(`/api/worlds/${worldId}/play/ability`, {

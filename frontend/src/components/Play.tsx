@@ -1,6 +1,6 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatActionKind, type CombatState, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot } from "../api";
+import { api, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
@@ -280,7 +280,7 @@ export function Play({ worldId }: { worldId: string }) {
               Visit the shop
             </button>
           )}
-          {state.character.location?.settlement_id && !state.combat && !over && state.companions.length === 0 && (
+          {state.character.location?.settlement_id && !state.combat && !over && state.companions.length < 2 && (
             <button className="btn" aria-pressed={panel === "recruit"} onClick={() => setPanel(panel === "recruit" ? "story" : "recruit")}>
               {state.candidate ? `Talk to ${state.candidate.name}` : "Look for a companion"}
             </button>
@@ -292,6 +292,7 @@ export function Play({ worldId }: { worldId: string }) {
             busy={!!busy}
             potion={(state.character.inventory ?? []).find((i) => i.kind === "consumable") ?? null}
             onAction={(action, target, ability) => run("Resolving…", () => api.combatAction(worldId, action, target, ability))}
+            onOrder={(ally, order, target) => run("Giving orders…", () => api.combatOrder(worldId, ally, order, target))}
             onPotion={(id) => run("Drinking…", () => api.useItem(worldId, id))}
           />
         ) : (
@@ -310,7 +311,14 @@ export function Play({ worldId }: { worldId: string }) {
           </div>
         )}
         {state.companions.map((c) => (
-          <CompanionCard key={c.id} worldId={worldId} c={c} canPart={!state.combat && !busy} onState={setState} />
+          <CompanionCard
+            key={c.id}
+            worldId={worldId}
+            c={c}
+            others={state.companions.filter((o) => o.id !== c.id)}
+            canPart={!state.combat && !busy}
+            onState={setState}
+          />
         ))}
       </aside>
     </div>
@@ -586,6 +594,13 @@ function Message({
       );
     case "roll":
       return <RollCard m={m} fresh={fresh} />;
+    case "camp":
+      return (
+        <div className="msg msg-dm msg-camp">
+          <h3 className="camp-head">At camp</h3>
+          <Paragraphs text={m.text} />
+        </div>
+      );
     case "companion":
       return (
         <div className="msg msg-player msg-companion">
@@ -919,8 +934,10 @@ function CombatPanel({
   busy,
   potion,
   onAction,
+  onOrder,
   onPotion,
 }: {
+  onOrder: (allyId: string, order: CompanionOrder, target?: string) => void;
   fight: CombatState;
   busy: boolean;
   potion: Item | null;
@@ -1020,6 +1037,28 @@ function CombatPanel({
         )}
       </div>
       {me?.resources && <ResourceLine res={me.resources} />}
+      {fight.combatants
+        .filter((c) => c.side === "party" && c.controlled === "ai" && c.alive)
+        .map((a) => (
+          <div key={a.id} className="orders" role="group" aria-label={`Orders for ${a.name}`}>
+            <span className="orders-who">{a.name}</span>
+            <button className="btn small" aria-pressed={a.order === "free"} disabled={busy} onClick={() => onOrder(a.id, "free")}>
+              Own judgment
+            </button>
+            <button
+              className="btn small"
+              aria-pressed={a.order === "focus"}
+              disabled={busy || !foe}
+              onClick={() => foe && onOrder(a.id, "focus", foe.id)}
+              title="Attack only this foe until it falls"
+            >
+              {a.order === "focus" && a.focus_id ? `Focus ${byId[a.focus_id]?.name ?? ""}` : `Focus ${foe?.name ?? ""}`}
+            </button>
+            <button className="btn small" aria-pressed={a.order === "hold"} disabled={busy} onClick={() => onOrder(a.id, "hold")} title="Only heal or ward; otherwise dodge">
+              Hold back
+            </button>
+          </div>
+        ))}
       <p className="muted small">
         Pick a foe in the list, then attack or use an ability. Foes behind the line can only be reached by a charge, a ranged weapon or a
         spell. The game rolls every die; the DM tells the story when the fight ends.
@@ -1041,6 +1080,7 @@ function CombatantRow({ c }: { c: CombatState["combatants"][number] }) {
         {c.alive && c.special && <span className="tag special" title="A special attack this foe can use"> {c.special}</span>}
         {c.dodging && <span className="tag"> dodging</span>}
         {c.ward > 0 && <span className="tag"> ward {c.ward}</span>}
+        {c.alive && c.guarding && <span className="tag"> guarding</span>}
         {c.alive &&
           c.conditions.map((k) => (
             <span key={k.name} className="tag condition" title={`${k.text} (${k.rounds} more ${k.rounds === 1 ? "round" : "rounds"})`}>

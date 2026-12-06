@@ -76,6 +76,10 @@ class Combatant:
     morale_checked: bool = False
     started: bool = False  # start-of-turn effects done
     attacks: int = 1  # weapon swings per Attack action
+    role: str = ""  # a hero's class role, for the companion AI
+    order: str = "free"  # companions: "free", "focus" (on focus_id) or "hold"
+    focus_id: str | None = None
+    guarding: str | None = None  # a fighter shielding a wounded friend until their next turn
 
     @property
     def alive(self) -> bool:
@@ -271,6 +275,7 @@ def _party_member(sheet: dict[str, Any], cid: str, controlled: str) -> Combatant
         save_bonus=sheet["proficiency_bonus"],
         saves=dict(sheet.get("saving_throws") or {}),
         attacks=attacks_per_action(sheet),
+        role=sheet.get("class_role") or "martial",
     )
 
 
@@ -419,6 +424,10 @@ def _attack_mods(
     """Advantage and disadvantage from conditions, dodging and who's in melee with whom."""
     adv = any(target.has(c) for c in tac.TARGET_ADVANTAGE)
     dis = target.dodging or any(attacker.has(c) for c in tac.ATTACK_DISADVANTAGE)
+    if target.side == "party" and any(
+        c.guarding == target.id and c.alive and c.id != target.id for c in combat.combatants
+    ):
+        dis = True  # a companion stands over them
     if target.has("prone"):
         if ranged:
             dis = True
@@ -771,6 +780,7 @@ def _shaken(combat: Combat) -> bool:
 def _begin_turn(dice: Dice, combat: Combat, actor: Combatant) -> bool:
     """Start-of-turn effects. Returns False if the actor can't act this turn."""
     actor.dodging = False  # dodge lasts until your next turn
+    actor.guarding = None
     if actor.has("prone"):
         actor.conditions = [c for c in actor.conditions if c["name"] != "prone"]
         combat.log.append(
@@ -905,8 +915,31 @@ def _enemy_turn(dice: Dice, combat: Combat, actor: Combatant) -> None:
         _attack(dice, combat, actor, min(targets, key=lambda t: t.hp))
 
 
+ORDERS = ("free", "focus", "hold")
+
+
+def set_order(combat: Combat, ally_id: str, order: str, focus_id: str | None = None) -> Combatant:
+    """The player tells a companion how to fight. Doesn't use anyone's turn."""
+    ally = next((c for c in combat.combatants if c.id == ally_id or c.character_id == ally_id), None)
+    if ally is None or ally.side != "party" or ally.controlled != "ai":
+        raise ValueError("That isn't one of your companions")
+    if order not in ORDERS:
+        raise ValueError("Orders are free, focus or hold")
+    if order == "focus":
+        foe = next((c for c in combat.living("enemy") if c.id == focus_id), None)
+        if foe is None:
+            raise ValueError("Pick a living foe for them to focus on")
+        ally.focus_id = foe.id
+    else:
+        ally.focus_id = None
+    ally.order = order
+    return ally
+
+
 def _ally_turn(dice: Dice, combat: Combat, ally: Combatant) -> None:
-    """A companion's turn: drink a potion when badly hurt, use an ability if one fits, else attack."""
+    """A companion's turn: drink a potion when badly hurt, follow the player's order, use an
+    ability if one fits, guard a wounded friend if they're a fighter, else attack."""
+    ally.guarding = None
     if ally.potions > 0 and ally.hp <= ally.max_hp * 0.35:
         roll = dice.roll(ally.potion_heal)
         healed = min(roll.total, ally.max_hp - ally.hp)
@@ -924,12 +957,44 @@ def _ally_turn(dice: Dice, combat: Combat, ally: Combatant) -> None:
         )
         return
     pick = _best_power(ally, combat)
+    if ally.order == "hold":
+        # Hang back: only help (heal or ward), otherwise keep their head down.
+        if pick and pick[0]["effect"] in ("heal", "shield"):
+            try:
+                use_power(dice, combat, ally, pick[0]["id"], pick[1])
+                return
+            except ValueError:
+                pass
+        ally.dodging = True
+        combat.log.append({"type": "dodge", "actor": ally.name})
+        return
+    focus = next((f for f in combat.living("enemy") if f.id == ally.focus_id), None)
+    if ally.order == "focus" and focus is None:
+        ally.order, ally.focus_id = "free", None  # their mark is down: back to their own judgment
+    if pick and focus and pick[1] and pick[0]["effect"] in ("attack", "strike"):
+        pick = (pick[0], focus.id)
     if pick:
         try:
             use_power(dice, combat, ally, pick[0]["id"], pick[1])
             return
         except ValueError:
             pass  # out of reach after all: just attack
+    if ally.role in ("martial", "hybrid"):
+        wounded = [
+            c for c in combat.living("party") if c.id != ally.id and c.hp <= c.max_hp * 0.5
+        ]
+        if wounded:
+            ward = min(wounded, key=lambda c: c.hp / c.max_hp)
+            ally.guarding = ward.id
+            combat.log.append({"type": "guard", "actor": ally.name, "target": ward.name})
+    if focus:
+        if not reachable(combat, ally, focus):
+            focus.band = "front"
+            combat.log.append({"type": "charge", "actor": ally.name, "target": focus.name})
+            _weapon_attacks(dice, combat, ally, focus, disadvantage=True)
+        else:
+            _weapon_attacks(dice, combat, ally, focus)
+        return
     foes = [f for f in combat.living("enemy") if reachable(combat, ally, f)]
     if foes:
         _weapon_attacks(dice, combat, ally, min(foes, key=lambda f: (f.hp, f.ac)))
@@ -1102,6 +1167,8 @@ def describe_log_entry(e: dict[str, Any]) -> str:
         return f"{e['actor']} is bloodied and fights with fury: two attacks a turn now."
     if e["type"] == "charge":
         return f"{e['actor']} charges past the line at {e['target']}."
+    if e["type"] == "guard":
+        return f"{e['actor']} stands over {e['target']}: attacks on them have disadvantage."
     if e["type"] == "stunned":
         return f"{e['actor']} is stunned and loses the turn."
     if e["type"] == "burn":

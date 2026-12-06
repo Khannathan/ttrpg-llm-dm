@@ -2297,3 +2297,46 @@ button.combatant[aria-pressed="true"] {
 .btn-attention {
   border-color: var(--brass);
 }
+
+/* party of two */
+.companion-bond {
+  margin: 0.3rem 0 0;
+  color: var(--ink-dim);
+}
+.companion-bond.bad {
+  color: var(--seal);
+}
+.msg-camp .camp-head {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-style: italic;
+  font-size: var(--t-md);
+  color: var(--brass);
+  margin: 0 0 0.4rem;
+}
+.orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+  margin: 0.6rem 0 0;
+}
+.orders-who {
+  flex: 1 0 100%;
+  font-size: var(--t-sm);
+  color: var(--brass);
+  font-weight: 700;
+}
+.orders .btn {
+  flex: 1;
+  padding: 0.3rem 0.4rem;
+  font-size: var(--t-sm);
+}
+.orders .btn[aria-pressed="true"] {
+  border-color: var(--brass);
+  color: var(--ink);
+}
+.orders + .muted.small,
+.orders + p {
+  margin-top: 0.8rem;
+}
