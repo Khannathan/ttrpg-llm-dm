@@ -10,6 +10,7 @@ Uses two of LM Studio's APIs:
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -31,8 +32,38 @@ class ModelManagementUnsupported(LLMError):
     """This LM Studio build has no /api/v1 model endpoints."""
 
 
+@dataclass
+class ChatReply:
+    """What LM Studio sent back. Thinking models may put text in ``reasoning`` instead."""
+
+    content: str
+    reasoning: str = ""
+    finish_reason: str | None = None
+    usage: dict[str, Any] = field(default_factory=dict)
+
+
+def _reasoning_text(message: dict[str, Any]) -> str:
+    # LM Studio uses ``reasoning_content`` (its "separate reasoning" setting) or, for
+    # some models, ``reasoning``; either can be a string or a list of parts.
+    for key in ("reasoning_content", "reasoning"):
+        value = message.get(key)
+        if isinstance(value, str) and value:
+            return value
+        if isinstance(value, list):
+            parts = [
+                p.get("text", "") if isinstance(p, dict) else str(p) for p in value
+            ]
+            if any(parts):
+                return "".join(parts)
+        if isinstance(value, dict) and value.get("content"):
+            return str(value["content"])
+    return ""
+
+
 class LMStudioClient:
-    def __init__(self, settings: LLMSettings, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self, settings: LLMSettings, transport: httpx.AsyncBaseTransport | None = None
+    ):
         self.settings = settings
         headers = {"Content-Type": "application/json"}
         if settings.api_token:
@@ -86,7 +117,9 @@ class LMStudioClient:
 
     async def unload_model(self, instance_id: str) -> None:
         log.info("Unloading model %s", instance_id)
-        resp = await self._request("POST", "/api/v1/models/unload", json={"instance_id": instance_id})
+        resp = await self._request(
+            "POST", "/api/v1/models/unload", json={"instance_id": instance_id}
+        )
         _raise_for_status(resp)
 
     # ---- generation -------------------------------------------------------
@@ -100,7 +133,7 @@ class LMStudioClient:
         max_tokens: int,
         json_schema: dict[str, Any] | None = None,
         schema_name: str = "response",
-    ) -> str:
+    ) -> ChatReply:
         body: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -111,20 +144,39 @@ class LMStudioClient:
         if json_schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": schema_name, "strict": True, "schema": json_schema},
+                "json_schema": {
+                    "name": schema_name,
+                    "strict": True,
+                    "schema": json_schema,
+                },
             }
         resp = await self._request("POST", "/v1/chat/completions", json=body)
         _raise_for_status(resp)
         data = resp.json()
         try:
-            content = data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            message = choice["message"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise LLMError(f"Unexpected reply from LM Studio: {str(data)[:300]}") from exc
-        return content or ""
+            raise LLMError(
+                f"Unexpected reply from LM Studio: {str(data)[:300]}"
+            ) from exc
+        content = message.get("content") or ""
+        if isinstance(content, list):  # content parts
+            content = "".join(
+                p.get("text", "") if isinstance(p, dict) else str(p) for p in content
+            )
+        return ChatReply(
+            content=str(content),
+            reasoning=_reasoning_text(message),
+            finish_reason=choice.get("finish_reason"),
+            usage=data.get("usage") or {},
+        )
 
 
 def _raise_for_status(resp: httpx.Response) -> None:
     if resp.is_success:
         return
     detail = resp.text[:500]
-    raise LLMError(f"LM Studio returned {resp.status_code} for {resp.request.url.path}: {detail}")
+    raise LLMError(
+        f"LM Studio returned {resp.status_code} for {resp.request.url.path}: {detail}"
+    )

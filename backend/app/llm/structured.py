@@ -15,12 +15,14 @@ import copy
 import json
 import logging
 import re
+import time
+from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.config import LLMSettings, ModelProfile
-from app.llm.client import LLMError, LMStudioClient
+from app.config import LLMSettings, ModelProfile, data_dir
+from app.llm.client import ChatReply, LLMError, LMStudioClient
 from app.llm.models import ModelManager
 
 log = logging.getLogger(__name__)
@@ -46,7 +48,10 @@ def llm_schema(model: type[BaseModel]) -> dict[str, Any]:
         if isinstance(node, dict):
             if "$ref" in node:
                 name = node["$ref"].split("/")[-1]
-                merged = {**copy.deepcopy(defs[name]), **{k: v for k, v in node.items() if k != "$ref"}}
+                merged = {
+                    **copy.deepcopy(defs[name]),
+                    **{k: v for k, v in node.items() if k != "$ref"},
+                }
                 return expand(merged)
             out = {}
             for k, v in node.items():
@@ -82,9 +87,7 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 
 def extract_json(text: str) -> Any:
     """Parse JSON from a model reply, tolerating code fences and chatter around it."""
-    text = text.strip()
-    # Some models emit a thinking block before the answer.
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    text = strip_thinking(text)
     try:
         return json.loads(text)
     except json.JSONDecodeError:
@@ -101,6 +104,71 @@ def extract_json(text: str) -> Any:
     return obj
 
 
+_THINK_BLOCKS = [
+    re.compile(r"<think>.*?</think>", re.DOTALL),
+    re.compile(r"<thinking>.*?</thinking>", re.DOTALL),
+    # Gemma 4 marks its thinking as a "thought" channel.
+    re.compile(r"<\|channel\|?>\s*thought.*?<\|?channel\|>", re.DOTALL),
+]
+
+
+def strip_thinking(text: str) -> str:
+    """Remove thinking blocks some models write before their answer."""
+    text = text.strip()
+    for pattern in _THINK_BLOCKS:
+        text = pattern.sub("", text)
+    # An unclosed thinking block: keep whatever follows the last closing marker, if any.
+    for closer in ("</think>", "<channel|>", "<|channel|>"):
+        if closer in text:
+            text = text.rsplit(closer, 1)[1]
+    return text.replace("<|think|>", "").strip()
+
+
+def _has_json(text: str) -> bool:
+    try:
+        extract_json(text)
+        return True
+    except (json.JSONDecodeError, ValueError):
+        return False
+
+
+class ReplyLog:
+    """Every raw model reply, appended to a JSON-lines file, so problems can be diagnosed.
+
+    The file is ``data/logs/llm-replies.jsonl``; it is rotated at about 5 MB.
+    """
+
+    MAX_BYTES = 5_000_000
+
+    def __init__(self, path: Path | None = None):
+        self._path = path
+
+    @property
+    def path(self) -> Path:
+        return self._path or data_dir() / "logs" / "llm-replies.jsonl"
+
+    def write(self, **entry: Any) -> None:
+        try:
+            path = self.path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists() and path.stat().st_size > self.MAX_BYTES:
+                path.replace(path.with_suffix(".old.jsonl"))
+            entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except OSError as exc:  # logging must never break the game
+            log.warning("Couldn't write the model reply log: %s", exc)
+
+
+def _schema_prompt(json_schema: dict[str, Any]) -> dict[str, str]:
+    return {
+        "role": "user",
+        "content": "Answer with ONLY a JSON object, no other text and no thinking out loud. "
+        "It must match this JSON schema exactly (every property is required):\n"
+        + json.dumps(json_schema, separators=(",", ":")),
+    }
+
+
 def _short_error(exc: Exception) -> str:
     if isinstance(exc, ValidationError):
         parts = []
@@ -113,21 +181,36 @@ def _short_error(exc: Exception) -> str:
 
 class LLMService(Protocol):
     async def generate_json(
-        self, role: Role, schema: type[T], messages: list[dict[str, str]], *, temperature: float | None = None
+        self,
+        role: Role,
+        schema: type[T],
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
     ) -> T: ...
 
     async def generate_text(
-        self, role: Role, messages: list[dict[str, str]], *, temperature: float | None = None
+        self,
+        role: Role,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
     ) -> str: ...
 
 
 class LMStudioService:
     """The real service: model swapping + structured output over LM Studio."""
 
-    def __init__(self, settings: LLMSettings, client: LMStudioClient | None = None):
+    def __init__(
+        self,
+        settings: LLMSettings,
+        client: LMStudioClient | None = None,
+        reply_log: ReplyLog | None = None,
+    ):
         self.settings = settings
         self.client = client or LMStudioClient(settings)
         self.models = ModelManager(self.client, manage=settings.manage_models)
+        self.replies = reply_log or ReplyLog()
         # One GPU: run one generation at a time.
         self._gpu = asyncio.Lock()
 
@@ -137,26 +220,71 @@ class LMStudioService:
     async def aclose(self) -> None:
         await self.client.aclose()
 
+    def _log(self, reply: ChatReply, **info: Any) -> None:
+        self.replies.write(
+            **info,
+            finish_reason=reply.finish_reason,
+            usage=reply.usage,
+            content=reply.content[:20000],
+            reasoning=reply.reasoning[:20000],
+        )
+
     async def generate_text(
-        self, role: Role, messages: list[dict[str, str]], *, temperature: float | None = None
+        self,
+        role: Role,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
     ) -> str:
         profile = self.profile(role)
         async with self._gpu:
             model_id = await self.models.ensure_loaded(profile)
-            return await self.client.chat(
+            reply = await self.client.chat(
                 model=model_id,
                 messages=messages,
                 temperature=profile.temperature if temperature is None else temperature,
                 max_tokens=profile.max_tokens,
             )
+        self._log(reply, role=role, model=model_id, schema=None, attempt=1, mode="text")
+        text = strip_thinking(reply.content)
+        if not text and reply.reasoning:
+            # Everything came back as "reasoning": use its tail, the likeliest answer.
+            text = strip_thinking(reply.reasoning)
+        if not text:
+            raise LLMError(self._empty_hint(reply, profile))
+        return text
+
+    def _empty_hint(self, reply: ChatReply, profile: ModelProfile) -> str:
+        if reply.finish_reason == "length":
+            return (
+                f"the model used all {profile.max_tokens} reply tokens (probably thinking) "
+                "before answering. Raise max_tokens and context_length in settings, or turn "
+                "thinking off for this model in LM Studio."
+            )
+        return "the model sent an empty reply."
 
     async def generate_json(
-        self, role: Role, schema: type[T], messages: list[dict[str, str]], *, temperature: float | None = None
+        self,
+        role: Role,
+        schema: type[T],
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
     ) -> T:
+        """Ask for JSON matching ``schema``, retrying with feedback until it validates.
+
+        Thinking models can trip this up: LM Studio may return the answer in a separate
+        reasoning field, or the model may spend every token thinking. So the answer is
+        looked for in both fields; an empty reply that ran out of tokens is retried with
+        more room; and an empty reply under LM Studio's schema constraint is retried
+        with the schema written into the prompt instead.
+        """
         profile = self.profile(role)
         json_schema = llm_schema(schema)
         convo = list(messages)
-        last_error: Exception | None = None
+        use_format = True
+        max_tokens = profile.max_tokens
+        problems: list[str] = []
         async with self._gpu:
             model_id = await self.models.ensure_loaded(profile)
             for attempt in range(1, self.settings.max_retries + 1):
@@ -165,26 +293,73 @@ class LMStudioService:
                 temp = max(0.2, temp - 0.2 * (attempt - 1))
                 reply = await self.client.chat(
                     model=model_id,
-                    messages=convo,
+                    messages=convo
+                    if use_format
+                    else convo + [_schema_prompt(json_schema)],
                     temperature=temp,
-                    max_tokens=profile.max_tokens,
-                    json_schema=json_schema,
+                    max_tokens=max_tokens,
+                    json_schema=json_schema if use_format else None,
                     schema_name=schema.__name__,
                 )
+                self._log(
+                    reply,
+                    role=role,
+                    model=model_id,
+                    schema=schema.__name__,
+                    attempt=attempt,
+                    mode="schema" if use_format else "prompt",
+                    max_tokens=max_tokens,
+                )
+                text = reply.content
+                if not _has_json(text) and _has_json(reply.reasoning):
+                    log.info(
+                        "%s: the answer came back in the reasoning field",
+                        schema.__name__,
+                    )
+                    text = reply.reasoning
+                if not strip_thinking(text):
+                    # Nothing usable at all.
+                    problems.append(self._empty_hint(reply, profile))
+                    log.warning(
+                        "%s attempt %d: empty reply (finish: %s)",
+                        schema.__name__,
+                        attempt,
+                        reply.finish_reason,
+                    )
+                    if reply.finish_reason == "length":
+                        max_tokens = min(
+                            max_tokens * 2,
+                            max(profile.max_tokens, profile.context_length * 3 // 4),
+                        )
+                    use_format = not use_format if attempt == 1 else False
+                    convo = list(messages)
+                    continue
                 try:
-                    return schema.model_validate(extract_json(reply))
+                    return schema.model_validate(extract_json(text))
                 except (json.JSONDecodeError, ValidationError, ValueError) as exc:
-                    last_error = exc
-                    log.warning("%s attempt %d invalid: %s", schema.__name__, attempt, _short_error(exc))
+                    problems.append(_short_error(exc))
+                    log.warning(
+                        "%s attempt %d invalid: %s",
+                        schema.__name__,
+                        attempt,
+                        _short_error(exc),
+                    )
+                    if reply.finish_reason == "length":
+                        max_tokens = min(
+                            max_tokens * 2,
+                            max(profile.max_tokens, profile.context_length * 3 // 4),
+                        )
                     convo = list(messages) + [
-                        {"role": "assistant", "content": reply[:6000]},
+                        {"role": "assistant", "content": strip_thinking(text)[:6000]},
                         {
                             "role": "user",
                             "content": "That reply was not valid JSON for the required schema:\n"
                             f"{_short_error(exc)}\nReply again with ONLY the corrected JSON object.",
                         },
                     ]
+        last = problems[-1] if problems else ""
         raise StructuredOutputError(
             f"The model failed to produce valid {schema.__name__} after "
-            f"{self.settings.max_retries} tries: {_short_error(last_error) if last_error else ''}"
+            f"{self.settings.max_retries} tries: {last} "
+            f"The raw replies are saved in {self.replies.path}"
         )
