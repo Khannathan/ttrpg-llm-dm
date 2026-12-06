@@ -14,7 +14,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.domain import ClampedInt
 from app.llm.structured import LLMService
@@ -128,8 +128,8 @@ class DMTurn(BaseModel):
     needs_check: bool = Field(
         description="True only if the player's action has an uncertain outcome right now"
     )
-    check: CheckRequest = Field(
-        description="The check to roll; ignored when needs_check is false"
+    check: CheckRequest | None = Field(
+        None, description="The check to roll when needs_check is true; otherwise null"
     )
     start_combat: bool = Field(description="True only if a fight breaks out right now")
     enemies: list[EnemySpec] = Field(
@@ -150,6 +150,17 @@ class DMTurn(BaseModel):
     suggestions: list[Short] = Field(
         max_length=3, description="Short things the player might do next"
     )
+
+    @model_validator(mode="after")
+    def _check_when_needed(self) -> DMTurn:
+        # Only the decision the engine will use is required: a check when one is asked for.
+        if self.needs_check and self.check is None:
+            raise ValueError(
+                "needs_check is true, so check needs skill, dc, reason and mode"
+            )
+        if not self.needs_check:
+            self.check = None
+        return self
 
 
 class CompanionReaction(BaseModel):
@@ -185,6 +196,32 @@ class Outcome(BaseModel):
 
 
 class PartyOutcome(Outcome):
+    companion: CompanionReaction
+
+
+class Scene(BaseModel):
+    """Narration of something the game already set up, such as an ambush."""
+
+    narration: Text(1500) = Field(
+        description="1-2 short paragraphs, second person. End as the action begins."
+    )
+    names_used: list[Short] = Field(max_length=6)
+
+
+class Aftermath(BaseModel):
+    """After a fight: the game has already settled XP, gold and loot."""
+
+    narration: Text(1200) = Field(
+        description="One short paragraph: the scene after the fight, and one telling detail, clue or consequence"
+    )
+    reputation: list[RepChange] = Field(
+        max_length=2,
+        description="People, factions or towns whose view of the player changed; usually empty",
+    )
+    names_used: list[Short] = Field(max_length=6)
+
+
+class PartyAftermath(Aftermath):
     companion: CompanionReaction
 
 
@@ -432,6 +469,32 @@ async def dm_outcome(
     companions: list[dict[str, Any]] | None = None,
 ) -> Outcome:
     schema = PartyOutcome if companions else Outcome
+    return await llm.generate_json(
+        "dm", schema, build_messages(store, character, hex_, task, companions)
+    )
+
+
+async def dm_scene(
+    llm: LLMService,
+    store: WorldStore,
+    character: dict[str, Any],
+    hex_: list[int] | None,
+    task: str,
+) -> Scene:
+    return await llm.generate_json(
+        "dm", Scene, build_messages(store, character, hex_, task, None)
+    )
+
+
+async def dm_aftermath(
+    llm: LLMService,
+    store: WorldStore,
+    character: dict[str, Any],
+    hex_: list[int] | None,
+    task: str,
+    companions: list[dict[str, Any]] | None = None,
+) -> Aftermath:
+    schema = PartyAftermath if companions else Aftermath
     return await llm.generate_json(
         "dm", schema, build_messages(store, character, hex_, task, companions)
     )

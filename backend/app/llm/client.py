@@ -32,6 +32,10 @@ class ModelManagementUnsupported(LLMError):
     """This LM Studio build has no /api/v1 model endpoints."""
 
 
+class ReasoningUnsupported(LLMError):
+    """The native chat endpoint is missing, or the model can't take this reasoning setting."""
+
+
 @dataclass
 class ChatReply:
     """What LM Studio sent back. Thinking models may put text in ``reasoning`` instead."""
@@ -40,6 +44,7 @@ class ChatReply:
     reasoning: str = ""
     finish_reason: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)
+    endpoint: str = "openai"
 
 
 def _reasoning_text(message: dict[str, Any]) -> str:
@@ -171,6 +176,78 @@ class LMStudioClient:
             finish_reason=choice.get("finish_reason"),
             usage=data.get("usage") or {},
         )
+
+    async def native_chat(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+        reasoning: str,
+    ) -> ChatReply:
+        """LM Studio's own chat endpoint, the one that takes a reasoning setting.
+
+        It has no JSON-schema option, so structured requests put the schema in the prompt.
+        """
+        system, text = _flatten(messages)
+        body: dict[str, Any] = {
+            "model": model,
+            "input": text,
+            "temperature": max(0.0, min(1.0, temperature)),
+            "max_output_tokens": max_tokens,
+            "reasoning": reasoning,
+            "store": False,
+            "stream": False,
+        }
+        if system:
+            body["system_prompt"] = system
+        resp = await self._request("POST", "/api/v1/chat", json=body)
+        if resp.status_code in (404, 405):
+            raise ReasoningUnsupported(
+                "This LM Studio has no /api/v1/chat endpoint (update LM Studio)"
+            )
+        if resp.status_code in (400, 422) and "reason" in resp.text.lower():
+            raise ReasoningUnsupported(
+                f"The model won't take reasoning '{reasoning}': {resp.text[:300]}"
+            )
+        _raise_for_status(resp)
+        data = resp.json()
+        content, thought = [], []
+        for item in data.get("output") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "message":
+                content.append(str(item.get("content") or ""))
+            elif item.get("type") == "reasoning":
+                thought.append(str(item.get("content") or ""))
+        stats = data.get("stats") or {}
+        out_tokens = stats.get("total_output_tokens")
+        finish = (
+            "length"
+            if isinstance(out_tokens, int) and out_tokens >= max_tokens
+            else "stop"
+        )
+        return ChatReply(
+            content="".join(content),
+            reasoning="".join(thought),
+            finish_reason=finish,
+            usage=stats,
+            endpoint="native",
+        )
+
+
+def _flatten(messages: list[dict[str, str]]) -> tuple[str, str]:
+    """Chat messages as LM Studio's native chat takes them: a system prompt and one input."""
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    rest = [m for m in messages if m["role"] != "system"]
+    if len(rest) == 1:
+        return system, rest[0]["content"]
+    label = {"user": "USER", "assistant": "YOUR EARLIER REPLY"}
+    turns = [
+        f"[{label.get(m['role'], m['role'].upper())}]\n{m['content']}" for m in rest
+    ]
+    return system, "\n\n".join(turns)
 
 
 def _raise_for_status(resp: httpx.Response) -> None:

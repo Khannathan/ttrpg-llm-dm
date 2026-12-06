@@ -351,11 +351,14 @@ export interface RoutePreview {
   destination: string | null;
 }
 
+export type Reasoning = "off" | "low" | "medium" | "high" | "on" | "auto";
+
 export interface ModelProfile {
   model: string;
   context_length: number;
   temperature: number;
   max_tokens: number;
+  reasoning: Reasoning;
 }
 
 export interface AppSettings {

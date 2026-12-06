@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AppSettings, type LLMStatus, type ModelProfile } from "../api";
+import { api, type AppSettings, type LLMStatus, type ModelProfile, type Reasoning } from "../api";
 
 function ModelPicker({
   id,
@@ -54,6 +54,20 @@ function ModelPicker({
           <label htmlFor={`${id}-max`}>Longest reply (tokens)</label>
           <input id={`${id}-max`} type="number" min={64} step={64} value={profile.max_tokens} onChange={(e) => onChange({ ...profile, max_tokens: Number(e.target.value) })} />
         </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-reasoning`}>Thinking before answering</label>
+        <select id={`${id}-reasoning`} value={profile.reasoning} onChange={(e) => onChange({ ...profile, reasoning: e.target.value as Reasoning })}>
+          <option value="off">Off (fastest)</option>
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="on">On</option>
+          <option value="auto">LM Studio's default</option>
+        </select>
+        <span className="hint">
+          Thinking can make answers more careful but takes far longer: in testing, Gemma 4 spent most of its tokens on it. If the model doesn't support a setting, LM Studio's default is used.
+        </span>
       </div>
     </fieldset>
   );

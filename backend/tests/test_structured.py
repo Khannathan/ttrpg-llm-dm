@@ -24,8 +24,9 @@ class Mini(BaseModel):
 def settings(**kw) -> LLMSettings:
     return LLMSettings(
         base_url=BASE,
-        worldgen=ModelProfile(model="google/gemma-4-26b-a4b"),
-        dm=ModelProfile(model="google/gemma-4-12b"),
+        # "auto" keeps the OpenAI-compatible endpoint; native chat is tested separately.
+        worldgen=ModelProfile(model="google/gemma-4-26b-a4b", reasoning=kw.pop("reasoning", "auto")),
+        dm=ModelProfile(model="google/gemma-4-12b", reasoning="auto"),
         **kw,
     )
 
@@ -59,8 +60,10 @@ def test_llm_schema_is_inlined_and_strict():
     race = schema["properties"]["races"]["items"]
     assert race["additionalProperties"] is False
     assert set(race["required"]) == set(Race.model_fields)
-    speed = race["properties"]["speed"]
-    assert speed["minimum"] == 20 and speed["maximum"] == 40
+    life = race["properties"]["lifespan_years"]
+    assert life["minimum"] == 20 and life["maximum"] == 2000
+    # Numbers the game sets itself aren't asked of the model.
+    assert "speed" not in race["properties"] and "ability_bonuses" not in race["properties"]
 
 
 def test_numbers_are_clamped_not_rejected():
@@ -74,8 +77,8 @@ def test_alignment_and_enum_text_are_normalised():
             "races": [
                 {
                     "name": "Mirefolk", "description": "d", "appearance": "a", "culture": "c", "homeland": "h",
-                    "size": "Medium", "speed": 30, "lifespan_years": 90,
-                    "ability_bonuses": [{"ability": "WIS", "bonus": 2}],
+                    "size": "Medium", "lifespan_years": 90,
+                    "best_ability": "WIS", "second_ability": "CON",
                     "traits": [{"name": "t", "description": "d"}],
                     "typical_alignment": "Chaotic-Good", "playable": True,
                 }
@@ -277,3 +280,77 @@ async def test_plain_text_falls_back_to_reasoning():
     svc = LMStudioService(settings())
     assert await svc.generate_text("worldgen", [{"role": "user", "content": "go"}]) == "The tavern is warm."
     await svc.aclose()
+
+
+# ---- reasoning off, through LM Studio's native chat ---------------------------------
+
+
+def native_reply(content: str, reasoning: str = "", out_tokens: int = 40) -> httpx.Response:
+    output = ([{"type": "reasoning", "content": reasoning}] if reasoning else []) + [
+        {"type": "message", "content": content}
+    ]
+    return httpx.Response(
+        200,
+        json={
+            "output": output,
+            "stats": {"total_output_tokens": out_tokens, "reasoning_output_tokens": 0},
+        },
+    )
+
+
+@respx.mock
+async def test_reasoning_off_uses_native_chat_with_schema_in_prompt(tmp_path):
+    from app.llm.structured import ReplyLog
+
+    loaded_worldgen()
+    native = respx.post(f"{BASE}/api/v1/chat").mock(
+        return_value=native_reply('{"name": "Bram", "level": 2, "tags": ["a"]}')
+    )
+    log = ReplyLog(tmp_path / "r.jsonl")
+    svc = LMStudioService(settings(reasoning="off"), reply_log=log)
+    msgs = [{"role": "system", "content": "Be a DM."}, {"role": "user", "content": "go"}]
+    result = await svc.generate_json("worldgen", Mini, msgs)
+    text = await svc.generate_text("worldgen", msgs)
+    await svc.aclose()
+    assert result.name == "Bram" and text.startswith("{")
+    body = json.loads(native.calls[0].request.content)
+    assert body["reasoning"] == "off" and body["store"] is False
+    assert body["system_prompt"] == "Be a DM."
+    assert body["input"].startswith("[USER]") and "JSON schema" in body["input"]
+    assert "response_format" not in body
+    entry = json.loads(log.path.read_text().splitlines()[0])
+    assert entry["endpoint"] == "native" and "reasoning off" in entry["mode"]
+
+
+@respx.mock
+async def test_refused_reasoning_setting_falls_back_to_openai_endpoint():
+    loaded_worldgen()
+    native = respx.post(f"{BASE}/api/v1/chat").mock(
+        return_value=httpx.Response(400, json={"error": "Model does not support reasoning setting off"})
+    )
+    openai = respx.post(f"{BASE}/v1/chat/completions").mock(
+        return_value=chat_reply('{"name": "Bram", "level": 2, "tags": ["a"]}')
+    )
+    svc = LMStudioService(settings(reasoning="off"))
+    for _ in range(2):
+        await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert native.call_count == 1 and openai.call_count == 2  # asked once, then remembered
+    assert "response_format" in json.loads(openai.calls[0].request.content)
+
+
+@respx.mock
+async def test_native_reply_that_hits_the_limit_gets_more_room():
+    loaded_worldgen()
+    native = respx.post(f"{BASE}/api/v1/chat").mock(
+        side_effect=[
+            native_reply('{"name": "Br', out_tokens=4096),
+            native_reply('{"name": "Bram", "level": 2, "tags": ["a"]}'),
+        ]
+    )
+    svc = LMStudioService(settings(reasoning="off"))
+    await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    first, second = (json.loads(c.request.content) for c in native.calls)
+    assert second["max_output_tokens"] > first["max_output_tokens"]
+    assert "YOUR EARLIER REPLY" in second["input"]

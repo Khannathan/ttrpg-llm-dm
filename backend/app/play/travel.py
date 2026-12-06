@@ -133,3 +133,50 @@ def reveal_route(
         seen.update(tuple(h) for h in reveal_around(dims, p, REVEAL_PATH))
     seen.update(tuple(h) for h in reveal_around(dims, path[-1], REVEAL_DEST))
     return sorted([list(h) for h in seen], key=lambda h: (h[1], h[0]))
+
+
+TIERS = ("minion", "standard", "elite", "boss")
+
+
+def plan_ambush(
+    rng: random.Random, foes: list[dict[str, Any]], danger: int
+) -> list[dict[str, Any]]:
+    """Choose who attacks from the region's own foes, and how many.
+
+    Danger sets the likely tier (1: minions, 5: elites and worse). The combat code then
+    trims the group to what the party can survive, so this is a ceiling, not the fight.
+    """
+    usable = [f for f in foes if f.get("name")]
+    if not usable:
+        return []
+    want = (max(1, min(5, danger)) - 1) * 3 / 4  # 0..3 on the tier scale
+
+    def weight(f: dict[str, Any]) -> float:
+        tier = TIERS.index(f.get("threat")) if f.get("threat") in TIERS else 1
+        return 1 / (1 + abs(tier - want)) ** 2
+
+    lead = rng.choices(usable, weights=[weight(f) for f in usable])[0]
+    threat = lead.get("threat") if lead.get("threat") in TIERS else "standard"
+    count = {
+        "minion": 2 + danger // 2 + rng.randint(0, 1),
+        "standard": 1 + danger // 3 + rng.randint(0, 1),
+        "elite": 1,
+        "boss": 1,
+    }[threat]
+    group = [_spec(lead, threat, count)]
+    # Dangerous lands: the big one brings followers.
+    followers = [f for f in usable if f.get("threat") == "minion" and f is not lead]
+    if threat in ("elite", "boss") and danger >= 4 and followers:
+        group.append(_spec(rng.choice(followers), "minion", 1 + rng.randint(0, 2)))
+    return group
+
+
+def _spec(foe: dict[str, Any], threat: str, count: int) -> dict[str, Any]:
+    return {
+        "name": foe["name"],
+        "threat": threat,
+        "count": count,
+        "description": foe.get("description", ""),
+        "attack_name": foe.get("attack_name", ""),
+        "ranged": bool(foe.get("ranged")),
+    }

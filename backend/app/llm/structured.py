@@ -22,7 +22,7 @@ from typing import Any, Literal, Protocol, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from app.config import LLMSettings, ModelProfile, data_dir
-from app.llm.client import ChatReply, LLMError, LMStudioClient
+from app.llm.client import ChatReply, LLMError, LMStudioClient, ReasoningUnsupported
 from app.llm.models import ModelManager
 
 log = logging.getLogger(__name__)
@@ -211,6 +211,8 @@ class LMStudioService:
         self.client = client or LMStudioClient(settings)
         self.models = ModelManager(self.client, manage=settings.manage_models)
         self.replies = reply_log or ReplyLog()
+        # Roles whose reasoning setting LM Studio refused; they fall back to "auto".
+        self._native_refused: set[str] = set()
         # One GPU: run one generation at a time.
         self._gpu = asyncio.Lock()
 
@@ -225,8 +227,56 @@ class LMStudioService:
             **info,
             finish_reason=reply.finish_reason,
             usage=reply.usage,
+            endpoint=reply.endpoint,
             content=reply.content[:20000],
             reasoning=reply.reasoning[:20000],
+        )
+
+    def _native(self, role: Role) -> bool:
+        return (
+            self.profile(role).reasoning != "auto" and role not in self._native_refused
+        )
+
+    async def _chat(
+        self,
+        role: Role,
+        model_id: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+        json_schema: dict[str, Any] | None = None,
+        schema_name: str = "response",
+    ) -> ChatReply:
+        """One request: LM Studio's native chat when a reasoning setting is chosen
+        (it's the endpoint that honours it), else the OpenAI-compatible one."""
+        profile = self.profile(role)
+        if self._native(role):
+            try:
+                return await self.client.native_chat(
+                    model=model_id,
+                    messages=messages
+                    + ([_schema_prompt(json_schema)] if json_schema else []),
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    reasoning=profile.reasoning,
+                )
+            except ReasoningUnsupported as exc:
+                log.warning(
+                    "%s; using LM Studio's default reasoning for the %s model",
+                    exc,
+                    role,
+                )
+                self.replies.write(
+                    role=role, model=model_id, note=f"fallback to auto reasoning: {exc}"
+                )
+                self._native_refused.add(role)
+        return await self.client.chat(
+            model=model_id,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            json_schema=json_schema,
+            schema_name=schema_name,
         )
 
     async def generate_text(
@@ -239,11 +289,12 @@ class LMStudioService:
         profile = self.profile(role)
         async with self._gpu:
             model_id = await self.models.ensure_loaded(profile)
-            reply = await self.client.chat(
-                model=model_id,
-                messages=messages,
-                temperature=profile.temperature if temperature is None else temperature,
-                max_tokens=profile.max_tokens,
+            reply = await self._chat(
+                role,
+                model_id,
+                messages,
+                profile.temperature if temperature is None else temperature,
+                profile.max_tokens,
             )
         self._log(reply, role=role, model=model_id, schema=None, attempt=1, mode="text")
         text = strip_thinking(reply.content)
@@ -291,23 +342,35 @@ class LMStudioService:
                 # Cool the model down a little on each retry.
                 temp = profile.temperature if temperature is None else temperature
                 temp = max(0.2, temp - 0.2 * (attempt - 1))
-                reply = await self.client.chat(
-                    model=model_id,
-                    messages=convo
-                    if use_format
-                    else convo + [_schema_prompt(json_schema)],
-                    temperature=temp,
-                    max_tokens=max_tokens,
-                    json_schema=json_schema if use_format else None,
-                    schema_name=schema.__name__,
-                )
+                if self._native(role) or use_format:
+                    # The native endpoint writes the schema into the prompt itself.
+                    reply = await self._chat(
+                        role,
+                        model_id,
+                        convo,
+                        temp,
+                        max_tokens,
+                        json_schema,
+                        schema.__name__,
+                    )
+                else:
+                    reply = await self.client.chat(
+                        model=model_id,
+                        messages=convo + [_schema_prompt(json_schema)],
+                        temperature=temp,
+                        max_tokens=max_tokens,
+                    )
+                if reply.endpoint == "native":
+                    mode = f"native, reasoning {profile.reasoning}"
+                else:
+                    mode = "schema" if use_format else "prompt"
                 self._log(
                     reply,
                     role=role,
                     model=model_id,
                     schema=schema.__name__,
                     attempt=attempt,
-                    mode="schema" if use_format else "prompt",
+                    mode=mode,
                     max_tokens=max_tokens,
                 )
                 text = reply.content

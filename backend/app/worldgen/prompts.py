@@ -47,27 +47,53 @@ def brief(state: dict[str, Any], *, include: tuple[str, ...]) -> str:
     if ov and "overview" in include:
         parts.append(f"WORLD: {ov['name']} - {ov['tagline']}\n{ov['premise'][:900]}")
         if ov.get("pantheon"):
-            parts.append("GODS:\n" + _bullets([f"{d['name']} ({d['domain']})" for d in ov["pantheon"]]))
+            parts.append(
+                "GODS:\n"
+                + _bullets([f"{d['name']} ({d['domain']})" for d in ov["pantheon"]])
+            )
     if state.get("races") and "races" in include:
-        parts.append("RACES:\n" + _bullets([f"{r['name']}: {r['description'][:120]}" for r in state["races"]["races"]]))
+        parts.append(
+            "RACES:\n"
+            + _bullets(
+                [
+                    f"{r['name']}: {r['description'][:120]}"
+                    for r in state["races"]["races"]
+                ]
+            )
+        )
     if state.get("classes") and "classes" in include:
-        parts.append("CLASSES:\n" + _bullets([c["name"] for c in state["classes"]["classes"]]))
+        parts.append(
+            "CLASSES:\n" + _bullets([c["name"] for c in state["classes"]["classes"]])
+        )
     if state.get("regions") and "regions" in include:
         parts.append(
             "REGIONS:\n"
             + _bullets(
-                [f"{r['name']} ({r['biome']}, {r['location']}, danger {r['danger_level']})" for r in state["regions"]["regions"]]
+                [
+                    f"{r['name']} ({r['biome']}, {r['location']}, danger {r['danger_level']})"
+                    for r in state["regions"]["regions"]
+                ]
             )
         )
     if state.get("factions") and "factions" in include:
         parts.append(
             "FACTIONS:\n"
-            + _bullets([f"{f['name']} ({f['kind']}, based in {f['home_region']}): {f['goals'][0]}" for f in state["factions"]["factions"]])
+            + _bullets(
+                [
+                    f"{f['name']} ({f['kind']}, based in {f['home_region']}): {f['goals'][0]}"
+                    for f in state["factions"]["factions"]
+                ]
+            )
         )
     if state.get("settlements") and "settlements" in include:
         parts.append(
             "SETTLEMENTS:\n"
-            + _bullets([f"{t['name']} ({t['kind']} in {t['region']})" for t in state["settlements"]["settlements"]])
+            + _bullets(
+                [
+                    f"{t['name']} ({t['kind']} in {t['region']})"
+                    for t in state["settlements"]["settlements"]
+                ]
+            )
         )
     return "\n\n".join(parts)
 
@@ -75,7 +101,7 @@ def brief(state: dict[str, Any], *, include: tuple[str, ...]) -> str:
 def overview_task(s: WorldSettings) -> str:
     extra = f"\nThe player also asks: {s.notes}" if s.notes else ""
     return (
-        f"The player's pitch for the world:\n\"{s.prompt}\"{extra}\n\n"
+        f'The player\'s pitch for the world:\n"{s.prompt}"{extra}\n\n'
         "Create the world's overview: its name, a tagline, the premise, 2-5 themes, 3-5 eras of history "
         "(oldest first), its gods or great powers (empty list if the setting has none), and how years are counted."
     )
@@ -84,22 +110,24 @@ def overview_task(s: WorldSettings) -> str:
 def races_task(s: WorldSettings, n: int) -> str:
     return (
         f"Create exactly {n} peoples (races or ancestries) for this world. Most should be playable. "
-        "Give each a distinct culture, look and homeland, 1-3 ability bonuses (total no more than +3), "
-        "and 1-3 traits that matter in play."
+        "Give each a distinct culture, look and homeland, the abilities they are most gifted in, "
+        "and 1-3 traits that matter in play. The game sets the numbers."
     )
 
 
 def classes_task(s: WorldSettings, n: int) -> str:
     return (
         f"Create exactly {n} adventurer classes that fit this world's magic ({s.magic_level}) and technology "
-        f"({s.tech_level}). Cover different roles. Hit die must be 6, 8, 10 or 12. Saving throws: exactly two abilities."
+        f"({s.tech_level}). Cover different roles. Invent names, flavour and signature features; the game "
+        "sets hit dice, saves and armor from each class's role and key ability."
     )
 
 
 def regions_task(s: WorldSettings, n: int) -> str:
     return (
         f"Divide the continent into exactly {n} regions. Spread them across different map locations "
-        "(north, southwest, center, ...) and give them varied biomes. At least one region should be fairly safe."
+        "(north, southwest, center, ...) and give them varied biomes. At least one region should be fairly safe. "
+        "Give each 2-4 foes travellers may meet there, fitting the region and its danger."
     )
 
 
@@ -125,8 +153,12 @@ def points_task(s: WorldSettings, n: int) -> str:
     )
 
 
-def npcs_task(settlements: list[dict[str, Any]], per: int, races: list[str], factions: list[str]) -> str:
-    places = "\n".join(f"- {t['name']} ({t['kind']}): {t['description'][:160]}" for t in settlements)
+def npcs_task(
+    settlements: list[dict[str, Any]], per: int, races: list[str], factions: list[str]
+) -> str:
+    places = "\n".join(
+        f"- {t['name']} ({t['kind']}): {t['description'][:160]}" for t in settlements
+    )
     return (
         f"Create {per} memorable non-player characters for EACH of these settlements:\n{places}\n\n"
         f"Race must be one of: {', '.join(races)}.\n"

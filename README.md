@@ -130,12 +130,17 @@ be read. Every raw reply is saved in `data/logs/llm-replies.jsonl`, which is the
 look at (or send along) when that happens. `cli check --try` asks each model for a small
 test answer and says whether it worked.
 
-Gemma 4 can think before it answers. The game looks for the answer in LM Studio's
-separate reasoning field too, gives the model more room when it runs out of tokens while
-thinking, and retries without LM Studio's JSON constraint if a reply comes back empty.
-If replies still fail:
+Gemma 4 can think before it answers, and in the first real test thinking used about 87%
+of all the tokens the models wrote. So thinking is **off** by default for both models
+(Settings, "Thinking before answering"; or `reasoning` in `data/settings.json`: `off`,
+`low`, `medium`, `high`, `on` or `auto` for LM Studio's default). With a setting other than
+`auto`, the game talks to LM Studio's own chat API, the one that honours it; if the model
+refuses the setting, the game falls back to LM Studio's default and notes it in the log.
 
-- In LM Studio, turn thinking off for the model (in the model's settings) if it offers it.
+The game also looks for the answer in LM Studio's separate reasoning field, gives the
+model more room when it runs out of tokens, and retries without LM Studio's JSON
+constraint if a reply comes back empty. If replies still fail:
+
 - Raise `max_tokens` and `context_length` for that model in `data/settings.json`, for
   example 8192 and 16384, if your VRAM allows the longer context.
 

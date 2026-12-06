@@ -810,3 +810,137 @@ def test_autosaves_are_capped(game, monkeypatch):
 
 def app_saves_dir(client, wid):
     return client.app.state.app.worlds.path_for(wid).parent / "saves"
+
+
+# ---- the game takes over the numbers (from the real-run report) ------------------------
+
+
+def test_dm_only_needs_a_check_when_it_asks_for_one():
+    turn = quiet_turn("Wolves!", start_combat=True)
+    del turn["check"]
+    assert DMTurn.model_validate(turn).check is None
+    asks = quiet_turn("A ledge.", needs_check=True)
+    del asks["check"]
+    with pytest.raises(ValueError):
+        DMTurn.model_validate(asks)
+    # A check sent alongside needs_check false is dropped, not acted on.
+    assert DMTurn.model_validate(quiet_turn("Calm.")).check is None
+
+
+def far_hex(client, wid):
+    m = client.get(f"/api/worlds/{wid}/map").json()
+    here = m["party"]["hex"]
+    land = {
+        (h["col"], h["row"])
+        for h in m["hexes"]
+        if h["terrain"] not in ("ocean", "shallows")
+    }
+    return max(
+        (tuple(h) for h in m["revealed"] if tuple(h) in land and list(h) != here),
+        key=lambda h: abs(h[0] - here[0]) + abs(h[1] - here[1]),
+    )
+
+
+def test_ambush_foes_come_from_the_region_and_the_game_sets_numbers(game, monkeypatch):
+    from app.play import session
+
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    store = client.app.state.app.worlds.open(wid)
+
+    def ambush(rng, terrain, route, danger):
+        h = route.path[1]
+        return {
+            "day": 1,
+            "index": 1,
+            "hex": list(h),
+            "region_id": terrain.cells[h]["region_id"],
+            "danger": 3,
+        }
+
+    monkeypatch.setattr(session, "roll_encounter", ambush)
+    seen = []
+    real = dm.generate_json
+
+    async def spy(role, schema, messages, *, temperature=None):
+        seen.append(schema.__name__)
+        if schema.__name__ == "Scene":
+            seen.append(messages[-1]["content"])
+        return await real(role, schema, messages, temperature=temperature)
+
+    dm.generate_json = spy
+    state = client.post(
+        f"/api/worlds/{wid}/play/travel", json={"hex": list(far_hex(client, wid))}
+    ).json()
+    # No full DM turn was asked for: just a short scene.
+    assert "Scene" in seen and "DMTurn" not in seen and "PartyTurn" not in seen
+    regions = {e["id"]: e for e in store.list_entities("region")}
+    foe_names = {f["name"] for r in regions.values() for f in r["data"]["foes"]}
+    combat_start = next(m for m in state["messages"] if m["kind"] == "combat")
+    assert state["combat"], "the hero should still be standing at their first turn"
+    enemies = [c for c in state["combat"]["combatants"] if c["side"] == "enemy"]
+    assert enemies
+    if enemies:
+        assert all(any(c["name"].startswith(n) for n in foe_names) for c in enemies)
+        # The DM was told exactly who attacks.
+        task = next(
+            s for s in seen if isinstance(s, str) and "attacked by exactly" in s
+        )
+        assert enemies[0]["name"].rstrip(" 0123456789") in task
+    assert combat_start["data"]["event"] == "start"
+
+
+def test_loot_and_rewards_stand_even_if_the_dm_fails(game):
+    from app.llm.client import LLMError
+    from app.play import session
+
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    boss = {"name": "Ogre chief", "threat": "boss", "count": 1, "description": "Big",
+            "attack_name": "a great maul", "ranged": False}  # fmt: skip
+    fight = cmb.start_combat(
+        Dice(random.Random(2)), sheet(level=9, hp=200, max_hp=200), [boss]
+    )
+    loot = session.ordinary_loot(Dice(random.Random(3)), fight)
+    assert (
+        len(loot) == 1 and "Ogre chief" in loot[0]["name"]
+    )  # a boss always carries something
+    bandit = dict(boss, name="Bandit", threat="elite", attack_name="a rusty sabre")
+    fight = cmb.start_combat(
+        Dice(random.Random(2)), sheet(level=9, hp=200, max_hp=200), [bandit]
+    )
+    found = [session.ordinary_loot(Dice(random.Random(s)), fight) for s in range(20)]
+    assert any(f and f[0]["base"] == "shortsword" for f in found)
+
+    # Win a fight while the DM is down: XP and gold still land.
+    real = dm.generate_json
+
+    async def broken(role, schema, messages, *, temperature=None):
+        if schema.__name__ in ("Aftermath", "PartyAftermath"):
+            raise LLMError("LM Studio closed")
+        return await real(role, schema, messages, temperature=temperature)
+
+    dm.generate_json = broken
+    enemy = {"name": "Rat", "threat": "minion", "count": 1, "description": "",
+             "attack_name": "teeth", "ranged": False}  # fmt: skip
+    dm.turns.append(quiet_turn("A rat!", start_combat=True, enemies=[enemy]))
+    state = client.post(
+        f"/api/worlds/{wid}/play/act", json={"text": "I poke the rat"}
+    ).json()
+    for _ in range(60):
+        if state["play"]["mode"] == "explore":
+            break
+        target = next(
+            c["id"]
+            for c in state["combat"]["combatants"]
+            if c["side"] == "enemy" and c["alive"]
+        )
+        state = client.post(
+            f"/api/worlds/{wid}/play/combat",
+            json={"action": "attack", "target_id": target},
+        ).json()
+    end = next(
+        m for m in reversed(state["messages"]) if m["data"].get("event") == "end"
+    )
+    if end["data"]["status"] == "victory":
+        assert state["character"]["xp"] == 25 and "gold" in end["text"]

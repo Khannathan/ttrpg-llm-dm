@@ -13,6 +13,7 @@ import random
 import re
 from typing import Any
 
+from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.play import combat as cmb
 from app.play import companion as comp
@@ -22,11 +23,12 @@ from app.play.dm import (
     DMTurn,
     check_label,
     check_modifier,
-    dm_outcome,
+    dm_aftermath,
+    dm_scene,
     dm_turn,
     maybe_summarize,
 )
-from app.play.travel import Terrain, reveal_route, roll_encounter
+from app.play.travel import Terrain, plan_ambush, reveal_route, roll_encounter
 from app.rules import items as itm
 from app.rules.dice import Dice
 from app.storage.world_store import WorldStore
@@ -262,19 +264,53 @@ def _apply_turn(
         and not play["pending_check"]
     ):
         specs = [e.model_dump(mode="json") for e in turn.enemies]
-        allies = [_combat_sheet(store, c) for c in _party(store, play)]
-        fight = cmb.start_combat(dice, _combat_sheet(store, character), specs, allies)
-        play["mode"] = "combat"
-        play["suggestions"] = []
-        names = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
-        store.add_message(
-            "combat", f"Combat! You face {names}.", {"event": "start"}, play["turn"]
-        )
-        _log_combat(store, play, fight, 0)
-        _sync_hp(store, character, fight)
-        play["combat"] = fight.to_dict()
+        fight = _new_fight(store, play, character, specs, dice)
+        _open_fight(store, play, character, fight)
         return fight
     return None
+
+
+def _new_fight(
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    specs: list[dict[str, Any]],
+    dice: Dice,
+) -> cmb.Combat:
+    """Roll initiative for the party and the foes; the code sets how many foes there are."""
+    allies = [_combat_sheet(store, c) for c in _party(store, play)]
+    return cmb.start_combat(dice, _combat_sheet(store, character), specs, allies)
+
+
+def _foe_roster(fight: cmb.Combat) -> str:
+    """'3 Ash wolves (snapping jaws)', as the DM must describe them."""
+    counts: dict[str, list[Any]] = {}
+    for c in fight.combatants:
+        if c.side == "enemy":
+            counts.setdefault(c.name, []).append(c)
+    parts = []
+    for name, group in counts.items():
+        parts.append(
+            f"{len(group)} x {name} ({group[0].attack_name}, {group[0].threat})"
+        )
+    return "; ".join(parts)
+
+
+def _open_fight(
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    fight: cmb.Combat,
+) -> None:
+    play["mode"] = "combat"
+    play["suggestions"] = []
+    names = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
+    store.add_message(
+        "combat", f"Combat! You face {names}.", {"event": "start"}, play["turn"]
+    )
+    _log_combat(store, play, fight, 0)
+    _sync_hp(store, character, fight)
+    play["combat"] = fight.to_dict()
 
 
 FIND_PRICE_LIMIT = 75  # a found item worth more than this is the DM getting generous
@@ -314,6 +350,73 @@ def _take_items(
 
 
 LOOT_GOLD = {"minion": "1d6", "standard": "2d6", "elite": "4d6+10", "boss": "10d10+20"}
+
+
+# Chance that each fallen foe of a tier carries something worth taking.
+LOOT_CHANCE = {"minion": 0.1, "standard": 0.3, "elite": 0.7, "boss": 1.0}
+WEAPON_WORDS = {
+    "dagger": "dagger", "knife": "dagger", "shiv": "dagger", "shortsword": "shortsword",
+    "sabre": "shortsword", "saber": "shortsword", "cutlass": "shortsword", "longsword": "longsword",
+    "sword": "longsword", "blade": "longsword", "rapier": "rapier", "mace": "mace", "club": "mace",
+    "cudgel": "mace", "hammer": "warhammer", "spear": "spear", "pike": "spear", "trident": "spear",
+    "staff": "quarterstaff", "axe": "greataxe", "greatsword": "greatsword", "shortbow": "shortbow",
+    "longbow": "longbow", "bow": "shortbow", "crossbow": "crossbow",
+}  # fmt: skip
+POUCH = {"minion": ["trinket", "rations", "torch"], "standard": ["trinket", "healing_potion", "rations"],
+         "elite": ["healing_potion", "treasure", "trinket"], "boss": ["treasure", "greater_healing_potion"]}  # fmt: skip
+
+
+def ordinary_loot(dice: Dice, fight: cmb.Combat) -> list[dict[str, Any]]:
+    """What the fallen carried, chosen by the code: their weapon if it's a real one, or a
+    pouch find. Beasts with claws and jaws carry nothing but a trophy. At most two items."""
+    out: list[dict[str, Any]] = []
+    for c in fight.combatants:
+        if not (c.side == "enemy" and c.threat):
+            continue
+        if dice.roll("1d100").total > LOOT_CHANCE[c.threat] * 100:
+            continue
+        words = re.findall(r"[a-z]+", (c.attack_name or "").lower())
+        base = next((WEAPON_WORDS[w] for w in words if w in WEAPON_WORDS), None)
+        if base:
+            name = f"{c.name}'s {itm.BASES[base]['label'].lower()}"
+        else:
+            pouch = POUCH[c.threat]
+            base = (
+                pouch[dice.roll(f"1d{len(pouch)}").total - 1]
+                if len(pouch) > 1
+                else pouch[0]
+            )
+            name = f"{itm.BASES[base]['label']} from a {c.name}"
+        out.append({"base": base, "name": name})
+        if len(out) == 2:
+            break
+    return out
+
+
+def _take_loot(
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    fight: cmb.Combat,
+    dice: Dice,
+) -> list[dict[str, Any]]:
+    picks = ordinary_loot(dice, fight)
+    rarities = _loot_rarities(dice, fight)
+    taken = []
+    for i, pick in enumerate(picks):
+        item = itm.add_item(
+            character,
+            itm.make_item(pick["base"], pick["name"], rarities[i], "", source="loot"),
+        )
+        taken.append(item)
+    if taken:
+        store.add_message(
+            "loot",
+            "You take " + ", ".join(i["name"] for i in taken) + ".",
+            {"items": [i["id"] for i in taken]},
+            play["turn"],
+        )
+    return taken
 
 
 def _loot_rarities(dice: Dice, fight: cmb.Combat) -> list[str]:
@@ -445,12 +548,14 @@ async def _end_combat(
             if c.side == "enemy" and c.threat
         )
         character["gold"] = int(character.get("gold", 0)) + gold
-        result = f"Victory. You gain {xp} XP and find {gold} gold."
+        taken = _take_loot(store, play, character, fight, dice)
+        found = f"{gold} gold" + "".join(f", {i['name']}" for i in taken)
+        result = f"Victory. You gain {xp} XP and find {found}."
         task = (
             f"The player won the fight against {foes}. They have {character['hp']}/{character['max_hp']} HP left "
-            f"and found {gold} gold on the fallen. Narrate the aftermath in one or two paragraphs: the fallen foes, "
-            "what can be seen. In loot, list up to two items worth taking that these foes would really carry "
-            "(their weapons, armor, a keepsake), or none."
+            f"and took {found} from the fallen (already settled by the game). In one short paragraph, describe "
+            "the scene after the fight and one telling detail: a clue, a consequence, or something about who these "
+            "foes were."
         )
     elif fight.status == "defeat":
         lost = int(character.get("gold", 0)) // 2
@@ -484,23 +589,19 @@ async def _end_combat(
             "xp": fight.xp_total if fight.status == "victory" else 0,
         },
     )
-    outcome = await dm_outcome(
-        llm, store, character, _party_hex(store), task, _party(store, play)
-    )
+    play["suggestions"] = []
+    # The results above stand on their own; the DM only adds colour.
+    try:
+        outcome = await dm_aftermath(
+            llm, store, character, _party_hex(store), task, _party(store, play)
+        )
+    except LLMError:
+        log.warning("The DM couldn't narrate the aftermath", exc_info=True)
+        return
     store.add_message("dm", outcome.narration, {}, play["turn"])
     discover(store, outcome.names_used, outcome.narration, play["turn"])
     _react(store, play, getattr(outcome, "companion", None))
     _reputation(store, play, outcome.reputation)
-    if fight.status == "victory" and outcome.loot:
-        _take_items(
-            store,
-            play,
-            character,
-            outcome.loot,
-            "loot",
-            _loot_rarities(dice or Dice(), fight),
-        )
-    play["suggestions"] = [s for s in outcome.suggestions if s][:3]
 
 
 async def _finish(
@@ -737,6 +838,39 @@ async def travel(
             "encounter": bool(encounter),
         },
     )
+    specs = []
+    if encounter:
+        region = regions.get(encounter["region_id"] or "")
+        specs = plan_ambush(
+            rng or random.Random(),
+            (region or {}).get("data", {}).get("foes") or [],
+            encounter["danger"],
+        )
+    if specs:
+        # The world named its own foes: the code picks who attacks and how many, and the
+        # DM only describes the ambush. (Worlds made before regional foes fall through.)
+        fight = _new_fight(store, play, character, specs, dice)
+        task = (
+            f"The party travelled from {origin} towards {target} through {through or 'the wilds'}. On day "
+            f"{encounter['day']}, in {where}, they are attacked by exactly these foes: {_foe_roster(fight)}. "
+            "Describe the ambush in one or two short paragraphs, ending as the fight begins. Do not resolve "
+            "any attacks or say who wins."
+        )
+        party = _party(store, play)
+        if party:
+            task += f" {', '.join(c['name'] for c in party)} travels with the player."
+        try:
+            scene = await dm_scene(llm, store, character, end, task)
+            store.add_message("dm", scene.narration, {}, play["turn"])
+            discover(store, scene.names_used, scene.narration, play["turn"])
+        except LLMError:
+            log.warning("The DM couldn't describe the ambush", exc_info=True)
+        play["pending_check"] = None
+        _open_fight(store, play, character, fight)
+        if fight.status != "active":
+            await _end_combat(llm, store, play, character, fight, dice)
+        return await _finish(llm, store, play, character)
+
     turn = await dm_turn(llm, store, character, end, task, _party(store, play))
     fight = _apply_turn(
         store,
