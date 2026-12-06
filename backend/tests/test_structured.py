@@ -354,3 +354,28 @@ async def test_native_reply_that_hits_the_limit_gets_more_room():
     first, second = (json.loads(c.request.content) for c in native.calls)
     assert second["max_output_tokens"] > first["max_output_tokens"]
     assert "YOUR EARLIER REPLY" in second["input"]
+
+
+def test_answers_wrapped_like_the_schema_are_unwrapped():
+    from app.llm.structured import unwrap
+
+    schema = llm_schema(Mini)
+    real = {"name": "Bram", "level": 2, "tags": ["a"]}
+    # Seen from Gemma 4 with the schema in the prompt.
+    assert unwrap({"properties": real}, schema) == real
+    assert unwrap({"Mini": real}, schema) == real
+    assert unwrap({"type": "object", "properties": real}, schema) == real
+    assert unwrap(real, schema) == real
+    assert unwrap({"other": 1}, schema) == {"other": 1}
+
+
+@respx.mock
+async def test_native_reply_wrapped_in_properties_is_accepted():
+    loaded_worldgen()
+    respx.post(f"{BASE}/api/v1/chat").mock(
+        return_value=native_reply('```json\n{"properties": {"name": "Bram", "level": 2, "tags": ["a"]}}\n```')
+    )
+    svc = LMStudioService(settings(reasoning="off"))
+    result = await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert result.name == "Bram"
