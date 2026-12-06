@@ -218,3 +218,9 @@ def recruit(world_id: str, request: Request) -> dict[str, Any]:
 def part(world_id: str, body: PartRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     return _sync(lambda: session.part_ways(store, body.companion_id))
+
+
+@router.get("/standing")
+def standing(world_id: str, request: Request) -> list[dict[str, Any]]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.standings(store))

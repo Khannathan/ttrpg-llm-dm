@@ -204,6 +204,13 @@ export function ShopView({
         </button>
       </header>
       {error && <div className="error">{error}</div>}
+      {shop.terms && shop.terms.buy !== 1 && (
+        <p className={`shop-terms ${shop.terms.buy < 1 ? "good" : "bad"}`}>
+          {shop.terms.buy < 1
+            ? `The town is ${shop.terms.tier} toward you: you pay ${Math.round((1 - shop.terms.buy) * 100)}% less and get more when you sell.`
+            : `The town is ${shop.terms.tier} toward you: you pay ${Math.round((shop.terms.buy - 1) * 100)}% more and get less when you sell.`}
+        </p>
+      )}
       {shop.can_write_specials && (
         <p className="specials">
           <button className="btn" onClick={specials} disabled={!!busy}>

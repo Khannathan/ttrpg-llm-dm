@@ -29,7 +29,7 @@ _WORDS = (
 _FLAG_ODDS = {"start_combat": 0.15, "needs_check": 0.4}
 
 # Lists the fake DM should usually leave empty (most scenes hand out nothing).
-_SPARSE_LISTS = {"items_found": 0.15, "loot": 0.6}
+_SPARSE_LISTS = {"items_found": 0.15, "loot": 0.6, "reputation": 0.35}
 
 _NAME_HINTS = ("name", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
 

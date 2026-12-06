@@ -5,10 +5,10 @@ A local, text-first tabletop RPG run entirely by language models on your own PC 
 classes, factions, regions, towns, NPCs, a hex map and a lore codex), then an AI Dungeon
 Master runs your adventure in it.
 
-> **Status:** stages 1–7 of version 1: world generation, the browser UI (world
+> **Status:** stages 1–8 of version 1: world generation, the browser UI (world
 > creation, hex map, story), an editable lore codex, character creation, play with the
-> AI DM (skill checks, turn-based combat, travel), items with shops, and an AI companion.
-> Reputation and saves come in the next stages.
+> AI DM (skill checks, turn-based combat, travel), items with shops, an AI companion, and
+> reputation. Saves and rewind come in the next stage.
 
 ## Requirements
 
@@ -58,6 +58,10 @@ In the game:
   companion fights beside you (the game runs their turns, and they drink their own
   potions), speaks up in the story, and their approval moves with what you do. Keep
   crossing them and they'll warn you; push further and they leave.
+- **Your standing** shows how towns, factions and people see you, and why. What you do
+  in a scene moves it, and word spreads to someone's faction and home town. Towns that
+  like you sell for less and buy for more; at worst their shops refuse you and no one will
+  join you.
 - **Visit the shop** in any settlement: buy and sell at half price. Bigger towns stock more
   (only cities sell plate), and in towns and cities you can ask about special wares: rare,
   named pieces with a story. Stock changes every week of game time.
