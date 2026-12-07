@@ -8,6 +8,7 @@ hero is in danger, the way a sensible player would.
 
 from __future__ import annotations
 
+import copy
 import random
 from typing import Any
 
@@ -62,6 +63,12 @@ def _score(
     dmg = _damage(card, effects)
     if dmg and card["target"] in ("foe", "row", "all_foes"):
         aims = eng.targets_for(battle, h, card)
+        focus = _focus(battle, h)
+        if focus and card["target"] == "foe":
+            aims = [a for a in aims if a == focus]
+        elif focus and card["target"] == "row":
+            row = eng.get(battle, focus)["row"]
+            aims = [a for a in aims if eng.get(battle, a)["row"] == row]
         if card["target"] == "all_foes" or (card["target"] in ("foe", "row") and aims):
 
             def worth(fid: str | None) -> float:
@@ -140,6 +147,53 @@ def _score(
     return score / cost, target
 
 
+def _focus(battle: dict[str, Any], h: dict[str, Any]) -> str | None:
+    """The foe a companion was told to focus, while it still stands (then the order lapses)."""
+    if h.get("order") != "focus" or not h.get("focus_id"):
+        return None
+    try:
+        f = eng.get(battle, h["focus_id"])
+    except eng.CardError:
+        f = None
+    if f and eng.alive(f):
+        return f["id"]
+    h["order"], h["focus_id"] = "free", None
+    return None
+
+
+def _allowed(battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any]) -> bool:
+    """Holding back: no attacks, only guarding, warding, healing and helping."""
+    if h.get("order") != "hold":
+        return True
+    return not _damage(card, _effects(h, card)) and card["target"] not in ("foe", "row", "all_foes")
+
+
+def preview(battle: dict[str, Any], hero_id: str) -> list[dict[str, Any]]:
+    """What this companion means to play this round if nothing changes: [{card, target}].
+    Played out on a copy of the fight; the real turn comes after the players end theirs."""
+    trial = copy.deepcopy(battle)
+    h = eng.get(trial, hero_id)
+    if h["ready"] or not eng.alive(h):
+        return []
+    rng = random.Random(0)
+    # Companions ahead of this one in the line act first, as they will for real.
+    for other in eng.party(trial):
+        if other["id"] == hero_id:
+            break
+        if (other["controlled"] == "ai" or other.get("auto")) and not other["ready"]:
+            play_turn(trial, rng, other["id"])
+    start = len(trial["log"])
+    play_turn(trial, rng, hero_id)
+    out = []
+    for e in trial["log"][start:]:
+        if e["type"] == "card" and e.get("actor") == h["name"]:
+            aim = e.get("target_id")
+            out.append({"card": e["card"], "target": aim if aim != hero_id else None})
+        elif e["type"] == "belt" and e.get("actor") == h["name"]:
+            out.append({"card": e["item"], "target": None})
+    return out
+
+
 def play_turn(battle: dict[str, Any], rng: random.Random, hero_id: str) -> None:
     """Play this hero's hand until nothing worth playing is left. Doesn't end the turn."""
     h = eng.get(battle, hero_id)
@@ -153,7 +207,7 @@ def play_turn(battle: dict[str, Any], rng: random.Random, hero_id: str) -> None:
             return
         options = []
         for c in h["hand"]:
-            if not eng.playable(battle, h, c)[0]:
+            if not eng.playable(battle, h, c)[0] or not _allowed(battle, h, c):
                 continue
             score, target = _score(battle, h, c)
             if c["target"] in ("foe", "row") and target is None:
