@@ -545,16 +545,38 @@ export interface LootShare {
   deadline: number;
 }
 
+/** A quest step. Kinds other than "other" are ticked off by the game itself. */
+export interface QuestStep {
+  text: string;
+  done: boolean;
+  kind?: "go" | "defeat" | "deliver" | "speak" | "other";
+  target?: string;
+}
+
+export interface BoardJob {
+  id: string;
+  kind: "bounty" | "delivery" | "errand";
+  title: string;
+  giver: string;
+  summary: string;
+  steps: QuestStep[];
+  size: Quest["size"];
+  reward: { xp: number; gold: number };
+  taken: boolean;
+  parcel?: string;
+}
+
 export interface Quest {
   id: string;
   title: string;
   giver: string;
   giver_id: string | null;
   summary: string;
-  objectives: { text: string; done: boolean }[];
+  objectives: QuestStep[];
   size: "small" | "medium" | "large";
   reward: { xp: number; gold: number };
   status: "offered" | "active" | "completed" | "failed" | "abandoned";
+  job_id?: string;
   day_offered: number;
   day_closed: number | null;
   marker?: QuestMarkerPlace | null;
@@ -911,6 +933,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ place_id: placeId }),
     }),
+  noticeBoard: (worldId: string) => call<{ town: string | null; jobs: BoardJob[] }>(`/api/worlds/${worldId}/play/board`),
+  takeJob: (worldId: string, jobId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/board/${encodeURIComponent(jobId)}`, { method: "POST" }),
   questAction: (worldId: string, questId: string, action: "accept" | "decline" | "abandon") =>
     call<PlayState>(`/api/worlds/${worldId}/play/quests/${encodeURIComponent(questId)}`, {
       method: "POST",

@@ -311,6 +311,7 @@ export function Play({ worldId }: { worldId: string }) {
               busy={!!busy}
               onAct={questAct}
               onPin={(q, placeId) => run("Moving the marker…", () => api.questMarker(worldId, q.id, placeId))}
+              onTakeJob={(j) => run("Taking the job…", () => api.takeJob(worldId, j.id))}
               onClose={() => setPanel("story")}
             />
           </div>

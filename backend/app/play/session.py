@@ -26,6 +26,7 @@ from app.play import shop
 from app.play import world as wld
 from app.play import parties as pty
 from app.play import narrate as nar
+from app.play import board as brd
 from app.play.dm import (
     DMTurn,
     check_label,
@@ -454,7 +455,24 @@ def _quest_progress(
     if not updates:
         return
     party = _party(store, play)
-    closed = qst.apply_updates(store, updates, character, party, play["turn"])
+    _quests_closed(store, play, character, party, qst.apply_updates(store, updates, character, party, play["turn"]))
+
+
+def _track_quests(store: WorldStore, play: dict[str, Any], character: dict[str, Any], event: str, **kw: Any) -> None:
+    """Let the game tick typed quest steps (arrived, won a fight there, spoke to someone)."""
+    if not qst.active(store):
+        return
+    party = _party(store, play)
+    _quests_closed(store, play, character, party, qst.track(store, event, character, party, play["turn"], **kw))
+
+
+def _quests_closed(
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    party: list[dict[str, Any]],
+    closed: list[dict[str, Any]],
+) -> None:
     done = [q for q in closed if q["status"] == "completed"]
     if not done:
         return
@@ -991,6 +1009,10 @@ async def _end_combat(
     store.add_message(
         "combat", result, {"event": "end", "status": fight.status}, play["turn"]
     )
+    # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
+    stock = not nar.aftermath_needs_dm(fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store))
+    if fight.status == "victory":
+        _track_quests(store, play, character, "victory", hex_=_party_hex(store))
     play["mode"] = "explore"
     play["combat"] = None
     _save_character(store, character)
@@ -1005,7 +1027,7 @@ async def _end_combat(
     play["suggestions"] = []
     # The results above stand on their own; the DM only adds colour, and only when the fight
     # mattered. An ordinary scrap ends with a stock line and no model call.
-    if not nar.aftermath_needs_dm(fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store)):
+    if stock:
         store.add_message("dm", nar.aftermath_line(random.Random(), fight), {"stock": True}, play["turn"])
         play["suggestions"] = suggest(store, character, [])
         return
@@ -1131,6 +1153,9 @@ async def act(
     fight = _apply_turn(
         store, play, character, turn, dice, allow_check=True, allow_combat=True
     )
+    if not fight:  # naming someone in their town counts as speaking with them
+        here = (character.get("location") or {}).get("settlement_id")
+        _track_quests(store, play, character, "speak", text=" ".join(g["text"] for g in group), here=here)
     if not fight and not play.get("pending_check"):
         fight = _guards(store, play, character, dice)
     if fight and fight.status != "active":
@@ -1569,6 +1594,7 @@ async def travel(
             log.warning("The DM couldn't describe the arrival", exc_info=True)
     if not shut:
         nar.mark_visited(play, end)
+        _track_quests(store, play, character, "arrive", hex_=end)
     play["suggestions"] = suggest(store, character, [f"Look around {here_name}" if here_name else "Look around"])
     return await _finish(llm, store, play, character)
 
@@ -2334,6 +2360,32 @@ def quest_marker(store: WorldStore, quest_id: str, place_id: str | None) -> dict
         qst.set_marker(store, quest_id, place_id)
     except ValueError as e:
         raise PlayError(str(e)) from e
+    return view(store)
+
+
+def notice_board(store: WorldStore) -> dict[str, Any]:
+    """The notice board of the settlement the party stands in. No model call."""
+    _, character = _require(store)
+    town = shop.settlement_here(store)
+    if not town:
+        return {"town": None, "jobs": []}
+    day = clk.read(store)["day"]
+    return {"town": town["name"], "jobs": brd.board(store, town, day, int(character.get("level", 1)))}
+
+
+def take_job(store: WorldStore, job_id: str) -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    town = shop.settlement_here(store)
+    if not town:
+        raise PlayError("There's no notice board out here")
+    try:
+        brd.take(store, town, clk.read(store)["day"], job_id, character, play["turn"])
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    _save_character(store, character)
+    store.set_meta("play", play)
     return view(store)
 
 
