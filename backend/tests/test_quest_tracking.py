@@ -23,7 +23,7 @@ def _other_town(client, wid, store, monkeypatch):
     monkeypatch.setattr(rep, "BOUNTY_ODDS", 0.0)
     for town in store.list_entities("settlement"):
         h = town["data"].get("hex")
-        if not h or h == home or not brd._people(store, town["id"]):
+        if not h or h == home:
             continue
         store.set_meta("revealed", [*store.get_meta("revealed"), h])
         if client.get(f"/api/worlds/{wid}/play/route", params={"col": h[0], "row": h[1]}).status_code == 200:
@@ -58,6 +58,9 @@ def test_travel_and_talk_tick_steps_and_pay(game, monkeypatch):  # noqa: F811
     client, wid, pc, dm = game
     store = _start(client, wid, pc)
     town = _other_town(client, wid, store, monkeypatch)
+    home = store.get_meta("party")["hex"]
+    client.post(f"/api/worlds/{wid}/play/travel", json={"hex": town["data"]["hex"]})  # its people are written
+    client.post(f"/api/worlds/{wid}/play/travel", json={"hex": home})
     npc = brd._people(store, town["id"])[0]
     offer = {
         "title": "A word in the right ear",
@@ -93,10 +96,8 @@ def test_speaking_needs_the_person_to_be_here(game):  # noqa: F811
     client, wid, pc, _ = game
     store = _start(client, wid, pc)
     here = store.get_meta("party")["hex"]
-    away = next(
-        n for n in store.list_entities("npc")
-        if (store.get_entity(n["data"].get("settlement_id") or "") or {}).get("data", {}).get("hex") not in (None, here)
-    )  # fmt: skip
+    town = next(t for t in store.list_entities("settlement") if t["data"].get("hex") not in (None, here))
+    away = store.get_entity(store.put_entity("npc", "Quillon Darrow", {"occupation": "ferryman", "settlement_id": town["id"]}))
     q = {"id": "quest:t", "title": "T", "giver": "x", "giver_id": None, "summary": "", "size": "small",
          "reward": {"xp": 1, "gold": 1}, "status": "active", "marker": None,
          "objectives": [{"text": "Talk", "done": False, "kind": "speak", "target": away["name"], "target_id": away["id"]}]}  # fmt: skip
@@ -137,6 +138,9 @@ def test_a_delivery_needs_its_parcel(game, monkeypatch):  # noqa: F811
 
     town = session.shop.settlement_here(store)
     giver = store.list_entities("npc")[0]
+    for other in store.list_entities("settlement"):  # people elsewhere to deliver to
+        if other["id"] != town["id"]:
+            store.put_entity("npc", f"Quill {other['name']}", {"occupation": "clerk", "settlement_id": other["id"]})
 
     job = brd._delivery(store, random.Random(4), town, giver)
     assert job and job["steps"][0]["kind"] == "deliver"

@@ -38,6 +38,7 @@ from app.rules.items import starting_kit
 from app.characters.subclass import companion_pick
 from app.rules.leveling import XP_TABLE, auto_level
 from app.storage.world_store import WorldStore
+from app.worldgen import names as nm
 from app.worldgen.pipeline import NameMatcher
 from app.worldgen.schemas import AlignmentField, Short, Text
 
@@ -123,6 +124,8 @@ async def draft_companion(
     ] or store.list_entities("race")
     classes = world_classes(store)  # never a class the player made for their own hero
     local_races = {r for r in settlement["data"].get("race_ids", [])}
+    pool = nm.names_by_race(store, random.Random(), [r for r in races if r["id"] in local_races] or races[:3], 2)
+    names = "; ".join(f"{race}: {', '.join(ns)}" for race, ns in pool.items() if ns)
     messages = [
         {"role": "system", "content": system_prompt(store)},
         {
@@ -136,6 +139,7 @@ async def draft_companion(
                 "TASK: Create an adventurer in this place who would join the player: someone with their own goal "
                 "that travelling could serve, firm opinions, and a clear voice. Pick a class that complements the "
                 "player's. Their alignment should show in what they like and dislike. They are not a pushover."
+                + (f" Name them from this list, matching their people: {names}." if names else "")
             ),
         },
     ]

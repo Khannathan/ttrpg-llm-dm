@@ -111,15 +111,15 @@ def races_task(s: WorldSettings, n: int) -> str:
     return (
         f"Create exactly {n} peoples (races or ancestries) for this world. Most should be playable. "
         "Give each a distinct culture, look and homeland, the abilities they are most gifted in, "
-        "and 1-3 traits that matter in play. The game sets the numbers."
+        "1-3 traits that matter in play, and 3-4 sample names in their style. The game sets the numbers."
     )
 
 
 def classes_task(s: WorldSettings, n: int) -> str:
     return (
         f"Create exactly {n} adventurer classes that fit this world's magic ({s.magic_level}) and technology "
-        f"({s.tech_level}). Cover different roles. Invent names, flavour and signature features; the game "
-        "sets hit dice, saves and armor from each class's role and key ability."
+        f"({s.tech_level}). Cover different roles. Invent names, flavour and 2-3 signature features of one "
+        "sentence each; the game sets hit dice, saves and armor from each class's role and key ability."
     )
 
 
@@ -154,16 +154,25 @@ def points_task(s: WorldSettings, n: int) -> str:
 
 
 def npcs_task(
-    settlements: list[dict[str, Any]], per: int, races: list[str], factions: list[str]
+    settlements: list[dict[str, Any]],
+    per: int,
+    races: list[str],
+    factions: list[str],
+    names: dict[str, list[str]] | None = None,
 ) -> str:
     places = "\n".join(
         f"- {t['name']} ({t['kind']}): {t['description'][:160]}" for t in settlements
     )
+    pick = ""
+    if names and any(names.values()):
+        pool = "; ".join(f"{race}: {', '.join(ns)}" for race, ns in names.items() if ns)
+        pick = f"Name each one from this list, matching their race (each name once): {pool}.\n"
     return (
         f"Create {per} memorable non-player characters for EACH of these settlements:\n{places}\n\n"
         f"Race must be one of: {', '.join(races)}.\n"
         f"Faction must be one of: {', '.join(factions)}, or empty.\n"
-        "Mix occupations (innkeepers, guards, scholars, merchants, rogues...). Give each a want and a secret."
+        + pick
+        + "Mix occupations (innkeepers, guards, scholars, merchants, rogues...). Give each a want and a secret."
     )
 
 

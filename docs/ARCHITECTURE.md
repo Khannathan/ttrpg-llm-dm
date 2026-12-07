@@ -98,10 +98,18 @@ LLM steps, each saved the moment it finishes so a failure can be resumed:
 
 1. overview (name, premise, themes, history eras, pantheon, calendar)
 2. races  3. classes  4. regions (biome + compass location)  5. factions
-6. settlements  7. points of interest  8. NPCs (in batches of 4 settlements)  9. opening
-   (starting town, narration, hooks, legends)  10. materials (six tiers each of metals,
+6. settlements  7. points of interest  8. opening (starting town, narration, hooks,
+   legends)  9. NPCs of the starting town only  10. materials (six tiers each of metals,
    woods, fish, herbs and beasts, plus the twelve skills' names when the world's `skills`
    setting is "generated")
+
+   Every other settlement is marked `npcs_pending`; `app/worldgen/people.py` writes its
+   people with the DM model the first time a hero arrives or acts there (one call, locked
+   per town; a failure leaves it pending for next time). Races carry 3-4 `sample_names`,
+   and `app/worldgen/names.py` cuts them into syllables to make fresh names in that style;
+   the NPC and companion prompts pick from those, so names don't repeat. Class features
+   are 2-3 one-line features (`Feature`, under ~120 characters); the class's abilities
+   carry the detail.
 
 Each step's prompt includes only a compact brief of earlier results, so it fits an 8k
 context. Code steps follow:

@@ -24,11 +24,14 @@ from pydantic import BaseModel
 from app.llm.structured import LLMService
 from app.rules.templates import apply_class_template, apply_race_template
 from app.storage.world_store import WorldStore
+from app.worldgen import names as nm
 from app.worldgen import prompts, schemas
 from app.worldgen.hexmap import MapFeature, MapRegion, generate_map, initial_reveal
 from app.worldgen.settings import WorldSettings
 
 log = logging.getLogger(__name__)
+
+PENDING = "npcs_pending"  # settlement data: its people are written on the first visit
 
 STEPS: list[tuple[str, str]] = [
     ("overview", "Imagining the world"),
@@ -38,8 +41,8 @@ STEPS: list[tuple[str, str]] = [
     ("factions", "Founding factions"),
     ("settlements", "Building settlements"),
     ("points", "Hiding ruins and dungeons"),
-    ("npcs", "Populating with characters"),
     ("opening", "Writing the opening"),
+    ("npcs", "Populating the starting town"),
     ("materials", "Naming materials and trades"),
     ("map", "Drawing the hex map"),
     ("codex", "Writing the lore codex"),
@@ -173,10 +176,6 @@ class WorldGenerator:
                 self._trim(key)
                 await self._progress(key, "done")
 
-            await self._progress("npcs", "running")
-            st["npcs"] = await self._npcs()
-            await self._progress("npcs", "done")
-
             await self._progress("opening", "running")
             names = [t["name"] for t in st["settlements"]["settlements"]]
             st["opening"] = await self._llm_step(
@@ -188,6 +187,12 @@ class WorldGenerator:
                 ),
             )
             await self._progress("opening", "done")
+
+            # Only the starting town's people now; every other town's are written on the
+            # party's first visit (app/worldgen/people.py).
+            await self._progress("npcs", "running")
+            st["npcs"] = await self._npcs()
+            await self._progress("npcs", "done")
 
             await self._progress("materials", "running")
             await name_materials(self.llm, self.store, s, st)
@@ -220,12 +225,25 @@ class WorldGenerator:
                 : self.settings.counts[limits[key]]
             ]
 
+    def _start_town(self) -> dict[str, Any]:
+        towns = self.state["settlements"]["settlements"]
+        match = NameMatcher({t["name"]: str(i) for i, t in enumerate(towns)}).match(
+            self.state["opening"]["starting_settlement"]
+        )
+        return towns[int(match)] if match is not None else towns[0]
+
     async def _npcs(self) -> dict[str, Any]:
         st = self.state
-        towns = st["settlements"]["settlements"]
+        towns = [self._start_town()]
         races = [r["name"] for r in st["races"]["races"]]
         factions = [f["name"] for f in st["factions"]["factions"]]
         context = prompts.brief(st, include=("overview", "factions"))
+        rng = random.Random(f"{self.seed}:names")
+        pool = {
+            r["name"]: nm.Namer(r.get("sample_names") or []).make(rng, 2)
+            for r in st["races"]["races"]
+            if r.get("sample_names")
+        }
         npcs: list[dict[str, Any]] = []
         batch = 4  # settlements per call keeps replies short for a small model
         for i in range(0, len(towns), batch):
@@ -234,7 +252,7 @@ class WorldGenerator:
                 f"npcs:{i // batch}",
                 schemas.NPCList,
                 prompts.npcs_task(
-                    chunk, self.settings.npcs_per_settlement, races, factions
+                    chunk, self.settings.npcs_per_settlement, races, factions, pool
                 ),
                 context,
             )
@@ -397,6 +415,11 @@ class WorldGenerator:
             start_id = safest
         opening["starting_settlement_id"] = start_id
         store.set_meta("opening", opening)
+        # Other towns get their people on the party's first visit.
+        for tid in town_ids:
+            if tid != start_id:
+                t = store.get_entity(tid)
+                store.put_entity("settlement", t["name"], {**t["data"], PENDING: True}, tid)
         return ids
 
     def build_map(self, ids: dict[str, dict[str, str]]) -> None:

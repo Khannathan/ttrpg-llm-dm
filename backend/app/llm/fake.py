@@ -36,7 +36,10 @@ _SPARSE_OPTIONALS = {"quest_offer": 0.2}
 
 # Fields filled without touching the random stream, so adding them doesn't reshuffle every
 # fake world the tests rely on. "" lets the role's default pool name show.
-_FIXED = {"resource_name": "", "roller": ""}
+# Lists whose schema got shorter: drawn at the old size so fake worlds stay the same.
+_DRAW_MAX = {"features": 4}
+
+_FIXED = {"resource_name": "", "roller": "", "sample_names": ["Aldric Venn", "Brenna", "Corvo", "Isolde Marr"]}
 
 _NAME_HINTS = ("name", "giver", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
 
@@ -103,7 +106,10 @@ class FakeLLMService:
                 return []
             lo = node.get("minItems", 1)
             hi = node.get("maxItems", lo + 2)
-            return [self._fill(node["items"], key) for _ in range(self.rng.randint(lo, max(lo, min(hi, lo + 3))))]
+            most = hi
+            hi = _DRAW_MAX.get(key, hi)  # draw as before, then keep what the schema allows
+            out = [self._fill(node["items"], key) for _ in range(self.rng.randint(lo, max(lo, min(hi, lo + 3))))]
+            return out[:most]
         if kind == "integer":
             return self.rng.randint(node.get("minimum", 0), node.get("maximum", 10))
         if kind == "number":

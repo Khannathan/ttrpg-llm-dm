@@ -102,7 +102,10 @@ def test_first_arrival_gets_a_short_scene_and_return_trips_none(game, monkeypatc
 
     asked = spy_on(dm)
     state = client.post(f"/api/worlds/{wid}/play/travel", json={"hex": h}).json()
-    assert [a for a in asked if a != "StorySummary"] == ["Scene"]  # no full DM turn
+    # The town's people are written on this first visit, then a short scene: no full DM turn.
+    assert [a for a in asked if a != "StorySummary"] == ["NPCList", "Scene"]
+    assert not store.get_entity(town["id"])["data"].get("npcs_pending")
+    assert [n for n in store.list_entities("npc") if n["data"].get("settlement_id") == town["id"]]
     assert state["messages"][-1]["kind"] == "dm"
     assert state["play"]["suggestions"]  # the game still offers a lead
 
