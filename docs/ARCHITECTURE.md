@@ -331,6 +331,14 @@ Version 2 stages (plan approved December 2026), one pull request each:
    warms to you. People the DM names for the first time (`new_people`) become NPC
    entities with a codex entry (source `play`), so quest givers can be matched and
    remembered. A new story clears the log; met NPCs stay in the world.
+   **Quest markers**: an offer may name `where` the work is; `quests.locate` matches it to
+   a town, place or region (a region's marker sits on its hex nearest the middle), else
+   the marker falls back to where the giver lives (an NPC's town, a faction's seat).
+   Quests on offer or under way show as flags on the map (`markers`, in GET map as
+   `quests`; pale for offers, brass when under way), on unexplored hexes too, and in the
+   hex details. The quest log says where each is marked, links to the map opened on that
+   hex (`#/world/<id>/map/<col>,<row>`), and lets the player move or remove the marker
+   (POST play/quests/{id}/marker, no model call). The DM's quest brief says where.
 5. **Party of two companions** (done): up to two companions. One DM call still
    returns a reaction per companion (`companions`, matched by name), and with two each
    also nudges their view of the other (`toward_other`); bonds start from alignment, an

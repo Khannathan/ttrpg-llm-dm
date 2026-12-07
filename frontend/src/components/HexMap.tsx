@@ -47,6 +47,37 @@ interface Props {
   selected: [number, number] | null;
   onSelect: (hex: Hex | null) => void;
   route?: [number, number][];
+  /** Open the map centred here instead of on the party. */
+  focus?: [number, number] | null;
+}
+
+/** A pennant on a pole: filled brass for quests under way, a pale outline for ones on offer. */
+export function QuestFlag({ x, y, size, active }: { x: number; y: number; size: number; active: boolean }) {
+  const h = size;
+  return (
+    <g className="quest-flag" pointerEvents="none">
+      <line x1={x} y1={y} x2={x} y2={y - h} stroke="#ece6d6" strokeWidth={h * 0.2} strokeLinecap="round" opacity={0.85} />
+      <line x1={x} y1={y} x2={x} y2={y - h} stroke="#2a2417" strokeWidth={h * 0.09} strokeLinecap="round" />
+      <path
+        d={`M${x},${y - h} L${x + h * 0.62},${y - h * 0.8} L${x},${y - h * 0.58} Z`}
+        fill={active ? "#c9a646" : "#ece6d6"}
+        stroke="#2a2417"
+        strokeWidth={h * 0.07}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+}
+
+/** One flag per hex: filled if any quest there is under way. */
+function questFlags(map: WorldMap): { hex: [number, number]; active: boolean }[] {
+  const byHex = new Map<string, { hex: [number, number]; active: boolean }>();
+  for (const q of map.quests ?? []) {
+    const k = q.hex.join(",");
+    const cur = byHex.get(k);
+    byHex.set(k, { hex: q.hex, active: (cur?.active ?? false) || q.status === "active" });
+  }
+  return [...byHex.values()];
 }
 
 // Little pen strokes that give terrain texture, as one path per terrain.
@@ -248,7 +279,7 @@ const MapLayers = memo(function MapLayers({
   );
 });
 
-export function HexMap({ map, showAll, selected, onSelect, route }: Props) {
+export function HexMap({ map, showAll, selected, onSelect, route, focus }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View | null>(null);
@@ -289,8 +320,8 @@ export function HexMap({ map, showAll, selected, onSelect, route }: Props) {
   useEffect(() => {
     if (initialised.current || box.w === 800) return;
     initialised.current = true;
-    fit(map.party?.hex);
-  }, [box, fit, map.party]);
+    fit(focus ?? map.party?.hex);
+  }, [box, fit, map.party, focus]);
 
   const v = view ?? { k: fitK, x: 0, y: 0 };
 
@@ -410,6 +441,10 @@ export function HexMap({ map, showAll, selected, onSelect, route }: Props) {
               pointerEvents="none"
             />
           )}
+          {questFlags(map).map(({ hex, active }) => {
+            const [cx, cy] = hexCenter(...hex);
+            return <QuestFlag key={hex.join(",")} x={cx + HEX_SIZE * 0.35} y={cy - HEX_SIZE * 0.05} size={HEX_SIZE * 1.15} active={active} />;
+          })}
           {selected && (
             <polygon points={hexPoints(selected[0], selected[1], HEX_SIZE - 1.5)} fill="none" stroke="#c9a646" strokeWidth={3} />
           )}

@@ -4,7 +4,7 @@ import { Chronicle, useJob } from "../components/Chronicle";
 import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
 import { Editor } from "../components/Editor";
-import { HexMap, TERRAIN_NAMES } from "../components/HexMap";
+import { HexMap, QuestFlag, TERRAIN_NAMES } from "../components/HexMap";
 import { Play } from "../components/Play";
 import { go } from "../router";
 import { key } from "../hex";
@@ -96,7 +96,7 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
         </nav>
       </div>
       {tab === "play" && <Play worldId={worldId} />}
-      {tab === "map" && <MapTab worldId={worldId} />}
+      {tab === "map" && <MapTab key={sub ?? "map"} worldId={worldId} sub={sub} />}
       {tab === "story" && <StoryTab world={world} />}
       {tab === "codex" && <Codex worldId={worldId} />}
       {tab === "characters" && <Characters key={sub ?? "list"} worldId={worldId} sub={sub} />}
@@ -107,7 +107,12 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
 
 // ---- map ---------------------------------------------------------------------
 
-function MapTab({ worldId }: { worldId: string }) {
+function MapTab({ worldId, sub }: { worldId: string; sub?: string }) {
+  // #/world/<id>/map/<col>,<row> opens the map on that hex (quest log links use it).
+  const focus = useMemo<[number, number] | null>(() => {
+    const m = /^(\d+),(\d+)$/.exec(sub ?? "");
+    return m ? [Number(m[1]), Number(m[2])] : null;
+  }, [sub]);
   const [map, setMap] = useState<WorldMap | null>(null);
   const [lore, setLore] = useState<LoreEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +122,13 @@ function MapTab({ worldId }: { worldId: string }) {
   const [route, setRoute] = useState<RoutePreview | null>(null);
 
   useEffect(() => {
-    api.map(worldId).then(setMap).catch((e) => setError(e.message));
+    api
+      .map(worldId)
+      .then((m) => {
+        setMap(m);
+        if (focus) setSelected(m.hexes.find((h) => h.col === focus[0] && h.row === focus[1]) ?? null);
+      })
+      .catch((e) => setError(e.message));
     api.lore(worldId).then(setLore).catch(() => {});
     api.play(worldId).then(setPlay).catch(() => {});
   }, [worldId]);
@@ -134,6 +145,7 @@ function MapTab({ worldId }: { worldId: string }) {
           selected={selected ? [selected.col, selected.row] : null}
           onSelect={setSelected}
           route={route?.path}
+          focus={focus}
         />
         <label className="map-toggle">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
@@ -253,18 +265,35 @@ function HexDetails({
         <h2>The map</h2>
         <p className="muted">Click any hex to see what's there. Drag to move around, scroll to zoom.</p>
         <p className="muted">
-          The ring marks your party. Shaded hexes are lands you haven't explored yet; they open up as you travel. Once your
+          The ring marks your party and flags mark your quests. Shaded hexes are lands you haven't explored yet; they open up as you travel. Once your
           adventure has begun, click a hex to travel there.
         </p>
         <MapKey />
       </>
     );
   }
+  const questsHere = (map.quests ?? []).filter((q) => q.hex[0] === hex.col && q.hex[1] === hex.row);
+  const questNote = questsHere.length > 0 && (
+    <div className="quest-here">
+      <h3>Quests here</h3>
+      <ul>
+        {questsHere.map((q) => (
+          <li key={q.quest_id}>
+            <strong>{q.title}</strong>{" "}
+            <span className="muted small">
+              {q.status === "active" ? "under way" : "on offer"} · {q.place}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
   if (!visible) {
     return (
       <>
         <h2>Unexplored</h2>
         <p className="muted">You haven't travelled here yet.</p>
+        {questNote}
       </>
     );
   }
@@ -286,6 +315,7 @@ function HexDetails({
       ) : (
         <h2>{TERRAIN_NAMES[hex.terrain] ?? hex.terrain}</h2>
       )}
+      {questNote}
       <dl className="facts">
         <dt>Terrain</dt>
         <dd>{TERRAIN_NAMES[hex.terrain] ?? hex.terrain}</dd>
@@ -325,6 +355,8 @@ function MapKey() {
     ["Ruin, dungeon or lair", <path d="M5,5 L15,15 M15,5 L5,15" stroke="#7a1f2b" strokeWidth="3" strokeLinecap="round" />],
     ["Road", <path d="M2,10 H18" stroke="#6b4a2b" strokeWidth="2.4" strokeDasharray="5 2" />],
     ["Region border", <path d="M2,10 H18" stroke="#2a2417" strokeWidth="1.6" strokeDasharray="4 3" />],
+    ["Quest under way", <QuestFlag x={7} y={17} size={14} active />],
+    ["Quest on offer", <QuestFlag x={7} y={17} size={14} active={false} />],
   ];
   return (
     <dl className="facts" aria-label="Map key">
