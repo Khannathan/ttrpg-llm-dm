@@ -516,6 +516,8 @@ export interface Combatant {
   special: string | null;
   attacks: number;
   controlled: "player" | "ai";
+  character_id?: string | null;
+  auto?: boolean;
   order: CompanionOrder;
   focus_id: string | null;
   guarding: string | null;
@@ -529,7 +531,16 @@ export interface CombatState {
   status: "active" | "victory" | "defeat" | "fled";
   current: string | null;
   order: string[];
+  turn_started?: number;
+  turn_seconds?: number;
   combatants: Combatant[];
+}
+
+export interface LootShare {
+  id: string;
+  item: Item;
+  claims: Record<string, "need" | "pass">;
+  deadline: number;
 }
 
 export interface Quest {
@@ -575,6 +586,7 @@ export interface PlayState {
     difficulty?: Difficulty;
     permadeath?: boolean;
     over?: boolean;
+    loot?: LootShare[];
   } | null;
   character: (Character & { class_role?: string }) | null;
   combat: CombatState | null;
@@ -618,6 +630,7 @@ export interface ServerSettings {
   allow_lan: boolean;
   invite_days: number;
   action_window_s: number;
+  turn_timer_s: number;
 }
 
 export interface AppSettings {
@@ -883,6 +896,8 @@ export const api = {
   partyLeave: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/party/leave`, { method: "POST" }),
   chat: (worldId: string, text: string) =>
     call<{ message: PlayMessage }>(`/api/worlds/${worldId}/play/chat`, { method: "POST", body: JSON.stringify({ text }) }),
+  claimLoot: (worldId: string, lootId: string, choice: "need" | "pass") =>
+    call<PlayState>(`/api/worlds/${worldId}/play/loot/${encodeURIComponent(lootId)}`, { method: "POST", body: JSON.stringify({ choice }) }),
   others: (worldId: string) => call<PartyHero[]>(`/api/worlds/${worldId}/play/others`),
   llmBench: (slots: number) =>
     call<{ rounds: { slots: number; seconds: number; words: number; words_per_s: number }[]; recommended?: number; error?: string }>(

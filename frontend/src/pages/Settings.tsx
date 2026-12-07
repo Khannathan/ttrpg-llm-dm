@@ -203,6 +203,17 @@ export function Settings() {
             />
           </div>
           <div className="field">
+            <label htmlFor="turn-timer">In a fight with friends, each turn waits this long before the game plays it (seconds)</label>
+            <input
+              id="turn-timer"
+              type="number"
+              min={10}
+              max={600}
+              value={server.turn_timer_s ?? 60}
+              onChange={(e) => setServer({ turn_timer_s: Math.max(10, Math.min(600, Number(e.target.value) || 60)) })}
+            />
+          </div>
+          <div className="field">
             <label htmlFor="invite-days">Invite codes last (days)</label>
             <input
               id="invite-days"

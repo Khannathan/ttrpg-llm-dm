@@ -500,8 +500,8 @@ brought, which leave with them) and `party_invites` (10 minutes). The request's 
 `HERO` and its adventure `ADVENTURE` (`adventures.act_as`): a member's requests run in the
 leader's adventure, and `session._require` returns the acting hero's own sheet. Other
 players' heroes in the adventure are "fellows": they're in the DM context (`GROUP_NOTE`,
-`fellow_brief`), fight as AI-run allies (`play["combat_hero"]` takes the turns until stage
-5), and share XP, quest rewards and rests. A party is at most `MAX_SIZE` 4, companions
+`fellow_brief`), fight as player-controlled combatants (`pc`, `pc2`…, each with its
+`character_id`), and share XP, quest rewards and rests. A party is at most `MAX_SIZE` 4, companions
 included (`companion_room`). Invites and joins need the same tile and no fight. Leaving
 copies the party's hex and fog into the hero's own adventure.
 
@@ -518,3 +518,19 @@ Turn locks are per adventure (`_key` = world:adventure; `world_busy` for saves a
 ticker). `llm/gate.py` `GpuGate` admits up to `llm.parallel` generations at once on the same
 model, strictly first come first served; another model waits for the card to empty.
 `POST /api/llm/bench` (host) times 1, 2 and 4 narrations at once and recommends one.
+
+## Fighting together
+
+`combat.start_combat(players=)` adds the other players' heroes, controlled "player"; the
+budget uses the whole party at its average level. `session._my_turn` makes each hero act
+only on their own turn. `Combatant.auto` marks a hero the game plays while their player is
+away (`advance_to_player` runs `_ally_turn` for them and logs an "auto" line);
+`session.combat_auto(away=)` updates who is away and plays on, and with `away=None` plays
+the current hero's turn when time is up (`combat.auto_turn`). `api/play._fight_upkeep` runs
+after every play request (and group flush): it plays away heroes and arms the turn timer
+(`server.turn_timer_s`, copied into `Combat.turn_seconds`; `turn_started` is set as each
+turn begins). With two or more players in the fight, `_round_line` asks the DM for a
+`RoundLine` sentence per round. Victory with fellows: gold split evenly (the odd coins to
+the hero who ended it), items go to `play["loot"]` (60 s); `POST play/loot/{id}`
+need/pass; `settle_loot` rolls d100 among needers once everyone here has answered or time
+is up (also checked on `GET play` and by a timer); nobody needing it gives it to the leader.

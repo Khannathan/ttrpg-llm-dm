@@ -74,6 +74,8 @@ class ServerSettings(BaseModel):
     invite_days: int = Field(7, ge=1, le=90)
     # In a party, how long the DM waits for everyone's actions before answering them together.
     action_window_s: int = Field(45, ge=5, le=300)
+    # In a fight with friends, how long each player has for their turn before the game plays it.
+    turn_timer_s: int = Field(60, ge=10, le=600)
 
 
 class AppSettings(BaseModel):

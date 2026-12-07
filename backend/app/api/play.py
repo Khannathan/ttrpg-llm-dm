@@ -73,7 +73,8 @@ def world_busy(world_id: str) -> bool:
 
 async def _run(request: Request, world_id: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
     account = current_account(request)
-    return await _run_as(_state(request).events, world_id, account["name"] if account else "", coro_fn, store, before)
+    result = await _run_as(_state(request).events, world_id, account["name"] if account else "", coro_fn, store, before)
+    return await _fight_upkeep(_state(request), world_id, _ready(request, world_id), result)
 
 
 async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
@@ -146,6 +147,8 @@ def _clip(text: str, n: int = 70) -> str:
 @router.get("")
 def get_play(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
     store = _ready(request, world_id)
+    if (store.get_meta("play") or {}).get("loot"):
+        session.settle_loot(store, set(_online_players(request, store, ADVENTURE.get())), dice)
     return session.view(store, after_id=after)
 
 
@@ -216,14 +219,21 @@ _gathering: dict[str, dict[str, Any]] = {}  # adventure key -> {deadline, action
 
 
 def _online(request: Request) -> set[str]:
-    app = _state(request)
+    return _online_app(_state(request))
+
+
+def _online_app(app) -> set[str]:
     return {a["id"] for a in app.accounts.online(app.events.connected())}
 
 
 def _online_players(request: Request, store, adventure: str) -> list[str]:
+    return _present(_state(request), store, adventure)
+
+
+def _present(app, store, adventure: str) -> list[str]:
     """Players' heroes in this adventure whose player is here right now."""
-    online = _online(request)
-    host = _state(request).accounts.host()["id"]
+    online = _online_app(app)
+    host = app.accounts.host()["id"]
     out = []
     for hero_id in parties.players(store, adventure):
         hero = store.get_character(hero_id) or {}
@@ -265,7 +275,7 @@ async def _flush(world_id: str, adventure: str) -> dict[str, Any] | None:
     ADVENTURE.set(adventure)
     HERO.set(group[0]["hero"])
     label = "“" + _clip(" / ".join(f"{a['name']}: {a['text']}" for a in group)) + "”"
-    return await _run_as(
+    result = await _run_as(
         hub,
         world_id,
         ", ".join(a["name"] for a in group),
@@ -273,6 +283,7 @@ async def _flush(world_id: str, adventure: str) -> dict[str, Any] | None:
         store,
         label,
     )
+    return await _fight_upkeep(g["app"], world_id, store, result)
 
 
 async def _flush_later(world_id: str, adventure: str, delay: float) -> None:
@@ -316,6 +327,7 @@ async def act(world_id: str, body: ActRequest, request: Request) -> dict[str, An
             "store": store,
             "llm": llm,
             "hub": hub,
+            "app": _state(request),
             "waiting_for": [],
         }
         g["timer"] = asyncio.create_task(_flush_later(world_id, adventure, window))
@@ -776,3 +788,90 @@ class FineRequest(BaseModel):
 def fine(world_id: str, body: FineRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     return _sync(lambda: session.pay_fine(store, body.entity_id))
+
+
+# ---- fights with friends ------------------------------------------------------------
+# Each player takes their own hero's turns. A hero whose player is away is played by the
+# game until they're back; with friends in the fight, a turn left too long is played too.
+
+_turn_timers: dict[str, asyncio.Task] = {}
+
+
+async def _fight_upkeep(app, world_id: str, store, result: Any) -> Any:
+    """After anything that may start or move a fight: play the turns of heroes whose players
+    are away, and start the turn timer."""
+    adventure = ADVENTURE.get()
+    play = store.get_meta("play") or {}
+    if play.get("mode") != "combat" and not play.get("loot"):
+        return result
+    present = set(_present(app, store, adventure))
+    away = set(parties.players(store, adventure)) - present
+    if present and play.get("mode") == "combat":
+        done = await _run_as(app.events, world_id, "the game", lambda: session.combat_auto(app.llm, dice, store, away))
+        result = done or result
+    _arm_turn_timer(app, world_id, adventure, store, present)
+    return result
+
+
+def _arm_turn_timer(app, world_id: str, adventure: str, store, present: set[str]) -> None:
+    """With two or more players here in a fight, the game plays a turn left too long."""
+    key = _key(world_id, adventure)
+    old = _turn_timers.pop(key, None)
+    if old:
+        old.cancel()
+    play = store.get_meta("play") or {}
+    fight = play.get("combat")
+    if play.get("mode") != "combat" or not fight or fight.get("status") != "active":
+        if play.get("loot"):
+            _turn_timers[key] = asyncio.create_task(_settle_later(app, world_id, adventure, store, present))
+        return
+    seconds = app.settings.get().server.turn_timer_s
+    if fight.get("turn_seconds") != seconds:
+        fight["turn_seconds"] = seconds
+        store.set_meta("play", play)
+    heroes = [c for c in fight["combatants"] if c["side"] == "party" and c.get("controlled") == "player"]
+    if len([c for c in heroes if c.get("character_id") in present]) < 2:
+        return
+    current = fight["order"][fight["turn_index"]]
+    stamp = (fight["id"], fight["round"], current)
+    wait = max(1.0, fight.get("turn_started", 0) + seconds - time.time())
+    _turn_timers[key] = asyncio.create_task(_turn_later(app, world_id, adventure, store, stamp, wait, present))
+
+
+async def _turn_later(app, world_id: str, adventure: str, store, stamp, wait: float, present: set[str]) -> None:
+    await asyncio.sleep(wait)
+    _turn_timers.pop(_key(world_id, adventure), None)
+    ADVENTURE.set(adventure)
+    fight = (store.get_meta("play") or {}).get("combat")
+    if not fight or (fight["id"], fight["round"], fight["order"][fight["turn_index"]]) != stamp:
+        return
+    try:
+        await _run_as(app.events, world_id, "the game", lambda: session.combat_auto(app.llm, dice, store, None))
+    except Exception:  # nobody is waiting on this answer; the log shows what happened
+        import logging
+
+        logging.getLogger(__name__).exception("A timed-out turn failed")
+        return
+    app.events.publish(world_id, "changed", {"area": "play", "by": "", "who": "the game", "hero": adventure})
+    _arm_turn_timer(app, world_id, adventure, store, present)
+
+
+async def _settle_later(app, world_id: str, adventure: str, store, present: set[str]) -> None:
+    await asyncio.sleep(session.LOOT_WINDOW_S + 1)
+    ADVENTURE.set(adventure)
+    if session.settle_loot(store, present, dice):
+        app.events.publish(world_id, "changed", {"area": "play", "by": "", "who": "the game", "hero": adventure})
+
+
+class LootRequest(BaseModel):
+    choice: Literal["need", "pass"]
+
+
+@router.post("/loot/{loot_id}")
+def loot(world_id: str, loot_id: str, body: LootRequest, request: Request) -> dict[str, Any]:
+    """Need or pass on a share of the spoils."""
+    store = _ready(request, world_id)
+    hero = _me(request)
+    _party_call(lambda: session.claim_loot(store, hero, loot_id, body.choice))
+    session.settle_loot(store, set(_online_players(request, store, ADVENTURE.get())), dice)
+    return session.view(store)

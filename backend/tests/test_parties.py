@@ -143,19 +143,121 @@ def test_a_party_is_four_companions_included(game):
     assert parties.MAX_SIZE == 4
 
 
-def test_friends_fight_side_by_side(game):
+FOE = {"name": "Bandit", "threat": "standard", "count": 2, "description": "A thug.",
+       "attack_name": "a club", "ranged": False}  # fmt: skip
+
+
+def _fight(client, friend, wid, dm):
+    dm.turns.append(quiet_turn("Bandits swing!", start_combat=True, enemies=[FOE]))
+    client.post(f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"})
+    return friend.post(f"/api/worlds/{wid}/play/act", json={"text": "I ready my bow"}).json()
+
+
+def _who(state):
+    fight = state["combat"]
+    return next(c for c in fight["combatants"] if c["id"] == fight["current"])
+
+
+def test_each_player_takes_their_own_turns(game):
     client, wid, pc, dm = game
     friend, hers, _ = _together(client, wid, pc, dm)
-    foe = {"name": "Bandit", "threat": "minion", "count": 1, "description": "A thug.",
-           "attack_name": "a club", "ranged": False}  # fmt: skip
-    dm.turns.append(quiet_turn("A bandit swings!", start_combat=True, enemies=[foe]))
-    client.post(f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"})
-    state = friend.post(f"/api/worlds/{wid}/play/act", json={"text": "I ready my bow"}).json()
-    if state["combat"]:  # the fight may already be over if the foe fell to the allies first
-        party = [c for c in state["combat"]["combatants"] if c["side"] == "party"]
-        assert {c["name"] for c in party} >= {"Ysolde", "Tamsin"}
-        r = friend.post(f"/api/worlds/{wid}/play/combat", json={"action": "dodge"})
-        assert r.status_code == 400 and "leads this fight" in r.json()["detail"]
+    state = _fight(client, friend, wid, dm)
+    heroes = [c for c in state["combat"]["combatants"] if c["side"] == "party" and c["controlled"] == "player"]
+    assert {c["character_id"] for c in heroes} == {pc["id"], hers["id"]}
+    for _ in range(12):
+        if not state["combat"]:
+            break
+        current = _who(state)
+        mine, theirs = (client, friend) if current["character_id"] == pc["id"] else (friend, client)
+        r = theirs.post(f"/api/worlds/{wid}/play/combat", json={"action": "dodge"})
+        assert r.status_code == 400 and f"{current['name']}'s turn" in r.json()["detail"]
+        state = mine.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack"}).json()
+    # Each hero's sheet carries its own wounds.
+    for hero in (pc, hers):
+        sheet = client.get(f"/api/worlds/{wid}/characters/{hero['id']}").json()
+        assert sheet["hp"] <= sheet["max_hp"]
+
+
+def test_a_hero_whose_player_is_away_is_played_by_the_game(game, monkeypatch):
+    from app.api import play as play_api
+
+    client, wid, pc, dm = game
+    friend, hers, _ = _together(client, wid, pc, dm)
+    # The friend walks away from the table; the host's hero gets into a fight.
+    real = play_api._present
+    monkeypatch.setattr(play_api, "_present", lambda app, store, adv: [h for h in real(app, store, adv) if h != hers["id"]])
+    dm.turns.append(quiet_turn("Bandits swing!", start_combat=True, enemies=[FOE]))
+    state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"}).json()
+    for _ in range(12):
+        if not state["combat"]:
+            break
+        assert _who(state)["character_id"] == pc["id"], "the friend's turns are played for them"
+        state = client.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack"}).json()
+    tamsin = next((c for c in (state["combat"] or {"combatants": []})["combatants"] if c.get("character_id") == hers["id"]), None)
+    assert tamsin is None or tamsin["auto"]
+    assert any("player is away" in m["text"] for m in state["messages"])
+
+
+def test_spoils_are_split_and_claimed_by_need(game, monkeypatch):
+    from app.play import session as ses
+
+    client, wid, pc, dm = game
+    friend, hers, _ = _together(client, wid, pc, dm)
+    monkeypatch.setattr(ses, "ordinary_loot", lambda dice, fight: [{"base": "dagger", "name": "Notched dagger"}])
+    gold = {h["id"]: client.get(f"/api/worlds/{wid}/characters/{h['id']}").json()["gold"] for h in (pc, hers)}
+    state = _fight(client, friend, wid, dm)
+    for _ in range(30):
+        if not state["combat"]:
+            break
+        mine = client if _who(state)["character_id"] == pc["id"] else friend
+        state = mine.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack"}).json()
+    if not state["play"].get("loot"):
+        return  # the party lost or fled this time
+    end = next(m for m in reversed(state["messages"]) if m["kind"] == "combat" and m["data"].get("event") == "end")
+    assert "each" in end["text"] and "need or pass" in end["text"]
+    after = {h["id"]: client.get(f"/api/worlds/{wid}/characters/{h['id']}").json()["gold"] for h in (pc, hers)}
+    mine, theirs = after[pc["id"]] - gold[pc["id"]], after[hers["id"]] - gold[hers["id"]]
+    assert min(mine, theirs) > 0 and abs(mine - theirs) <= 1  # an odd coin goes to one of them
+    loot = state["play"]["loot"][0]
+    client.post(f"/api/worlds/{wid}/play/loot/{loot['id']}", json={"choice": "pass"})
+    state = friend.post(f"/api/worlds/{wid}/play/loot/{loot['id']}", json={"choice": "need"}).json()
+    assert not state["play"]["loot"]
+    taken = next(m for m in reversed(state["messages"]) if m["kind"] == "loot")
+    assert taken["text"].startswith("Tamsin takes Notched dagger")
+    assert any(i["name"] == "Notched dagger" for i in client.get(f"/api/worlds/{wid}/characters/{hers['id']}").json()["inventory"])
+
+
+def test_foes_are_sized_for_the_whole_party(game):
+    from app.play import combat as cmb
+    from app.rules.dice import Dice
+
+    import random
+
+    from tests.balance import hero
+
+    def sheet(level):
+        return {**hero("martial", level), "id": f"h{level}", "name": f"H{level}"}
+
+    specs = [{"name": "Ogre", "threat": "elite", "count": 4}]
+    alone = cmb.fit_budget(specs, 1, party_size=1)
+    four = cmb.fit_budget(specs, 1, party_size=4)
+    assert sum(cmb.THREATS[e["threat"]]["xp"] for e in four) > sum(cmb.THREATS[e["threat"]]["xp"] for e in alone)
+    fight = cmb.start_combat(Dice(random.Random(1)), sheet(1), [{"name": "Wolf", "threat": "minion", "count": 1}], players=[sheet(5)])
+    assert sum(c.side == "party" and c.controlled == "player" for c in fight.combatants) == 2
+
+
+def test_with_friends_the_dm_sums_up_each_round(game):
+    client, wid, pc, dm = game
+    friend, hers, _ = _together(client, wid, pc, dm)
+    state = _fight(client, friend, wid, dm)
+    start_round = state["combat"]["round"] if state["combat"] else 1
+    for _ in range(12):
+        if not state["combat"] or state["combat"]["round"] > start_round:
+            break
+        mine = client if _who(state)["character_id"] == pc["id"] else friend
+        state = mine.post(f"/api/worlds/{wid}/play/combat", json={"action": "dodge"}).json()
+    if state["combat"]:
+        assert any(m["kind"] == "dm" and m["data"].get("round") == start_round for m in state["messages"])
 
 
 def test_deleting_a_leader_breaks_up_the_party(game):
@@ -165,3 +267,25 @@ def test_deleting_a_leader_breaks_up_the_party(game):
     parties.forget(store, pc["id"])
     assert parties.party_of(store, hers["id"]) is None
     assert friend.get(f"/api/worlds/{wid}/play").json()["adventure"] == hers["id"]
+
+
+def test_a_turn_left_too_long_is_played_by_the_game(game):
+    import asyncio
+
+    from app.play import session as ses
+    from app.rules.dice import Dice
+    from tests.conftest import as_hero
+
+    client, wid, pc, dm = game
+    friend, hers, _ = _together(client, wid, pc, dm)
+    state = _fight(client, friend, wid, dm)
+    if not state["combat"]:
+        return
+    before = _who(state)
+    store = client.app.state.app.worlds.open(wid)
+    as_hero(pc["id"])
+    after = asyncio.run(ses.combat_auto(client.app.state.app.llm, Dice(), store, None))
+    assert after is not None
+    fight = after["combat"]
+    assert not fight or fight["current"] != before["id"] or fight["round"] > state["combat"]["round"]
+    assert any(before["name"] + "'s player is away" in m["text"] for m in after["messages"])

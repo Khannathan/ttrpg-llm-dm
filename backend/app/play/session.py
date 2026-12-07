@@ -30,6 +30,7 @@ from app.play.dm import (
     check_modifier,
     dm_aftermath,
     dm_camp,
+    dm_round,
     dm_scene,
     dm_turn,
     maybe_summarize,
@@ -66,13 +67,6 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     if play.get("over"):
         raise PlayError("This story has ended. Rewind from Saves, or begin again with another hero.")
     hero_id = pty.acting_hero(store, ADVENTURE.get()) or play["character_id"]
-    lead = play.get("combat_hero") or play["character_id"]
-    if play.get("mode") == "combat" and hero_id != lead:
-        leader = store.get_character(lead) or {}
-        raise PlayError(
-            f"{leader.get('name', 'Another hero')} leads this fight. Your hero fights alongside, "
-            "played by the game, until it's over."
-        )
     character = store.get_character(hero_id)
     if not character:
         raise PlayError("The character for this adventure was deleted")
@@ -163,13 +157,18 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
 
 def combat_view(c: dict[str, Any]) -> dict[str, Any]:
     fight = cmb.Combat.from_dict(c)
-    pc = next((x for x in fight.combatants if x.id == "pc"), None)
+    cur = fight.current if fight.status == "active" else None
+    pc = cur if cur and cur.side == "party" and cur.controlled == "player" else next(
+        (x for x in fight.combatants if x.id == "pc"), None
+    )
     return {
         "id": fight.id,
         "round": fight.round,
         "status": fight.status,
         "current": fight.current.id if fight.status == "active" else None,
         "order": fight.order,
+        "turn_started": fight.turn_started,
+        "turn_seconds": fight.turn_seconds,
         "combatants": [
             {
                 "id": x.id,
@@ -212,9 +211,11 @@ def combat_view(c: dict[str, Any]) -> dict[str, Any]:
                     }
                     for p in x.powers
                 ]
-                if x.id == "pc"
+                if x.controlled == "player" and x.side == "party"
                 else [],
-                "resources": x.resources if x.id == "pc" else {},
+                "resources": x.resources if x.controlled == "player" and x.side == "party" else {},
+                "character_id": x.character_id,
+                "auto": x.auto,
             }
             for x in fight.combatants
         ],
@@ -435,13 +436,15 @@ def _new_fight(
     dice: Dice,
 ) -> cmb.Combat:
     """Roll initiative for the party and the foes; the code sets how many foes there are."""
-    allies = [_combat_sheet(store, c) for c in (*_fellows(store, character), *_party(store, play))]
+    allies = [_combat_sheet(store, c) for c in _party(store, play)]
+    players = [_combat_sheet(store, c) for c in _fellows(store, character)]
     fight = cmb.start_combat(
         dice,
         _combat_sheet(store, character),
         specs,
         allies,
         difficulty=play.get("difficulty", "normal"),
+        players=players,
     )
     friends = rep_.allies(store)
     rng = getattr(dice, "rng", None) or random.Random()
@@ -506,7 +509,6 @@ def _open_fight(
     fight: cmb.Combat,
 ) -> None:
     play["mode"] = "combat"
-    play["combat_hero"] = character["id"]
     play["suggestions"] = []
     names = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
     store.add_message(
@@ -623,6 +625,74 @@ def _take_loot(
     return taken
 
 
+LOOT_WINDOW_S = 60  # how long the party has to say need or pass
+
+
+def _offer_loot(store: WorldStore, play: dict[str, Any], fight: cmb.Combat, dice: Dice) -> list[dict[str, Any]]:
+    """Spoils a party shares: each hero says need or pass, and the needers roll for it."""
+    import time as _time
+
+    picks = ordinary_loot(dice, fight)
+    rarities = _loot_rarities(dice, fight)
+    items = [itm.make_item(p["base"], p["name"], rarities[i], "", source="loot") for i, p in enumerate(picks)]
+    deadline = _time.time() + LOOT_WINDOW_S
+    play["loot"] = [
+        *play.get("loot", []),
+        *[{"id": f"loot{play['turn']}-{i}", "item": item, "claims": {}, "deadline": deadline} for i, item in enumerate(items)],
+    ]
+    return items
+
+
+def claim_loot(store: WorldStore, hero_id: str, loot_id: str, choice: str) -> None:
+    play = get_play(store) or {}
+    entry = next((e for e in play.get("loot", []) if e["id"] == loot_id), None)
+    if not entry:
+        raise PlayError("That's already been shared out")
+    if hero_id not in pty.players(store, ADVENTURE.get()):
+        raise PlayError("Only the party can claim it")
+    entry["claims"][hero_id] = "need" if choice == "need" else "pass"
+    store.set_meta("play", play)
+
+
+def settle_loot(store: WorldStore, present: set[str], dice: Dice | None = None, now: float | None = None) -> bool:
+    """Hand out spoils everyone here has answered for (or whose time is up). Needers roll a
+    d100 and the highest takes it; if nobody needs it, the party leader carries it to sell.
+    ``present``: the heroes whose players are here. Returns True if anything was settled."""
+    import time as _time
+
+    play = get_play(store) or {}
+    if not play.get("loot"):
+        return False
+    now = now or _time.time()
+    dice = dice or Dice()
+    heroes = pty.players(store, ADVENTURE.get())
+    waiting = [h for h in heroes if h in present] or heroes
+    kept, done = [], False
+    for entry in play["loot"]:
+        if now < entry["deadline"] and any(h not in entry["claims"] for h in waiting):
+            kept.append(entry)
+            continue
+        needers = [h for h in heroes if entry["claims"].get(h) == "need"]
+        rolls = {h: dice.roll("1d100").total for h in needers}
+        winner = max(needers, key=lambda h: rolls[h]) if needers else heroes[0]
+        sheet = store.get_character(winner)
+        if sheet:
+            itm.add_item(sheet, entry["item"])
+            _save_character(store, sheet)
+            names = {h: (store.get_character(h) or {}).get("name", "?") for h in needers}
+            how = (
+                " (" + ", ".join(f"{names[h]} rolled {rolls[h]}" for h in needers) + ")"
+                if len(needers) > 1
+                else " (the only one who needed it)" if needers else " (nobody needed it)"
+            )
+            store.add_message("loot", f"{sheet['name']} takes {entry['item']['name']}{how}.", {"items": [entry["item"]["id"]], "hero": winner}, play["turn"])
+        done = True
+    play["loot"] = kept
+    if done:
+        store.set_meta("play", play)
+    return done
+
+
 def _loot_rarities(dice: Dice, fight: cmb.Combat) -> list[str]:
     """Better foes carry better gear: a boss always has something special."""
     tiers = [c.threat for c in fight.combatants if c.side == "enemy" and c.threat]
@@ -645,31 +715,29 @@ def _log_combat(
 
 
 def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cmb.Combat) -> None:
-    """Copy hit points (and potions companions drank) from the fight back to the sheets."""
+    """Copy hit points, resources and potions drunk from the fight back to every sheet
+    (``character`` is updated in place and saved by the caller; the others are saved here)."""
     for c in fight.combatants:
-        if c.side != "party":
+        if c.side != "party" or not c.character_id:
             continue
-        if c.character_id == character["id"]:
-            character["hp"] = c.hp
-            if c.resources:
-                character["resources"] = c.resources
+        mine = c.character_id == character["id"]
+        sheet = character if mine else store.get_character(c.character_id)
+        if not sheet:
             continue
-        ally = store.get_character(c.character_id or "")
-        if not ally:
-            continue
-        ally["hp"] = c.hp
+        sheet["hp"] = c.hp
         if c.resources:
-            ally["resources"] = c.resources
+            sheet["resources"] = c.resources
         while c.potions_used > 0:
             potion = next(
-                (i for i in ally.get("inventory", []) if i["kind"] == "consumable"),
+                (i for i in sheet.get("inventory", []) if i["kind"] == "consumable"),
                 None,
             )
             if not potion:
                 break
-            itm.remove_item(ally, potion["id"], 1)
+            itm.remove_item(sheet, potion["id"], 1)
             c.potions_used -= 1
-        _save_character(store, ally)
+        if not mine:
+            _save_character(store, sheet)
 
 
 def _reputation(store: WorldStore, play: dict[str, Any], changes: list[Any]) -> None:
@@ -801,10 +869,24 @@ async def _end_combat(
             for c in fight.combatants
             if c.side == "enemy" and c.threat
         )
-        character["gold"] = int(character.get("gold", 0)) + gold
-        taken = _take_loot(store, play, character, fight, dice)
-        found = f"{gold} gold" + "".join(f", {i['name']}" for i in taken)
-        result = f"Victory. You gain {xp} XP and find {found}."
+        heroes = [character, *_fellows(store, character)]
+        if len(heroes) > 1:
+            # A party splits the purse evenly and decides the spoils by need or pass.
+            share, extra = divmod(gold, len(heroes))
+            for n, h in enumerate(heroes):
+                h["gold"] = int(h.get("gold", 0)) + share + (extra if n == 0 else 0)
+                if n:
+                    _save_character(store, h)
+            taken = _offer_loot(store, play, fight, dice)
+            found = f"{gold} gold ({share} each)" + "".join(f", {i['name']}" for i in taken)
+            result = f"Victory. Everyone gains {xp} XP. You find {found}." + (
+                " Choose need or pass for the spoils." if taken else ""
+            )
+        else:
+            character["gold"] = int(character.get("gold", 0)) + gold
+            taken = _take_loot(store, play, character, fight, dice)
+            found = f"{gold} gold" + "".join(f", {i['name']}" for i in taken)
+            result = f"Victory. You gain {xp} XP and find {found}."
         gone = [c for c in fight.combatants if c.side == "enemy" and c.out]
         yielded = [c.name for c in gone if c.out == "surrendered"]
         ran = [c.name for c in gone if c.out == "fled"]
@@ -856,7 +938,6 @@ async def _end_combat(
     )
     play["mode"] = "explore"
     play["combat"] = None
-    play["combat_hero"] = None
     _save_character(store, character)
     store.set_meta("play", play)
     store.log_event(
@@ -1028,7 +1109,9 @@ async def combat_action(
     if play["mode"] != "combat" or not play.get("combat"):
         raise PlayError("You aren't in a fight")
     fight = cmb.Combat.from_dict(play["combat"])
+    _my_turn(store, fight, character)
     before = len(fight.log)
+    round_before = fight.round
     flee_bonus = max(
         character["skills"].get("Athletics", 0),
         character["skills"].get("Acrobatics", 0),
@@ -1045,7 +1128,88 @@ async def combat_action(
     play["combat"] = fight.to_dict()
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
+    else:
+        await _round_line(llm, store, play, character, fight, round_before)
     return await _finish(llm, store, play, character)
+
+
+def _my_turn(store: WorldStore, fight: cmb.Combat, character: dict[str, Any]) -> cmb.Combatant:
+    """In a fight, each hero acts on their own turn."""
+    current = fight.current
+    if current.side != "party" or current.controlled != "player":
+        raise PlayError("It isn't your turn")
+    if current.character_id and current.character_id != character["id"]:
+        raise PlayError(f"It's {current.name}'s turn")
+    current.auto = False  # they're here: they play their own hero again
+    return current
+
+
+async def combat_auto(llm: LLMService, dice: Dice, store: WorldStore, away: set[str] | None = None) -> dict[str, Any] | None:
+    """Let the game play heroes whose players are away (``away``: their hero ids, played
+    until they come back), or take the current hero's turn when they ran out of time
+    (``away`` None). Returns the new view, or None if there was nothing to do."""
+    play = get_play(store)
+    if not play or play.get("mode") != "combat" or not play.get("combat"):
+        return None
+    fight = cmb.Combat.from_dict(play["combat"])
+    if fight.status != "active":
+        return None
+    changed = False
+    if away is not None:
+        for c in cmb.player_heroes(fight):
+            want = c.character_id in away
+            changed |= c.auto != want
+            c.auto = want
+    current = fight.current
+    timed_out = away is None and current.side == "party" and current.controlled == "player"
+    if not timed_out and not (current.side == "party" and current.auto):
+        if changed:
+            play["combat"] = fight.to_dict()
+            store.set_meta("play", play)
+        return None
+    character = store.get_character(current.character_id or "") or store.get_character(play["character_id"])
+    if not character:
+        return None
+    before = len(fight.log)
+    round_before = fight.round
+    if timed_out:
+        cmb.auto_turn(dice, fight)
+    else:
+        cmb.advance_to_player(dice, fight)  # runs the away heroes' turns
+    play["turn"] += 1
+    _log_combat(store, play, fight, before)
+    _sync_hp(store, character, fight)
+    play["combat"] = fight.to_dict()
+    if fight.status != "active":
+        await _end_combat(llm, store, play, character, fight, dice)
+    else:
+        await _round_line(llm, store, play, character, fight, round_before)
+    return await _finish(llm, store, play, character)
+
+
+async def _round_line(
+    llm: LLMService,
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    fight: cmb.Combat,
+    round_before: int,
+) -> None:
+    """With several players in a fight, the DM sums up each round in a sentence or two."""
+    if fight.round <= round_before or len(cmb.player_heroes(fight)) < 2:
+        return
+    lines = [m["text"] for m in store.list_messages(limit=40) if m["kind"] == "combat"][-12:]
+    task = (
+        f"Round {round_before} of the fight just ended. What happened, as settled by the game:\n"
+        + "\n".join(lines)
+        + "\nIn one or two vivid sentences, describe the round as a whole. No numbers, and don't decide anything new."
+    )
+    try:
+        line = await dm_round(llm, store, character, _party_hex(store), task)
+    except LLMError:
+        log.warning("The DM couldn't sum up the round", exc_info=True)
+        return
+    store.add_message("dm", line.narration, {"round": round_before}, play["turn"])
 
 
 def combat_order(store: WorldStore, ally_id: str, order: str, focus_id: str | None) -> dict[str, Any]:
@@ -1679,8 +1843,7 @@ async def use_item(
     in_fight = play["mode"] == "combat" and play.get("combat")
     if in_fight:
         fight = cmb.Combat.from_dict(play["combat"])
-        if fight.current.side != "party":
-            raise PlayError("It isn't your turn")
+        _my_turn(store, fight, character)
     itm.remove_item(character, item_id, 1)
     play["turn"] += 1
     if in_fight:

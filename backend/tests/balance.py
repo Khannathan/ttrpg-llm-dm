@@ -112,6 +112,7 @@ def win_rate(
             difficulty=difficulty,
         )
         f.get("pc").controlled = "ai"
+        f.get("pc").potions = 0  # the baseline: a hero who doesn't reach for potions
         cmb.advance_to_player(dice, f)
         wins += f.status == "victory"
     return wins / fights

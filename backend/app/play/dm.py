@@ -287,6 +287,12 @@ class Scene(BaseModel):
     names_used: list[Short] = Field(max_length=6)
 
 
+class RoundLine(BaseModel):
+    """A fight's round, summed up (the game already settled every blow)."""
+
+    narration: Text(400) = Field(description="One or two vivid sentences, second person, no numbers")
+
+
 class Aftermath(BaseModel):
     """After a fight: the game has already settled XP, gold and loot."""
 
@@ -632,6 +638,16 @@ async def dm_scene(
     return await llm.generate_json(
         "dm", Scene, build_messages(store, character, hex_, task, None)
     )
+
+
+async def dm_round(
+    llm: LLMService,
+    store: WorldStore,
+    character: dict[str, Any],
+    hex_: list[int] | None,
+    task: str,
+) -> RoundLine:
+    return await llm.generate_json("dm", RoundLine, build_messages(store, character, hex_, task, None))
 
 
 async def dm_aftermath(
