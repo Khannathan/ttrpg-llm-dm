@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AbilityBook } from "./AbilityBook";
 import {
   api,
+  type WorldSkill,
   editor,
   type EditorField,
   type EditorSchema,
@@ -866,7 +867,7 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
     editor.history(worldId).then(setHistory).catch(() => undefined);
   }, [worldId]);
   useEffect(load, [load]);
-  const change = async (c: { world_pace?: WorldPace; offscreen_fall?: boolean }) => {
+  const change = async (c: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) => {
     setError(null);
     try {
       setSettings(await editor.settings(worldId, c));
@@ -900,6 +901,18 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
           </label>
         </>
       )}
+      {settings && (
+        <div className="field">
+          <label htmlFor="skillpace-edit">Skill training speed</label>
+          <select id="skillpace-edit" value={settings.skill_pace ?? 1} onChange={(e) => change({ skill_pace: Number(e.target.value) })}>
+            <option value={0.5}>Slow (half XP)</option>
+            <option value={1}>Normal: level 99 takes about 64 hours</option>
+            <option value={2}>Quick (double XP)</option>
+            <option value={5}>Very quick (five times)</option>
+          </select>
+        </div>
+      )}
+      <SkillNames worldId={worldId} />
       <h3>Share or back up</h3>
       <p className="muted">
         Download the whole world as one file: its map, codex, characters, the story so far and its saves. Import it from the worlds list,
@@ -922,5 +935,64 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
         </section>
       )}
     </div>
+  );
+}
+
+/** Rename the world's skills or reword them. What each one does stays the same. */
+function SkillNames({ worldId }: { worldId: string }) {
+  const [skills, setSkills] = useState<WorldSkill[] | null>(null);
+  const [draft, setDraft] = useState<Record<string, { name: string; text: string }>>({});
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .skillNames(worldId)
+      .then(setSkills)
+      .catch((e) => setError(e.message));
+  }, [worldId]);
+  if (!skills) return error ? <div className="error">{error}</div> : null;
+  const changed = Object.entries(draft).filter(([id, d]) => {
+    const s = skills.find((x) => x.id === id);
+    return s && d.name.trim() && (d.name !== s.name || d.text !== s.text);
+  });
+  const save = async () => {
+    setError(null);
+    try {
+      setSkills(await api.renameSkills(worldId, changed.map(([id, d]) => ({ id, name: d.name, text: d.text }))));
+      setDraft({});
+      setNote("Saved. Everyone sees the new names.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <section className="skill-names">
+      <h3>Skills</h3>
+      <p className="muted small">
+        Rename this world's skills to fit it ("Reef-diving" for Fishing). What each one does, where it trains and what it makes stay the
+        same.
+      </p>
+      {error && <div className="error">{error}</div>}
+      {note && <p className="notice">{note}</p>}
+      <ul className="item-list">
+        {skills.map((s) => {
+          const d = draft[s.id] ?? { name: s.name, text: s.text };
+          const set = (k: "name" | "text", v: string) => {
+            setNote(null);
+            setDraft((x) => ({ ...x, [s.id]: { ...d, [k]: v } }));
+          };
+          return (
+            <li key={s.id} className="skill-name-row">
+              <span className="muted small">{s.group}</span>
+              <input aria-label={`Name for ${s.id}`} value={d.name} maxLength={40} onChange={(e) => set("name", e.target.value)} />
+              <input aria-label={`What ${s.name} is about`} value={d.text} maxLength={240} onChange={(e) => set("text", e.target.value)} />
+            </li>
+          );
+        })}
+      </ul>
+      <button className="btn btn-primary" disabled={!changed.length} onClick={save}>
+        Save skill names
+      </button>
+    </section>
   );
 }

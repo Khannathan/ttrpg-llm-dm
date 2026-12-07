@@ -38,6 +38,16 @@ class JobRequest(BaseModel):
     job_id: str
 
 
+class SkillName(BaseModel):
+    id: str
+    name: str = Field(min_length=1, max_length=40)
+    text: str = Field("", max_length=240)
+
+
+class NamesRequest(BaseModel):
+    skills: list[SkillName]
+
+
 class BankRequest(BaseModel):
     item_id: str
     qty: int | None = Field(None, ge=1)
@@ -217,3 +227,27 @@ async def name_materials(world_id: str, request: Request) -> dict[str, Any]:
     except LLMError as exc:
         raise HTTPException(502, f"The model couldn't answer: {exc}") from exc
     return {"materials": cat.materials(store), "skills": [{"id": s["id"], "name": s["name"]} for s in cat.skills(store)]}
+
+
+@router.put("/names")
+def rename_skills(world_id: str, body: NamesRequest, request: Request) -> list[dict[str, Any]]:
+    """Host: rename this world's skills or reword what they're about. What each one does
+    (its template) doesn't change."""
+    store = _ready(request, world_id)
+    account = current_account(request) or {}
+    if account.get("role") != "host":
+        raise HTTPException(403, "Only the host can do that")
+    own = {s["id"]: s for s in (store.get_world_meta("skill_names") or []) if isinstance(s, dict)}
+    for s in body.skills:
+        if s.id not in cat.SKILL_IDS:
+            raise HTTPException(400, f"No skill {s.id!r}")
+        base = next(x for x in cat.SKILLS if x["id"] == s.id)
+        own[s.id] = {"id": s.id, "name": " ".join(s.name.split()), "text": " ".join(s.text.split()) or base["text"]}
+    store.set_world_meta("skill_names", list(own.values()))
+    return [{"id": x["id"], "name": x["name"], "text": x["text"], "group": x["group"]} for x in cat.skills(store)]
+
+
+@router.get("/names")
+def skill_names(world_id: str, request: Request) -> list[dict[str, Any]]:
+    store = _ready(request, world_id)
+    return [{"id": x["id"], "name": x["name"], "text": x["text"], "group": x["group"]} for x in cat.skills(store)]

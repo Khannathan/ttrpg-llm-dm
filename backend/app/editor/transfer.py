@@ -91,7 +91,7 @@ def import_world(registry: WorldRegistry, blob: bytes) -> dict[str, Any]:
     return {"world_id": world_id, "name": (store.get_meta("overview") or {}).get("name") or hint}
 
 
-SETTABLE = {"world_pace": ("still", "slow", "normal", "fast"), "offscreen_fall": (True, False)}
+SETTABLE = {"world_pace": ("still", "slow", "normal", "fast"), "offscreen_fall": (True, False), "skill_pace": (0.5, 1.0, 2.0, 5.0)}
 
 
 def update_settings(store: WorldStore, changes: dict[str, Any]) -> dict[str, Any]:

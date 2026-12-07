@@ -14,6 +14,7 @@ import { SkillsPanel } from "./Skills";
 import { NewsView } from "./News";
 import { useIsHost, useMe } from "../account";
 import { GatheringBar, PartyPanel, usePartyRoster } from "./Party";
+import { TradeWindow, useTrade } from "./Trade";
 
 function signed(n: number) {
   return n >= 0 ? `+${n}` : `${n}`;
@@ -50,6 +51,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [others, setOthers] = useState<{ who: string; text: string; waiting: number } | null>(null);
   const [gathering, setGathering] = useState<PlayState["gathering"]>(null);
   const roster = usePartyRoster(worldId, state?.adventure ?? null);
+  const trading = useTrade(worldId, state?.character?.id ?? null);
   useEffect(() => setGathering(roster.roster?.gathering ?? null), [roster.roster]);
   const busyRef = useRef<string | null>(null);
   busyRef.current = busy;
@@ -98,6 +100,14 @@ export function Play({ worldId }: { worldId: string }) {
       else if (e.kind === "live" && !mine)
         setOthers((o) => ({ who: e.who ?? o?.who ?? "Someone", text: same ? e.text ?? "" : "", waiting: o?.waiting ?? 0 }));
       else if (e.kind === "idle") setOthers(null);
+      else if (e.kind === "kicked" && e.account === myId) window.location.reload();
+      else if (e.kind === "rewound" && e.by !== myId) {
+        setNotice(`The host turned the world back ${e.minutes ?? "a few"} minutes.`);
+        api
+          .play(worldId)
+          .then(setState)
+          .catch(() => {});
+      }
       else if (e.kind === "gather" && same) setGathering(e.gathering ?? null);
       else if (e.kind === "clock" && e.clock) {
         const c = e.clock;
@@ -242,6 +252,21 @@ export function Play({ worldId }: { worldId: string }) {
   return (
     <div className="play-layout">
       <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills" }[panel]}>
+        {trading.trade && (
+          <TradeWindow
+            worldId={worldId}
+            trade={trading.trade}
+            inventory={state.character.inventory ?? []}
+            gold={state.character.gold ?? 0}
+            onTrade={trading.setTrade}
+            onDone={() =>
+              api
+                .play(worldId)
+                .then(setState)
+                .catch(() => {})
+            }
+          />
+        )}
         {panel === "saves" && (
           <div className="story-log">
             <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
@@ -407,6 +432,12 @@ export function Play({ worldId }: { worldId: string }) {
           }}
           onRoster={roster.set}
           onError={setError}
+          onTrade={(heroId) =>
+            api
+              .tradeWith(worldId, heroId)
+              .then((r) => trading.setTrade(r.trade))
+              .catch((e) => setError(e.message))
+          }
         />
         {!!state.leveling?.pending && !state.combat && !over && (
           <button

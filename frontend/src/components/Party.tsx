@@ -33,6 +33,7 @@ export function PartyPanel({
   onState,
   onRoster,
   onError,
+  onTrade,
 }: {
   worldId: string;
   roster: PartyRoster | null;
@@ -40,6 +41,7 @@ export function PartyPanel({
   onState: (s: PlayState) => void;
   onRoster: (r: PartyRoster) => void;
   onError: (e: string | null) => void;
+  onTrade?: (heroId: string) => void;
 }) {
   const [working, setWorking] = useState(false);
   if (!roster) return null;
@@ -88,6 +90,11 @@ export function PartyPanel({
                   {m === leader ? "leads · " : ""}L{m.level} {m.class}
                   {m.hp != null && m.max_hp ? ` · ${m.hp}/${m.max_hp} HP` : ""}
                 </span>
+                {onTrade && m.id !== roster.me && m.online && (
+                  <button className="btn btn-small" disabled={working || busy} onClick={() => onTrade(m.id)}>
+                    Trade
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -108,6 +115,11 @@ export function PartyPanel({
                   L{h.level} {h.race} {h.class}
                   {h.party ? " · in a party" : ""}
                 </span>
+                {onTrade && h.online && (
+                  <button className="btn btn-small" disabled={working || busy} onClick={() => onTrade(h.id)}>
+                    Trade
+                  </button>
+                )}
                 {!h.party && roster.room > 0 && (
                   <button
                     className="btn btn-small"
