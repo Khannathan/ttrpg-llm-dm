@@ -1,6 +1,6 @@
 // The quest log: offers waiting for an answer, quests under way, and the finished ones.
-import { useState } from "react";
-import { api, type Quest } from "../api";
+import { useEffect, useState } from "react";
+import { api, type BoardJob, type Quest } from "../api";
 import { key } from "../hex";
 
 type Act = (quest: Quest, action: "accept" | "decline" | "abandon") => void;
@@ -25,6 +25,7 @@ export function QuestLog({
   busy,
   onAct,
   onPin,
+  onTakeJob,
   onClose,
 }: {
   worldId: string;
@@ -32,6 +33,7 @@ export function QuestLog({
   busy: boolean;
   onAct: Act;
   onPin: Pin;
+  onTakeJob?: (job: BoardJob) => void;
   onClose: () => void;
 }) {
   const [places, setPlaces] = useState<Place[] | null>(null);
@@ -59,8 +61,9 @@ export function QuestLog({
         <div>
           <h2>Quests</h2>
           <p className="muted">
-            People ask for help as you travel. Take on what you like; the DM tracks each step and the game pays the reward when
-            it's done.
+            People ask for help as you travel, and towns post small jobs on their notice boards. Steps that name a place or a
+            person tick off by themselves when you get there, win the fight or speak to them; the DM judges the rest. The game
+            pays the reward when it's done.
           </p>
         </div>
         <button className="btn" onClick={onClose}>
@@ -68,6 +71,7 @@ export function QuestLog({
         </button>
       </header>
       {quests.length === 0 && <p className="muted">No one has asked anything of you yet. Talk to people.</p>}
+      {onTakeJob && <NoticeBoard worldId={worldId} quests={quests} busy={busy} onTake={onTakeJob} />}
       {offered.length > 0 && (
         <section>
           <h3>Waiting for your answer</h3>
@@ -89,6 +93,60 @@ export function QuestLog({
         </section>
       )}
     </div>
+  );
+}
+
+const JOB_KIND: Record<BoardJob["kind"], string> = { bounty: "Bounty", delivery: "Delivery", errand: "Errand" };
+
+/** The notice board of the town the party stands in: code-made jobs, refreshed each game day. */
+function NoticeBoard({
+  worldId,
+  quests,
+  busy,
+  onTake,
+}: {
+  worldId: string;
+  quests: Quest[];
+  busy: boolean;
+  onTake: (job: BoardJob) => void;
+}) {
+  const [board, setBoard] = useState<{ town: string | null; jobs: BoardJob[] } | null>(null);
+  const taken = quests.filter((q) => q.job_id).length;
+  useEffect(() => {
+    api.noticeBoard(worldId).then(setBoard, () => setBoard(null));
+  }, [worldId, taken]);
+  if (!board?.town) return null;
+  return (
+    <section className="notice-board">
+      <h3>Notice board in {board.town}</h3>
+      {board.jobs.length === 0 && <p className="muted">Nothing posted today.</p>}
+      {board.jobs.map((j) => (
+        <article key={j.id} className="quest-card offered">
+          <h4>{j.title}</h4>
+          <p className="quest-giver">
+            {JOB_KIND[j.kind]} for {j.giver}. {SIZE[j.size]}, worth {j.reward.xp} XP and {j.reward.gold} gold.
+          </p>
+          <p className="quest-summary">{j.summary}</p>
+          <ol className="quest-steps">
+            {j.steps.map((s, i) => (
+              <li key={i}>
+                <span className="tick" aria-hidden="true" />
+                <span>{s.text}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="begin-row">
+            {j.taken ? (
+              <span className="muted">You took this one.</span>
+            ) : (
+              <button className="btn btn-primary" disabled={busy} onClick={() => onTake(j)}>
+                Take the job
+              </button>
+            )}
+          </p>
+        </article>
+      ))}
+    </section>
   );
 }
 

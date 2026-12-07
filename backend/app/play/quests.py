@@ -1,7 +1,10 @@
 """Quests and the people the player meets.
 
-The DM offers a quest in its normal turn (a title, a giver, 1-3 steps and a size) and
-reports progress by step number. Everything else is code: the player accepts or
+The DM offers a quest in its normal turn (a title, a giver, 1-3 steps and a size). Each
+step has a kind: go to a place, defeat foes at a place, deliver something to someone,
+speak with someone, or other. The game ticks the first four itself when the hero arrives,
+wins a fight there, or names the person while in their town (see :func:`track`); the DM
+reports progress only on the others, by step number. Everything else is code: the player accepts or
 declines in the quest log without a model call, the reward is set from the quest's size
 and the hero's level, and finishing pays out XP, gold and the giver's good opinion.
 
@@ -12,6 +15,7 @@ codex like any generated character.
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from typing import Any
@@ -19,7 +23,7 @@ from typing import Any
 from app.play import companion as comp
 from app.play import reputation as rep_
 from app.rules import items as itm
-from app.play.dm import NewPerson, QuestOffer, QuestUpdate, RepChange
+from app.play.dm import NewPerson, QuestOffer, QuestStep, QuestUpdate, RepChange
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
 
@@ -104,7 +108,7 @@ def meet_people(
 def offer(store: WorldStore, o: QuestOffer, level: int, turn: int) -> dict[str, Any] | None:
     """Put a quest on the table. One offer waits at a time; a newer one replaces it."""
     title = o.title.strip().rstrip(".")
-    steps = [s.strip() for s in o.objectives if s.strip()][:3]
+    steps = [s for s in o.objectives if s.text.strip()][:3]
     if not title or not steps:
         return None
     quests = all_quests(store)
@@ -116,17 +120,18 @@ def offer(store: WorldStore, o: QuestOffer, level: int, turn: int) -> dict[str, 
         store.log_event("quest_withheld", {"giver": giver["name"], "title": title})
         return None  # people who dislike the player don't ask them for help
     size = o.size.value if hasattr(o.size, "value") else str(o.size)
+    marker = locate(store, getattr(o, "where", "") or "") or giver_marker(store, giver)
     quest = {
         "id": f"quest:{uuid.uuid4().hex[:8]}",
         "title": title,
         "giver": giver["name"] if giver else o.giver.strip(),
         "giver_id": giver["id"] if giver else None,
         "summary": o.summary.strip(),
-        "objectives": [{"text": s, "done": False} for s in steps],
+        "objectives": [make_step(store, s, marker if (marker or {}).get("source") == "dm" else None) for s in steps],
         "size": size if size in XP_PER_LEVEL else "small",
         "reward": reward(size, level),
         "status": "offered",
-        "marker": locate(store, getattr(o, "where", "") or "") or giver_marker(store, giver),
+        "marker": marker,
         "day_offered": _day(store),
         "day_closed": None,
         "updated": time.time(),
@@ -332,6 +337,119 @@ def _complete(
         rep_.apply_changes(store, [change], _day(store))
 
 
+# ---- steps the game follows -----------------------------------------------------------
+
+TRACKED = ("go", "defeat", "deliver", "speak")
+
+
+def make_step(store: WorldStore, step: QuestStep | str, where: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A stored step. A typed step whose place or person the world knows is tracked by the
+    game; anything it can't pin down stays for the DM to judge."""
+    if isinstance(step, str):
+        step = QuestStep(text=step)
+    rec: dict[str, Any] = {"text": step.text.strip(), "done": False, "kind": "other"}
+    kind = step.do.value
+    target = step.target.strip()
+    if kind in ("go", "defeat"):
+        place = _match(store, target, PLACE_KINDS) if target else None
+        m = place_marker(store, place, "step") if place else None
+        if m is None and kind == "defeat" and where:
+            m, place = where, store.get_entity(where.get("place_id") or "")  # "drive off the wolves", at the quest's place
+        if m and place:
+            rec.update(kind=kind, target=m["place"], target_id=m["place_id"], hex=m["hex"], region=place["kind"] == "region")
+    elif kind in ("deliver", "speak"):
+        npc = _match(store, target, ("npc",)) if target else None
+        if npc:
+            rec.update(kind=kind, target=npc["name"], target_id=npc["id"])
+    return rec
+
+
+def _region_at(store: WorldStore, hex_: list[int]) -> str | None:
+    return next(
+        (h.get("region_id") for h in store.load_map()["hexes"] if [h["col"], h["row"]] == list(hex_)),
+        None,
+    )
+
+
+def _at(store: WorldStore, s: dict[str, Any], hex_: list[int] | None, region: list[str | None]) -> bool:
+    if not hex_:
+        return False
+    if s.get("region"):
+        if not region:
+            region.append(_region_at(store, hex_))
+        return region[0] == s.get("target_id")
+    return s.get("hex") == list(hex_)
+
+
+def _named(text: str, name: str) -> bool:
+    """The player named this person: their full name, or a first or last name of 3+ letters."""
+    low = text.lower()
+    parts = [name.lower(), *(w for w in name.lower().replace(",", " ").split() if len(w) >= 3)]
+    skip = {"the", "old", "young", "lady", "lord", "sir", "dame", "brother", "sister", "mother", "father"}
+    return any(re.search(rf"\b{re.escape(p)}\b", low) for p in parts if p not in skip)
+
+
+def _parcel(sheet: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
+    """The item a delivery step is about, if the hero carries it."""
+    inv = [i for i in sheet.get("inventory", []) if not i.get("equipped")]
+    if s.get("item"):
+        return next((i for i in inv if i["name"] == s["item"]), None)
+    words = {w for w in re.findall(r"[a-z']{4,}", s["text"].lower())}
+    return next((i for i in inv if words & set(re.findall(r"[a-z']{4,}", i["name"].lower()))), None)
+
+
+def track(
+    store: WorldStore,
+    event: str,
+    character: dict[str, Any],
+    party: list[dict[str, Any]],
+    turn: int,
+    *,
+    hex_: list[int] | None = None,
+    text: str = "",
+    here: str | None = None,
+) -> list[dict[str, Any]]:
+    """Tick off typed steps when the thing they ask for happens. ``event`` is "arrive"
+    (the hero reached ``hex_``), "victory" (won a fight at ``hex_``) or "speak" (the
+    player's words ``text`` in the settlement ``here``). Returns the quests that closed."""
+    quests = all_quests(store)
+    kinds = {"arrive": ("go",), "victory": ("defeat",), "speak": ("speak", "deliver")}.get(event, ())
+    region: list[str | None] = []
+    closed = []
+    for q in quests:
+        if q["status"] != "active":
+            continue
+        for n, s in enumerate(q["objectives"], 1):
+            if s["done"] or s.get("kind") not in kinds:
+                continue
+            if s["kind"] in ("go", "defeat"):
+                if not _at(store, s, hex_, region):
+                    continue
+            else:
+                npc = store.get_entity(s.get("target_id") or "")
+                if not npc or npc["data"].get("status") == "dead":
+                    continue
+                if npc["data"].get("settlement_id") and npc["data"]["settlement_id"] != here:
+                    continue
+                if not _named(text, npc["name"]):
+                    continue
+                if s["kind"] == "deliver":
+                    item = _parcel(character, s)
+                    if item is None and s.get("item"):
+                        continue  # a job's parcel: no parcel, no delivery
+                    if item is not None:
+                        itm.remove_item(character, item["id"])
+            s["done"] = True
+            q["updated"] = time.time()
+            if all(x["done"] for x in q["objectives"]):
+                _complete(store, q, character, party, turn)
+                closed.append(q)
+                break
+            store.add_message("quest", f"{q['title']}: {s['text']} (done).", {"event": "step", "quest": q, "step": n}, turn)
+    _save(store, quests)
+    return closed
+
+
 # ---- the DM's brief ------------------------------------------------------------------
 
 
@@ -418,7 +536,10 @@ def brief(store: WorldStore) -> str:
         return ""
     lines = []
     for q in live:
-        steps = "; ".join(f"{i}. {s['text']}{' (done)' if s['done'] else ''}" for i, s in enumerate(q["objectives"], 1))
+        steps = "; ".join(
+            f"{i}. {s['text']}{' (done)' if s['done'] else ' (game tracks)' if s.get('kind') in TRACKED else ''}"
+            for i, s in enumerate(q["objectives"], 1)
+        )
         where = f" at {q['marker']['place']}" if q.get("marker") else ""
         lines.append(f"- {q['title']} (for {q['giver']}{where}): {steps}")
     return "ACTIVE QUESTS:\n" + "\n".join(lines)

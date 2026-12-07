@@ -145,11 +145,43 @@ class QuestSize(str, Enum):
     large = "large"
 
 
+class StepKind(str, Enum):
+    go = "go"
+    defeat = "defeat"
+    deliver = "deliver"
+    speak = "speak"
+    other = "other"
+
+
+class QuestStep(BaseModel):
+    """One step of a quest. Typed steps the game ticks off itself when they happen."""
+
+    do: StepKind = Field(
+        StepKind.other,
+        description="go: reach a place; defeat: win a fight at a place; deliver: bring something to "
+        "someone; speak: talk to someone; other",
+    )
+    text: Short = Field(description="The step, e.g. 'Find the bell at Saltmere Chapel'")
+    target: Short = Field("", description="The place (go, defeat) or person (deliver, speak) it names")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _loose(cls, data: Any) -> Any:
+        if isinstance(data, str):  # older answers and saves: a plain step
+            return {"text": data}
+        if isinstance(data, dict) and "do" in data:
+            kind = str(data["do"] or "").strip().lower().replace(" ", "_")
+            kind = {"go_to": "go", "travel": "go", "kill": "defeat", "fight": "defeat", "bring": "deliver",
+                    "talk": "speak", "speak_with": "speak", "talk_to": "speak"}.get(kind, kind)  # fmt: skip
+            return {**data, "do": kind if kind in StepKind.__members__ else "other"}
+        return data
+
+
 class QuestOffer(BaseModel):
     title: Short = Field(description="A short name for the task, e.g. 'The drowned bell'")
     giver: Short = Field(description="Who asks: a named person, faction or town")
     summary: Text(300) = Field(description="One or two sentences: what they want and why")
-    objectives: list[Short] = Field(
+    objectives: list[QuestStep] = Field(
         min_length=1, max_length=3, description="1-3 concrete steps, in order"
     )
     size: LooseEnum(QuestSize) = Field(
@@ -165,6 +197,8 @@ class QuestOutcome(str, Enum):
 
 
 class QuestUpdate(BaseModel):
+    """Progress the game can't see for itself: steps marked (game tracks) are ticked by code."""
+
     quest: Short = Field(description="The title of an ACTIVE QUEST")
     step: ClampedInt(0, 3, "The step finished, or 0")
     outcome: LooseEnum(QuestOutcome) = Field(
@@ -229,7 +263,7 @@ class DMTurn(Lenient):
     quest_updates: list[QuestUpdate] = Field(
         default_factory=list,
         max_length=2,
-        description="Progress on ACTIVE QUESTS made here",
+        description="Progress on ACTIVE QUESTS made here, on steps the game doesn't track",
     )
     suggestions: list[Short] = Field(
         default_factory=list,
@@ -393,8 +427,9 @@ def system_prompt(store: WorldStore) -> str:
         "STANDING notes: people who dislike the player act like it. WORLD NEWS happened off-screen: people may "
         "mention it, and it stays true (the dead stay dead, a ruined town stays ruined).\n"
         "- When someone asks the player to take on a task, fill quest_offer; the player accepts or declines in their "
-        "quest log, and the game sets the reward. Report progress on ACTIVE QUESTS in quest_updates, by step number; "
-        "mark a quest completed only when its goal is truly done.\n"
+        "quest log, and the game sets the reward. Give each step a kind and the place or person it names, so the "
+        "game can follow it. Steps marked (game tracks) are ticked by the game; report the others in quest_updates, "
+        "by step number, and mark a quest completed or failed only when that is truly so.\n"
         "- When you give someone a name for the first time, list them in new_people so the player's codex remembers them.\n"
         "- Start combat only when someone actually attacks. Name the foes and pick a threat tier; the game runs the fight.\n"
         "- Never speak or act for the player character beyond what they said they do.\n"

@@ -32,6 +32,7 @@ backend/app/
     combat.py          turn-based combat: threat tiers -> stat blocks, budget, initiative, attacks
     travel.py          routes over the stored map, days on the road, encounters, fog reveal
     narrate.py         lines the game writes itself: return trips, ordinary fight endings
+    board.py           each settlement's notice board: code-made bounties, deliveries, errands
     companion.py       AI companions: the DM drafts them, code builds the sheet, approval and leaving
     shop.py            settlement shops: stock by size, weekly restock, buy/sell, AI-written specials
     session.py         the play loop: act, roll, fight, travel, rest, gear, trade; codex discovery
@@ -417,6 +418,19 @@ Version 2 stages (plan approved December 2026), one pull request each:
    hex details. The quest log says where each is marked, links to the map opened on that
    hex (`#/world/<id>/map/<col>,<row>`), and lets the player move or remove the marker
    (POST play/quests/{id}/marker, no model call). The DM's quest brief says where.
+   **Typed steps** (speed-up work): each step has a kind (`go`, `defeat`, `deliver`,
+   `speak`, `other`) and a target. `quests.make_step` pins go/defeat to a place (hex, or a
+   whole region) and deliver/speak to an NPC; whatever can't be pinned becomes `other`.
+   `quests.track` ticks them: "arrive" after travel, "victory" after a won fight at that
+   hex/region, "speak" when the player's words name the person while in their settlement
+   (a delivery also takes the parcel from the pack). The brief marks those "(game
+   tracks)", and the DM reports only the rest. **Notice board** (`play/board.py`, GET
+   play/board, POST play/board/{job_id}): each settlement posts 1-3 code-made jobs a game
+   day, seeded and the same for everyone: bounties on the region's foes at one of its
+   sites (then tell the giver), sealed-parcel deliveries to someone in a nearby town, and
+   errands scouting a rival faction's home region. Taking one makes an active quest
+   (`job_id`) with tracked steps; no model call. They sit beside the skills jobs in the
+   Skills panel, which want goods gathered or made.
 5. **Party of two companions** (done): up to two companions. One DM call still
    returns a reaction per companion (`companions`, matched by name), and with two each
    also nudges their view of the other (`toward_other`); bonds start from alignment, an

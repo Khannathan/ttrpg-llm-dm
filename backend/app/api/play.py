@@ -751,6 +751,18 @@ def quest(world_id: str, quest_id: str, body: QuestRequest, request: Request) ->
     return _sync(lambda: session.quest_action(store, quest_id, body.action))
 
 
+@router.get("/board")
+def notice_board(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.notice_board(store))
+
+
+@router.post("/board/{job_id}")
+def take_job(world_id: str, job_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.take_job(store, job_id))
+
+
 class MarkerRequest(BaseModel):
     place_id: str | None = None
 
