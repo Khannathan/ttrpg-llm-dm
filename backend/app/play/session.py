@@ -15,6 +15,7 @@ from typing import Any
 
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
+from app.play import clock as clk
 from app.play import combat as cmb
 from app.play import tactics as tac
 from app.play import companion as comp
@@ -120,7 +121,8 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "candidate": store.get_character(play["candidate_id"])
         if play and play.get("candidate_id")
         else None,
-        "clock": store.get_meta("clock") or {"day": 1},
+        "clock": clk.read(store),
+        "long_rest_ready": long_rest_ready(store),
         "short_rests_left": short_rests_left(store),
         "leveling": {**lvl.status(character), "subclass_due": sub_.due(character)} if character else None,
         "recap": (store.get_meta("summary") or {}).get("text") if play else None,
@@ -1069,9 +1071,7 @@ async def travel(
     )
     end = list(path[-1])
     store.set_meta("party", {"hex": end})
-    clock = store.get_meta("clock") or {"day": 1}
-    clock["day"] = int(clock.get("day", 1)) + days
-    store.set_meta("clock", clock)
+    # The world's clock runs in real time; one party's journey doesn't move it.
 
     origin = _place_name(store, list(route.path[0])) or "the wilds"
     target = _place_name(store, list(dest)) or "the spot you picked"
@@ -1386,10 +1386,17 @@ SHORT_RESTS_PER_DAY = 2
 
 
 def short_rests_left(store: WorldStore) -> int:
-    clock = store.get_meta("clock") or {"day": 1}
-    if clock.get("short_rest_day") != int(clock.get("day", 1)):
+    """Short rests left today for this hero's party (the count is the adventure's own)."""
+    play = get_play(store) or {}
+    if play.get("short_rest_day") != clk.read(store)["day"]:
         return SHORT_RESTS_PER_DAY
-    return max(0, SHORT_RESTS_PER_DAY - int(clock.get("short_rests", 0)))
+    return max(0, SHORT_RESTS_PER_DAY - int(play.get("short_rests", 0)))
+
+
+def long_rest_ready(store: WorldStore) -> bool:
+    """One long rest per game day (a real hour) for each hero's party."""
+    play = get_play(store) or {}
+    return play.get("long_rest_day") != clk.read(store)["day"]
 
 
 def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
@@ -1414,11 +1421,9 @@ def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
         if bits:
             parts.append(f"{sheet['name']} recovers {' and '.join(bits)}")
         _save_character(store, sheet)
-    clock = store.get_meta("clock") or {"day": 1}
-    day = int(clock.get("day", 1))
-    used = int(clock.get("short_rests", 0)) if clock.get("short_rest_day") == day else 0
-    clock.update(short_rest_day=day, short_rests=used + 1)
-    store.set_meta("clock", clock)
+    day = clk.read(store)["day"]
+    used = int(play.get("short_rests", 0)) if play.get("short_rest_day") == day else 0
+    play.update(short_rest_day=day, short_rests=used + 1)
     play["turn"] += 1
     play["pending_check"] = None
     store.add_message(
@@ -1436,6 +1441,11 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     play, character = _require(store)
     if play["mode"] == "combat":
         raise PlayError("You can't rest during a fight")
+    if not long_rest_ready(store):
+        raise PlayError(
+            "You've had your long rest today. The next is possible from tomorrow "
+            f"(day {clk.read(store)['day'] + 1}; a game day is an hour of real time)."
+        )
     healed = character["max_hp"] - character["hp"]
     character["hp"] = character["max_hp"]
     _rest_powers(store, character)
@@ -1443,46 +1453,23 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
         ally["hp"] = ally["max_hp"]
         _rest_powers(store, ally)
         _save_character(store, ally)
-    clock = store.get_meta("clock") or {"day": 1}
-    clock["day"] = int(clock.get("day", 1)) + 1
-    store.set_meta("clock", clock)
+    day = clk.read(store)["day"]
+    play["long_rest_day"] = day
     play["turn"] += 1
     play["pending_check"] = None
     note = f" and recover {healed} HP" if healed else ""
     store.add_message(
         "rest",
-        f"You take a long rest{note}. Morning of day {clock['day']}.",
+        f"You take a long rest{note}. It's {clk.label(store).lower()}.",
         {"healed": healed},
         play["turn"],
     )
     _save_character(store, character)
     store.set_meta("play", play)
-    store.log_event("long_rest", {"healed": healed, "day": clock["day"]})
-    _world_turns(store, play, character, 1)
+    store.log_event("long_rest", {"healed": healed, "day": day})
     await _companion_paths(llm, store, play)
     await _camp_scene(llm, store, play, character)
     return await _finish(llm, store, play, character)
-
-
-def _world_turns(
-    store: WorldStore,
-    play: dict[str, Any],
-    character: dict[str, Any],
-    days: int,
-    rng: random.Random | None = None,
-) -> list[dict[str, Any]]:
-    """The world moves on while the party rests; the news goes into the story."""
-    here = (character.get("location") or {}).get("settlement_id")
-    protected = {q["giver_id"] for q in qst.active(store) if q.get("giver_id")}
-    items = wld.tick(store, rng, days=days, here_id=here, protected=protected)
-    if items:
-        store.add_message(
-            "news",
-            "While you rested: " + " ".join(i["text"] for i in items[-4:]),
-            {"items": items[-6:]},
-            play["turn"],
-        )
-    return items
 
 
 LODGING = 1  # gold per person per day
@@ -1490,10 +1477,18 @@ MAX_PASS_DAYS = 14
 
 
 async def pass_time(
-    llm: LLMService, store: WorldStore, days: int, rng: random.Random | None = None
+    llm: LLMService, store: WorldStore, days: int, rng: random.Random | None = None, alone: bool = True
 ) -> dict[str, Any]:
-    """Wait days in a town: rest, heal and let the world move. No DM call."""
+    """Wait days in a town: rest, heal and let the world move. No DM call.
+
+    The world's clock is everyone's, so this only works when nobody else is in the world.
+    """
     play, character = _require(store)
+    if not alone:
+        raise PlayError(
+            "Other players are in this world, so you can't skip time: it passes on its own, "
+            "a day for every hour of real time."
+        )
     if play["mode"] == "combat":
         raise PlayError("You can't wait out a fight")
     days = max(1, min(MAX_PASS_DAYS, int(days)))
@@ -1513,20 +1508,21 @@ async def pass_time(
         ally["hp"] = ally["max_hp"]
         _rest_powers(store, ally)
         _save_character(store, ally)
-    clock = store.get_meta("clock") or {"day": 1}
-    clock["day"] = int(clock.get("day", 1)) + days
-    store.set_meta("clock", clock)
+    day = clk.skip_days(store, days)
+    play["long_rest_day"] = day
     play["turn"] += 1
     play["pending_check"] = None
     store.add_message(
         "rest",
         f"You spend {days} {'day' if days == 1 else 'days'} in {town['name']} ({cost} gold for lodging). "
-        f"Morning of day {clock['day']}.",
+        f"Morning of day {day}.",
         {"days": days, "cost": cost},
         play["turn"],
     )
-    store.log_event("pass_time", {"days": days, "day": clock["day"]})
-    _world_turns(store, play, character, days, rng)
+    store.set_meta("play", play)
+    store.log_event("pass_time", {"days": days, "day": day})
+    clk.new_days(store, days, rng)
+    play = get_play(store) or play  # the news may have moved the turn on
     return await _finish(llm, store, play, character)
 
 

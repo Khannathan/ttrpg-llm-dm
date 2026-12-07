@@ -1,3 +1,8 @@
+import os
+
+# The world clock's background ticker stays off in tests; they move clocks themselves.
+os.environ.setdefault("TTRPG_CLOCK_TICK", "0")
+
 import pytest
 
 

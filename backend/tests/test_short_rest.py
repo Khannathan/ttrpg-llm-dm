@@ -37,15 +37,17 @@ def test_short_rest_refills_the_pool_and_heals(game):
     assert note.startswith("You take a short rest.") and "Grit" in note
 
 
-def test_two_short_rests_a_day_then_a_long_rest_resets(game):
+def test_two_short_rests_a_day_then_a_new_day_resets(game):
     client, wid, pc, dm = game
     _fighter(client, wid, pc)
     for _ in range(2):
         assert client.post(f"/api/worlds/{wid}/play/short-rest").status_code == 200
     r = client.post(f"/api/worlds/{wid}/play/short-rest")
     assert r.status_code == 400 and "two short rests" in r.text
-    state = client.post(f"/api/worlds/{wid}/play/rest").json()
-    assert state["short_rests_left"] == 2
+    from app.play import clock
+
+    clock.advance(client.app.state.app.worlds.open(wid), clock.REAL_SECONDS_PER_DAY)
+    assert client.get(f"/api/worlds/{wid}/play").json()["short_rests_left"] == 2
 
 
 def test_spell_slots_wait_for_a_long_rest(game):

@@ -15,6 +15,7 @@ Three checks run on every request, before any route:
 from __future__ import annotations
 
 import ipaddress
+import time
 import re
 from typing import Any
 
@@ -176,6 +177,7 @@ async def middleware(request: Request, call_next):
         return _deny(404, f"No world '{world_id}'", "member")
     app.accounts.touch(account["id"])
     if world_id and app.worlds.exists(world_id):
+        app.visits[world_id] = time.time()
         # Everything this request does to the world happens in this player's own adventure.
         store = app.worlds.open(world_id)
         hero = adventures.enter(store, account["id"], app.accounts.host()["id"])

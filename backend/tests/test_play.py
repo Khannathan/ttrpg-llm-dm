@@ -316,7 +316,7 @@ def test_travel_moves_the_party_and_clears_fog(game):
         f"/api/worlds/{wid}/play/travel", json={"hex": list(far)}
     ).json()
     travel = next(m for m in state["messages"] if m["kind"] == "travel")
-    assert state["clock"]["day"] == 1 + travel["data"]["days"]
+    assert state["clock"]["day"] == 1  # the world's clock runs in real time, not with journeys
     assert state["party"]["hex"] == travel["data"]["path"][-1]
     assert len(client.get(f"/api/worlds/{wid}/map").json()["revealed"]) >= before
 
@@ -329,7 +329,7 @@ def test_travel_moves_the_party_and_clears_fog(game):
     assert bad.status_code == 400
 
 
-def test_rest_heals_and_passes_a_day(game):
+def test_rest_heals_once_a_day(game):
     client, wid, pc, _ = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     from app.main import app
@@ -352,7 +352,14 @@ def test_rest_heals_and_passes_a_day(game):
     assert state["character"]["hp"] == state["character"]["max_hp"]
     # The rest note, then possibly news of the world (which ticks on each rest).
     after = [m["kind"] for m in state["messages"]][-2:]
-    assert state["clock"]["day"] == 2 and "rest" in after and set(after) <= {"rest", "news", "dm"}
+    assert state["clock"]["day"] == 1 and "rest" in after and set(after) <= {"rest", "news", "dm"}
+    assert state["long_rest_ready"] is False
+    again = client.post(f"/api/worlds/{wid}/play/rest")
+    assert again.status_code == 400 and "tomorrow" in again.json()["detail"]
+    from app.play import clock
+
+    clock.advance(store, clock.REAL_SECONDS_PER_DAY)  # an hour of real time later
+    assert client.post(f"/api/worlds/{wid}/play/rest").status_code == 200
 
 
 def test_the_dm_reveals_codex_entries(game):
@@ -750,7 +757,9 @@ def test_save_and_load_a_game(game):
 
     dm.turns.append(quiet_turn("You burn the inn down."))
     client.post(f"/api/worlds/{wid}/play/act", json={"text": "I burn it"})
-    client.post(f"/api/worlds/{wid}/play/rest")
+    from app.play import clock
+
+    clock.advance(client.app.state.app.worlds.open(wid), clock.REAL_SECONDS_PER_DAY)
     assert client.get(f"/api/worlds/{wid}/play").json()["clock"]["day"] == 2
 
     done = client.post(f"/api/worlds/{wid}/saves/{slot['id']}/load")

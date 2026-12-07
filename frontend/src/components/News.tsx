@@ -68,7 +68,10 @@ export function NewsView({
           <button className="btn" type="submit" disabled={busy}>
             {busy ? "Waiting…" : "Pass time"}
           </button>
-          <span className="muted small">You heal and recover, and pay 1 gold a day each for lodging. The world moves each day.</span>
+          <span className="muted small">
+            You heal and recover, and pay 1 gold a day each for lodging. Only while nobody else is in the world: otherwise time
+            passes on its own, a day for every hour of real time.
+          </span>
         </form>
       )}
 
@@ -77,7 +80,7 @@ export function NewsView({
           <section>
             <h3>The notice board</h3>
             {world.news.length === 0 ? (
-              <p className="muted">No news yet. Rest, and the world will move.</p>
+              <p className="muted">No news yet. The world moves on each day: one passes every hour of real time while anyone is here.</p>
             ) : (
               <ul className="news-list">
                 {world.news.map((n, i) => (

@@ -477,3 +477,17 @@ unchanged. `POST play/start` and `POST play/switch` change the active hero; back
 clear it. Worlds from before this had one unscoped adventure: `split_legacy` gives it to its
 hero the first time the world is opened, and resets the world's start.
 
+## The world clock
+
+`app/play/clock.py` keeps the world's `clock` meta as `{day, seconds}` (game seconds into
+the day; older worlds start at 08:00). One real hour is one game day (`SPEED` = 24).
+`app/ticker.py` runs in the server's lifespan: every `TTRPG_CLOCK_TICK` seconds (5; 0 in
+tests) it advances each world someone is in (an open event stream, or a request within two
+minutes, recorded in `AppState.visits`) by the real time since its last tick, capped at 30 s
+so a sleeping PC doesn't fast-forward. A world whose play lock is held catches up next tick.
+Each new day runs `clock.new_days`: one `world.tick` for every hero at once (towns where any
+hero stands are spared, as are all quest givers), news into every running adventure, and a
+`clock` event. Long rests are once per game day (`play.long_rest_day`), short rests twice
+(`play.short_rest_day/short_rests`); travel no longer moves the clock; `pass-time` skips days
+only when no other player is in the world.
+

@@ -66,12 +66,16 @@ def test_two_players_have_their_own_stories(game):
 
 def test_the_clock_is_the_worlds(game):
     client, wid, pc, dm = game
-    friend, hers = _friend_with_hero(client, wid)
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    # Alone in the world, the host may skip time.
     assert client.post(f"/api/worlds/{wid}/play/pass-time", json={"days": 3}).json()["clock"]["day"] == 4
+    friend, hers = _friend_with_hero(client, wid)
     # A new hero setting out doesn't wind the world back to day 1.
     state = friend.post(f"/api/worlds/{wid}/play/start", json={"character_id": hers["id"]}).json()
     assert state["clock"]["day"] == 4
+    # With someone else here, nobody can skip the clock they share.
+    r = client.post(f"/api/worlds/{wid}/play/pass-time", json={"days": 2})
+    assert r.status_code == 400 and "real time" in r.json()["detail"]
 
 
 def test_standing_is_per_hero(game):

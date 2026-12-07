@@ -518,6 +518,15 @@ export type CompanionOrder = "free" | "focus" | "hold";
 export type Difficulty = "story" | "normal" | "hard";
 export type CombatActionKind = "attack" | "charge" | "dodge" | "flee" | "ability";
 
+/** The world's clock: a game day per real hour, running while someone is in the world. */
+export interface WorldClock {
+  day: number;
+  seconds?: number;
+  time?: string;
+  part?: string;
+  real_seconds_per_day?: number;
+}
+
 export interface PlayState {
   active: boolean;
   play: {
@@ -535,7 +544,8 @@ export interface PlayState {
   companions: Character[];
   candidate: Character | null;
   party: { hex: [number, number] } | null;
-  clock: { day: number };
+  clock: WorldClock;
+  long_rest_ready?: boolean;
   short_rests_left?: number;
   leveling: Leveling | null;
   recap: string | null;
@@ -972,7 +982,9 @@ export const accounts = {
 
 /** What other players' actions sent: see app/events.py. */
 export interface WorldEvent {
-  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue";
+  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock";
+  clock?: WorldClock;
+  new_day?: boolean;
   at: number;
   who?: string;
   by?: string;
@@ -988,7 +1000,7 @@ export interface WorldEvent {
 export function listen(worldId: string, onEvent: (e: WorldEvent) => void): () => void {
   if (typeof EventSource === "undefined") return () => {};
   const source = new EventSource(`/api/worlds/${worldId}/events`);
-  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue"];
+  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue", "clock"];
   const handler = (m: MessageEvent) => {
     try {
       onEvent(JSON.parse(m.data));

@@ -136,6 +136,13 @@ Each hero has their own adventure in the shared world: their own story log, posi
 fog of war, quests, companions and standing with every town, faction and NPC. The map,
 codex, NPCs, shops and the world's clock and news are everyone's. **Play another hero**
 in the Play sidebar switches between your heroes; each picks up where they left off.
+
+**Time runs in real time:** one game day for every hour of real time, while the server is
+running and someone is in the world (it sleeps otherwise). Each new day the world takes
+its turn: wars, sieges, prices, news. A long rest is once per game day; two short rests a
+day. Journeys don't move the clock. **Pass time** still skips days, but only when nobody
+else is in the world.
+
 See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 
 ## World settings
