@@ -244,7 +244,7 @@ export interface Shop {
 
 export interface SaveSlot {
   id: string;
-  kind: "manual" | "auto";
+  kind: "manual" | "auto" | "daily" | "recent";
   name: string;
   created_at: number;
   day: number;
@@ -814,7 +814,7 @@ export const editor = {
   links: (w: string) => call<LinkIssue[]>(`/api/worlds/${w}/editor/links`),
   fix: (w: string, issueId: string, choice: number) =>
     call<LinkIssue[]>(`/api/worlds/${w}/editor/links/fix`, { method: "POST", ...json({ issue_id: issueId, choice }) }),
-  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean }) =>
+  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) =>
     call<WorldSettings>(`/api/worlds/${w}/settings`, { method: "PATCH", ...json(changes) }),
   exportUrl: (w: string) => `/api/worlds/${w}/export`,
   importWorld: (file: File) =>
@@ -1006,8 +1006,42 @@ export const api = {
     call<SkillsView>(`/api/worlds/${worldId}/skills/make`, { method: "POST", body: JSON.stringify({ recipe, count }) }),
   handIn: (worldId: string, jobId: string) =>
     call<SkillsView>(`/api/worlds/${worldId}/skills/jobs`, { method: "POST", body: JSON.stringify({ job_id: jobId }) }),
+  playerTrade: (worldId: string) => call<{ trade: Trade | null; done?: boolean }>(`/api/worlds/${worldId}/play/trade`),
+  tradeWith: (worldId: string, heroId: string) =>
+    call<{ trade: Trade | null }>(`/api/worlds/${worldId}/play/trade`, { method: "POST", body: JSON.stringify({ character_id: heroId }) }),
+  tradeOffer: (worldId: string, tradeId: string, items: { id: string; qty: number }[], gold: number) =>
+    call<{ trade: Trade | null }>(`/api/worlds/${worldId}/play/trade/${tradeId}`, { method: "PUT", body: JSON.stringify({ items, gold }) }),
+  tradeAccept: (worldId: string, tradeId: string) =>
+    call<{ trade: Trade | null; done: boolean }>(`/api/worlds/${worldId}/play/trade/${tradeId}/accept`, { method: "POST" }),
+  tradeCancel: (worldId: string, tradeId: string) =>
+    call<{ trade: Trade | null }>(`/api/worlds/${worldId}/play/trade/${tradeId}`, { method: "DELETE" }),
+  skillNames: (worldId: string) => call<WorldSkill[]>(`/api/worlds/${worldId}/skills/names`),
+  renameSkills: (worldId: string, skills: { id: string; name: string; text: string }[]) =>
+    call<WorldSkill[]>(`/api/worlds/${worldId}/skills/names`, { method: "PUT", body: JSON.stringify({ skills }) }),
   nameMaterials: (worldId: string) => call<{ materials: Record<string, string[]> }>(`/api/worlds/${worldId}/skills/materials`, { method: "POST" }),
 };
+
+export interface WorldSkill {
+  id: string;
+  name: string;
+  text: string;
+  group: "gathering" | "making" | "other";
+}
+
+export interface TradeSide {
+  hero: string;
+  name: string;
+  items: { id: string; name: string; kind: string; qty: number; rarity: string; stats: string; price: number }[];
+  gold: number;
+  accepted: boolean;
+}
+
+export interface Trade {
+  id: string;
+  mine: TradeSide;
+  theirs: TradeSide;
+  expires: number;
+}
 
 /** One of the twelve skills, as a hero has it: see app/skills/. */
 export interface SkillLevel {
@@ -1179,11 +1213,13 @@ export const accounts = {
   revoke: (worldId: string, code: string) => call<void>(`/api/worlds/${worldId}/invites/${code}`, { method: "DELETE" }),
   remove: (worldId: string, accountId: string) =>
     call<void>(`/api/worlds/${worldId}/members/${accountId}`, { method: "DELETE" }),
+  sendHome: (worldId: string, accountId: string) =>
+    call<void>(`/api/worlds/${worldId}/members/${accountId}/kick`, { method: "POST" }),
 };
 
 /** What other players' actions sent: see app/events.py. */
 export interface WorldEvent {
-  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock" | "gather" | "party" | "skills";
+  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock" | "gather" | "party" | "skills" | "trade" | "rewound" | "kicked";
   clock?: WorldClock;
   gathering?: Gathering | null;
   invited?: string;
@@ -1200,13 +1236,16 @@ export interface WorldEvent {
   waiting?: number;
   here?: string[];
   events?: { type: string; name?: string; level?: number; reason?: string }[];
+  heroes?: string[];
+  minutes?: number;
+  account?: string;
 }
 
 /** Listen to a world's live events. Returns a function that stops listening. */
 export function listen(worldId: string, onEvent: (e: WorldEvent) => void): () => void {
   if (typeof EventSource === "undefined") return () => {};
   const source = new EventSource(`/api/worlds/${worldId}/events`);
-  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue", "clock", "gather", "party", "skills"];
+  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue", "clock", "gather", "party", "skills", "trade", "rewound", "kicked"];
   const handler = (m: MessageEvent) => {
     try {
       onEvent(JSON.parse(m.data));

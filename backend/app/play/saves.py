@@ -25,6 +25,9 @@ from app.storage.world_store import WorldStore
 
 MAX_AUTO = 30
 MAX_MANUAL = 50
+KEEP = {"auto": MAX_AUTO, "daily": 14, "recent": 6}  # the host's backups: see backups()
+DAILY_EVERY_S = 24 * 3600
+RECENT_EVERY_S = 600
 NAME_LEN = 60
 
 
@@ -118,7 +121,7 @@ def list_saves(store: WorldStore) -> list[dict[str, Any]]:
 
 def save(store: WorldStore, kind: str = "manual", name: str = "") -> dict[str, Any]:
     """Copy the world as it is now into a new save."""
-    if kind not in ("manual", "auto"):
+    if kind not in ("manual", *KEEP):
         raise SaveError("Unknown kind of save")
     name = " ".join(name.split())[:NAME_LEN]
     saves = list_saves(store)
@@ -131,17 +134,18 @@ def save(store: WorldStore, kind: str = "manual", name: str = "") -> dict[str, A
     entry = {
         "id": save_id,
         "kind": kind,
-        "name": name or ("Autosave" if kind == "auto" else f"Day {info['day']}"),
+        "name": name or {"auto": "Autosave", "daily": "Daily backup", "recent": "Backup"}.get(kind, f"Day {info['day']}"),
         "file": f"{save_id}.db",
         "created_at": time.time(),
         **info,
     }
     _copy(store.path, _dir(store) / entry["file"])
     saves.insert(0, entry)
-    autos = [s for s in saves if s["kind"] == "auto"]
-    for old in autos[MAX_AUTO:]:
-        _remove_file(store, old)
-        saves.remove(old)
+    if kind in KEEP:
+        limit = MAX_AUTO if kind == "auto" else KEEP[kind]
+        for old in [s for s in saves if s["kind"] == kind][limit:]:
+            _remove_file(store, old)
+            saves.remove(old)
     _write_index(store, saves)
     return entry
 
@@ -154,6 +158,24 @@ def autosave(store: WorldStore, before: str) -> dict[str, Any] | None:
     if last and last["message_id"] == _last_message_id(store):
         return None
     return save(store, "auto", before)
+
+
+def backups(store: WorldStore, started: float, now: float | None = None) -> list[str]:
+    """The host's safety nets, taken by the world's clock while the world is awake: a daily
+    backup when the server starts and every 24 hours after (the last 14 kept), and a
+    backup every 10 minutes (the last 6: "undo the last hour"). Returns the kinds made."""
+    now = now or time.time()
+    saves = list_saves(store)
+    made = []
+    daily = next((s for s in saves if s["kind"] == "daily"), None)
+    if not daily or daily["created_at"] < started or now - daily["created_at"] >= DAILY_EVERY_S:
+        save(store, "daily")
+        made.append("daily")
+    recent = next((s for s in saves if s["kind"] == "recent"), None)
+    if not recent or now - recent["created_at"] >= RECENT_EVERY_S:
+        save(store, "recent")
+        made.append("recent")
+    return made
 
 
 def _remove_file(store: WorldStore, entry: dict[str, Any]) -> None:

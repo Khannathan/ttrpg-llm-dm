@@ -3297,3 +3297,36 @@ button.combatant[aria-pressed="true"] {
   border-color: var(--brass);
   color: var(--brass);
 }
+.trade-window {
+  margin: 0 0 1.2rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--brass);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.trade-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.2rem;
+  margin: 0.6rem 0;
+}
+.trade-sides h4 {
+  margin: 0 0 0.3rem;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: var(--t-base);
+}
+.trade-sides input {
+  width: 5rem;
+}
+.trade-add {
+  display: block;
+  margin-top: 0.5rem;
+}
+.skill-name-row {
+  display: grid;
+  grid-template-columns: 6rem 12rem 1fr;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.25rem 0;
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -9,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.api.lore import _ready
 from app.api.play import world_busy
+from app.api.worlds import _state
 from app.play import saves, session
 
 router = APIRouter(prefix="/api/worlds/{world_id}/saves", tags=["saves"])
@@ -47,6 +49,9 @@ async def load(world_id: str, save_id: str, request: Request) -> dict[str, Any]:
     if world_busy(world_id):
         raise HTTPException(409, "Wait for the DM to finish first")
     entry = _call(lambda: saves.load(store, save_id))
+    # Everyone else in the world goes back too: their screens reload at that moment.
+    minutes = max(1, round((time.time() - entry["created_at"]) / 60))
+    _state(request).events.publish(world_id, "rewound", {"minutes": minutes, "name": entry["name"], "kind": entry["kind"], "by": (getattr(request.state, "account", None) or {}).get("id")})
     return {
         "loaded": entry,
         "state": session.view(store),

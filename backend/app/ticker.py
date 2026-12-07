@@ -33,6 +33,7 @@ class Ticker:
         self.announced: dict[str, float] = {}
         self._task: asyncio.Task | None = None
         self.rng = random.Random()  # the world's daily turns (tests seed it)
+        self.started = time.time()  # the first backup of each world after a start is a daily one
 
     def start(self) -> None:
         if TICK_S > 0 and self._task is None:
@@ -84,10 +85,19 @@ class Ticker:
         if days:
             clock.new_days(store, days, self.rng)
         self.train(world_id, store, now)
+        self.back_up(world_id, store)
         if days or now - self.announced.get(world_id, 0.0) >= ANNOUNCE_EVERY_S:
             self.announced[world_id] = now
             self.app.events.publish(world_id, "clock", {"clock": clock.read(store), "new_day": bool(days)})
         return days
+
+    def back_up(self, world_id: str, store: Any) -> None:
+        from app.play import saves
+
+        try:
+            saves.backups(store, self.started)
+        except Exception:  # a full disk shouldn't stop the clock
+            log.exception("Backing up %s failed", world_id)
 
     def train(self, world_id: str, store: Any, now: float) -> None:
         """Settle skill training for heroes in this world, and tell their players."""

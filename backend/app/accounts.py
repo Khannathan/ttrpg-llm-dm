@@ -265,6 +265,13 @@ class AccountStore:
         with self._conn() as db:
             db.execute("UPDATE accounts SET last_seen=NULL WHERE id=?", (account_id,))
 
+    def send_home(self, account_id: str) -> None:
+        """The host sends a player home: every session ends and they show offline. They
+        can log in again (to keep them out, remove them from the world)."""
+        with self._conn() as db:
+            db.execute("DELETE FROM sessions WHERE account_id=?", (account_id,))
+        self.sign_off(account_id)
+
     def online(self, extra: set[str] | None = None) -> list[dict[str, Any]]:
         """Accounts seen in the last two minutes, plus any with a live connection open."""
         now = time.time()

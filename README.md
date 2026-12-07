@@ -192,6 +192,18 @@ the smith 10 iron bars"): the first hero to hand in the goods gets the gold, ski
 little standing with the town. Towns and cities have a craft guild that posts an extra,
 bigger job and pays a quarter more.
 
+**Trading.** Heroes of different players on the same tile can **Trade** (in the Play
+sidebar, next to their name). Each side puts up items from their pack and gold; when both
+accept, the swap happens at once. Changing either side clears both acceptances, worn gear
+has to come off first, and an untouched trade lapses after ten minutes.
+
+**Host tools** (the Players tab): who's here, **Send home** (logs a player out; **Remove**
+also takes them out of the world), and **Backups and undo**. While anyone is in a world the
+game backs it up every 10 minutes (the last hour is kept) and once a day (from each start
+of the server, the last 14 kept). Going back moves everyone: their screens reload at that
+moment, and the present is saved first. The player cap and the experimental "no limit" are
+in Settings. In the world's Edit tab you can rename its skills and change how fast they train.
+
 See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 
 ## World settings

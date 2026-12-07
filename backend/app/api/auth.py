@@ -225,6 +225,18 @@ def remove_member(world_id: str, account_id: str, request: Request) -> None:
     _state(request).events.publish(world_id, "presence", {})
 
 
+@router.post("/worlds/{world_id}/members/{account_id}/kick", status_code=204)
+def kick(world_id: str, account_id: str, request: Request) -> None:
+    """Host: send a player home now (they're logged out everywhere)."""
+    app = _state(request)
+    target = app.accounts.get(account_id)
+    if not target or target.get("role") == "host":
+        raise HTTPException(400, "You can't send yourself home")
+    app.accounts.send_home(account_id)
+    app.events.publish(world_id, "kicked", {"account": account_id})
+    app.events.publish(world_id, "presence", {})
+
+
 # ---- live events -------------------------------------------------------------------------
 
 

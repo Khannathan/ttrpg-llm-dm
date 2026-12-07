@@ -590,3 +590,20 @@ everyone sees the same jobs: 1-3 by size, plus a guild job in towns and cities (
 in, from a named resident. `hand_in` takes the items, pays gold and skill XP, adds +1 town
 standing and records the job in world meta `jobs_done` (first come). No model call.
 
+## Trading and host tools
+
+`play/trade.py`: world meta `trades` (lapse after `TTL_S`, 600 s). `open_trade` needs another
+account's hero on the same tile, neither in a fight nor another trade. `offer` validates and
+resets both acceptances; `accept` swaps once both have accepted, re-checking the goods and
+pack space on the in-memory sheets and saving only if it all fits. Routes in `api/trade.py`
+(`/play/trade`), with a "trade" event naming both heroes and one "trade" story line per
+adventure.
+
+Backups: `saves.backups(store, started)` (called by `Ticker.back_up` after each clock step
+of an awake world) makes a "daily" save when none exists since the server started or in 24
+hours (`KEEP` 14) and a "recent" one every `RECENT_EVERY_S` (600 s, `KEEP` 6). Loading any
+save publishes "rewound" {minutes, by}; other players' Play views reload. `POST
+members/{account}/kick` (host) ends the account's sessions (`Accounts.send_home`) and
+publishes "kicked", which reloads that player's page to the login. `PUT skills/names` (host)
+renames skills (world meta `skill_names`); `skill_pace` joined the editor's settable settings.
+
