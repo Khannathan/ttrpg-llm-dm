@@ -25,6 +25,7 @@ from app.play import reputation as rep_
 from app.play import shop
 from app.play import world as wld
 from app.play import parties as pty
+from app.play import narrate as nar
 from app.play.dm import (
     DMTurn,
     check_label,
@@ -1002,7 +1003,12 @@ async def _end_combat(
         },
     )
     play["suggestions"] = []
-    # The results above stand on their own; the DM only adds colour.
+    # The results above stand on their own; the DM only adds colour, and only when the fight
+    # mattered. An ordinary scrap ends with a stock line and no model call.
+    if not nar.aftermath_needs_dm(fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store)):
+        store.add_message("dm", nar.aftermath_line(random.Random(), fight), {"stock": True}, play["turn"])
+        play["suggestions"] = suggest(store, character, [])
+        return
     try:
         outcome = await dm_aftermath(
             llm, store, character, _party_hex(store), task, _party(store, play)
@@ -1387,6 +1393,7 @@ async def travel(
     if play["mode"] == "combat":
         raise PlayError("You can't travel in the middle of a fight")
     terrain, route = _plan(store, dest)
+    seen = nar.visited(store, play, character)  # before the hero moves (older saves seed from here)
     _stop_training(store, "You set off.", character)
     regions = {e["id"]: e for e in store.list_entities("region")}
     unrest = wld.danger_bonus(store)  # bandits, sieges and wars make roads worse
@@ -1470,21 +1477,14 @@ async def travel(
             "with fitting foes; a more dangerous region means tougher foes."
         )
     elif shut:
-        summary = f"You travel {days} {day_word} from {origin} to {shut['name']}, but its gates are shut to you."
-        task = (
-            f"The party travelled {days} {day_word} from {origin} to the gates of {shut['name']}, but the town hates "
-            "the player and will not let them in: the gates are barred and the guards on the wall shout them away. "
-            "Describe the journey and the refusal, ending outside the walls."
-        )
-    else:
+        summary = nar.shut_line(days, origin, shut["name"])
+    elif here_name and nar.hex_key(end) not in seen:  # a first arrival: the DM writes the scene
         summary = f"You travel {days} {day_word} from {origin} to {target}" + (
             f" through {through}." if through else "."
         )
-        task = (
-            f"The party travelled {days} {day_word} from {origin} through {through or 'the countryside'} and arrived at "
-            f"{here_name or 'their destination in the open country'}. Briefly describe the journey, then the arrival "
-            "and what they see first."
-        )
+    else:  # a return trip, or a stop in open country: one line from the game
+        summary = nar.journey_line(random.Random(), days, through, here_name)
+    first_visit = not encounter and not shut and bool(here_name) and nar.hex_key(end) not in seen
     store.add_message(
         "travel",
         summary,
@@ -1542,18 +1542,34 @@ async def travel(
             await _end_combat(llm, store, play, character, fight, dice)
         return await _finish(llm, store, play, character)
 
-    turn = await dm_turn(llm, store, character, end, task, _party(store, play))
-    fight = _apply_turn(
-        store,
-        play,
-        character,
-        turn,
-        dice,
-        allow_check=not encounter,
-        allow_combat=bool(encounter),
-    )
-    if fight and fight.status != "active":
-        await _end_combat(llm, store, play, character, fight, dice)
+    if encounter:  # a world from before regional foes: the DM picks the ambushers
+        turn = await dm_turn(llm, store, character, end, task, _party(store, play))
+        fight = _apply_turn(store, play, character, turn, dice, allow_check=False, allow_combat=True)
+        if fight and fight.status != "active":
+            await _end_combat(llm, store, play, character, fight, dice)
+        return await _finish(llm, store, play, character)
+
+    # No ambush. The game tells the road itself; the DM writes only a first arrival somewhere
+    # with a name, in the short scene format. The player's next action gets the full DM.
+    if first_visit:
+        task = (
+            f"The party travelled {days} {day_word} from {origin} through {through or 'the countryside'} and "
+            f"arrives at {here_name} for the first time. In one or two short paragraphs, describe the arrival "
+            "and what they see first: the place's look, sound and mood, and one person or detail worth a "
+            "closer look. Don't describe the road, and don't decide anything for the player."
+        )
+        party = _party(store, play)
+        if party:
+            task += f" {', '.join(c['name'] for c in party)} travels with the player."
+        try:
+            scene = await dm_scene(llm, store, character, end, task)
+            store.add_message("dm", scene.narration, {}, play["turn"])
+            discover(store, [], scene.narration, play["turn"])
+        except LLMError:
+            log.warning("The DM couldn't describe the arrival", exc_info=True)
+    if not shut:
+        nar.mark_visited(play, end)
+    play["suggestions"] = suggest(store, character, [f"Look around {here_name}" if here_name else "Look around"])
     return await _finish(llm, store, play, character)
 
 
