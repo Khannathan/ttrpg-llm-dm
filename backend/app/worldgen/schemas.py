@@ -176,6 +176,11 @@ class CharClass(BaseModel):
     magic_source: Short = Field(
         description="Where their power comes from; empty if no magic"
     )
+    resource_name: Short = Field(
+        default="",
+        description="One or two words for the inner reserve their combat techniques draw on "
+        "(like Grit, Ki or Fury); empty for pure spellcasters",
+    )
     features: list[Trait] = Field(
         min_length=2,
         max_length=4,

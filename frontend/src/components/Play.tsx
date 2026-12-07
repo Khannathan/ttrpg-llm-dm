@@ -17,6 +17,16 @@ function signed(n: number) {
   return n >= 0 ? `+${n}` : `${n}`;
 }
 
+/** Hurt, or short of something a rest restores (``short``: only what a short rest restores). */
+function worse(c: Character, short = false): boolean {
+  const r = c.resources;
+  if (c.hp < c.max_hp || (r?.pool && r.pool.points < r.pool.max)) return true;
+  if (short || !r) return false;
+  if (r.points_max !== undefined && (r.points ?? 0) < r.points_max) return true;
+  if (r.slots_max && Object.entries(r.slots_max).some(([t, n]) => (r.slots?.[t] ?? 0) < n)) return true;
+  return !!r.uses && Object.values(r.uses).some((n) => n < 1);
+}
+
 export function Play({ worldId }: { worldId: string }) {
   const [state, setState] = useState<PlayState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -181,6 +191,14 @@ export function Play({ worldId }: { worldId: string }) {
     );
   }
   const over = !!state.play.over;
+  const party = [state.character, ...state.companions];
+  const worn = party.some((c) => worse(c));
+  const shortLeft = state.short_rests_left ?? 2;
+  const shortRestWhy = !shortLeft
+    ? { ok: false, text: "Two short rests a day; a long rest sets you right" }
+    : !party.some((c) => worse(c, true))
+      ? { ok: false, text: "Nobody needs a breather" }
+      : { ok: true, text: `An hour's breather: heal a little and refill technique pools (${shortLeft} left today)` };
   const quests = state.quests ?? [];
   const underWay = quests.filter((q) => q.status === "active").length;
   const offerWaiting = quests.some((q) => q.status === "offered");
@@ -386,9 +404,17 @@ export function Play({ worldId }: { worldId: string }) {
             </a>
             <button
               className="btn"
-              disabled={!!busy || state.character.hp >= state.character.max_hp}
+              disabled={!!busy || !shortRestWhy.ok}
+              onClick={() => run("Resting…", () => api.shortRest(worldId))}
+              title={shortRestWhy.text}
+            >
+              Take a short rest
+            </button>
+            <button
+              className="btn"
+              disabled={!!busy || !worn}
               onClick={() => run("Resting…", () => api.rest(worldId))}
-              title={state.character.hp >= state.character.max_hp ? "You're already at full health" : undefined}
+              title={worn ? "Sleep through the night: full HP, spells and pools" : "You're already rested"}
             >
               Take a long rest
             </button>

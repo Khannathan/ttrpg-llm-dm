@@ -236,6 +236,16 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, go, store, "A long rest")
 
 
+@router.post("/short-rest")
+async def short_rest(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.short_rest(store, dice)
+
+    return await _run(request, world_id, go, store, "A short rest")
+
+
 class PassTimeRequest(BaseModel):
     days: int = Field(ge=1, le=14)
 

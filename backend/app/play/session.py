@@ -121,6 +121,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         if play and play.get("candidate_id")
         else None,
         "clock": store.get_meta("clock") or {"day": 1},
+        "short_rests_left": short_rests_left(store),
         "leveling": {**lvl.status(character), "subclass_due": sub_.due(character)} if character else None,
         "recap": (store.get_meta("summary") or {}).get("text") if play else None,
         "quests": qst.visible(store) if play else [],
@@ -851,6 +852,9 @@ async def _ensure_powers(
         if "powers" not in ally:
             await pw.setup_powers(llm, store, ally)
             _save_character(store, ally)
+    for sheet in (character, *_party(store, play)):
+        if pw.upgrade_pool(store, sheet):  # saves from before technique pools
+            _save_character(store, sheet)
 
 
 async def act(
@@ -1375,6 +1379,56 @@ def _rest_powers(store: WorldStore, sheet: dict[str, Any]) -> None:
         abl.refresh_powers(
             sheet, pw.progression_of(store, sheet), pw.ruleset_of(store, sheet), rest=True
         )
+
+
+SHORT_RESTS_PER_DAY = 2
+
+
+def short_rests_left(store: WorldStore) -> int:
+    clock = store.get_meta("clock") or {"day": 1}
+    if clock.get("short_rest_day") != int(clock.get("day", 1)):
+        return SHORT_RESTS_PER_DAY
+    return max(0, SHORT_RESTS_PER_DAY - int(clock.get("short_rests", 0)))
+
+
+def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
+    """An hour's breather: each of the party rolls a hit die (+CON) to heal and refills their
+    technique pool. Spells wait for a long rest. Twice a day; no DM call."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("You can't rest during a fight")
+    if not short_rests_left(store):
+        raise PlayError("You've already taken two short rests today; a long rest will set you right")
+    parts = []
+    for sheet in (character, *_party(store, play)):
+        pw.upgrade_pool(store, sheet)
+        roll = dice.roll(f"1d{int(sheet.get('hit_die') or 8)}")
+        con = int(((sheet.get("abilities") or {}).get("CON") or {}).get("mod", 0))
+        healed = min(max(1, roll.total + con), sheet["max_hp"] - sheet["hp"])
+        sheet["hp"] += healed
+        regained = abl.short_rest(sheet.setdefault("resources", {}))
+        bits = [f"{healed} HP"] if healed else []
+        if regained:
+            bits.append(f"{regained} {abl.pool_name(sheet)}")
+        if bits:
+            parts.append(f"{sheet['name']} recovers {' and '.join(bits)}")
+        _save_character(store, sheet)
+    clock = store.get_meta("clock") or {"day": 1}
+    day = int(clock.get("day", 1))
+    used = int(clock.get("short_rests", 0)) if clock.get("short_rest_day") == day else 0
+    clock.update(short_rest_day=day, short_rests=used + 1)
+    store.set_meta("clock", clock)
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message(
+        "rest",
+        "You take a short rest. " + ("; ".join(parts) + "." if parts else "Nobody needed it."),
+        {"short": True},
+        play["turn"],
+    )
+    store.set_meta("play", play)
+    store.log_event("short_rest", {"day": day})
+    return view(store)
 
 
 async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:

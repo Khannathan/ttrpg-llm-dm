@@ -1,0 +1,60 @@
+"""Short rests: twice a day, heal a hit die and refill the technique pool, never spell slots."""
+
+from app.characters import powers as pw
+from app.play import session
+from app.rules import abilities as abl
+
+from tests.test_play import game  # noqa: F401  (fixture)
+
+
+def _store(client, wid):
+    return client.app.state.app.worlds.open(wid)
+
+
+def _fighter(client, wid, pc):
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    store = _store(client, wid)
+    hero = store.get_character(pc["id"])
+    hero.update(class_role="martial", pool_name="Grit", level=3)
+    abl.refresh_powers(hero, pw.progression_of(store, hero), pw.ruleset_of(store, hero), rest=True)
+    session._save_character(store, hero)
+    return store, hero
+
+
+def test_short_rest_refills_the_pool_and_heals(game):
+    client, wid, pc, dm = game
+    store, hero = _fighter(client, wid, pc)
+    hero = store.get_character(pc["id"])
+    hero["resources"]["pool"]["points"] = 0
+    hero["hp"] = 1
+    session._save_character(store, hero)
+    state = client.post(f"/api/worlds/{wid}/play/short-rest").json()
+    after = state["character"]
+    assert after["resources"]["pool"]["points"] == after["resources"]["pool"]["max"]
+    assert after["hp"] > 1
+    assert state["short_rests_left"] == 1
+    note = [m for m in state["messages"] if m["kind"] == "rest"][-1]["text"]
+    assert note.startswith("You take a short rest.") and "Grit" in note
+
+
+def test_two_short_rests_a_day_then_a_long_rest_resets(game):
+    client, wid, pc, dm = game
+    _fighter(client, wid, pc)
+    for _ in range(2):
+        assert client.post(f"/api/worlds/{wid}/play/short-rest").status_code == 200
+    r = client.post(f"/api/worlds/{wid}/play/short-rest")
+    assert r.status_code == 400 and "two short rests" in r.text
+    state = client.post(f"/api/worlds/{wid}/play/rest").json()
+    assert state["short_rests_left"] == 2
+
+
+def test_spell_slots_wait_for_a_long_rest(game):
+    client, wid, pc, dm = game
+    store, hero = _fighter(client, wid, pc)
+    hero = store.get_character(pc["id"])
+    hero.update(class_role="caster")
+    abl.refresh_powers(hero, pw.progression_of(store, hero), pw.ruleset_of(store, hero), rest=True)
+    res = hero["resources"]
+    assert "pool" not in res
+    before = {k: v for k, v in res.items()}
+    assert abl.short_rest(res) == 0 and res == before

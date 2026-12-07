@@ -102,23 +102,26 @@ def preview(sheet: dict[str, Any], klass: dict[str, Any]) -> dict[str, Any]:
 
 
 def _resource_gain(sheet: dict[str, Any], level: int) -> str:
-    """What the next level adds to slots or points, in words ('' if nothing)."""
+    """What the next level adds to slots, points or the technique pool, in words ('' if nothing)."""
     ruleset = sheet.get("ruleset", "5e_like")
-    if ruleset == "narrative":
-        return ""
     now = abl.resources_for(sheet, ruleset)
     after = abl.resources_for({**sheet, "level": level}, ruleset)
+    gains: list[str] = []
     if "points_max" in now:
         gain = after["points_max"] - now["points_max"]
-        return f"+{gain} spell points" if gain else ""
+        if gain:
+            gains.append(f"+{gain} spell points")
     if "slots_max" in now:
-        gains = [
+        gains += [
             f"+{n - now['slots_max'].get(t, 0)} {abl.TIER_NAMES[int(t)]}-tier slot"
             for t, n in after["slots_max"].items()
             if n > now["slots_max"].get(t, 0)
         ]
-        return ", ".join(gains)
-    return ""
+    if "pool" in after:
+        gain = after["pool"]["max"] - (now.get("pool") or {}).get("max", 0)
+        if gain:
+            gains.append(f"+{gain} {after['pool']['name']}")
+    return ", ".join(gains)
 
 
 def new_features(sheet: dict[str, Any], klass: dict[str, Any], level: int) -> list[dict[str, str]]:

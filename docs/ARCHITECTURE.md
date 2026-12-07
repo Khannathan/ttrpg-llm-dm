@@ -163,6 +163,16 @@ context. Code steps follow:
   `subclass_pending` and at the next long rest the DM drafts a path from their
   personality and goal (`created_by: "companion"`); a failed draft just tries again at
   the following rest.
+- **Technique pools** (`abilities.POOL_ROLES`): weapon-using classes have a named pool
+  their techniques spend from (class field `resource_name`, written by the model or the
+  player; blank means Grit, Edge or Focus by role). One point per tier; martial and
+  skirmisher pools hold level + 1, hybrids (who also cast) (level + 3) // 2. Kept in
+  `resources.pool` `{name, points, max}`, carried between fights, refilled by a short
+  rest (POST play/short-rest: twice a day, each of the party heals a hit die + CON, no
+  model call; spells wait for a long rest) or a long rest. A level-up adds the gain to
+  what's left. Saves from before pools get a full one on their next action; a technique
+  on a sheet without a pool falls back to once per fight. `tests/test_balance.py` checks
+  that an empty pool still wins ordinary fights and a full one pays off against a boss.
 - Rolled abilities are rolled by the server and stored under a roll id; a character
   using `method = roll` must use exactly those values, and each roll can be used once.
 - Characters live in the `characters` table with an `owner` (`player` now; `ai` for
@@ -342,7 +352,7 @@ Version 2 stages (plan approved December 2026), one pull request each:
    `app/rules/abilities.py` makes it legal (tiers capped by level, an at-will option,
    a 1st-tier spell for full casters) and sets every number. Costs by ruleset: slots
    (5e table; hybrids as half casters), points (slot tiers summed), or uses per rest;
-   martial techniques recharge every fight. Usable in fights (`use_power`, companions
+   techniques spend the class's pool (see Technique pools above). Usable in fights (`use_power`, companions
    heal the wounded and spend big spells on big fights) and outside them (heals in code,
    the rest narrated by the DM with the cost paid). Long rests restore everything.
 3. **Deeper combat** (done): seven conditions (poisoned, frightened, blinded,

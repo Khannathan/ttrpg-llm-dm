@@ -5,11 +5,12 @@ import { api, type Character, type PlayState, type Power, type Resources } from 
 
 const TIER = ["at will", "1st", "2nd", "3rd", "4th", "5th"];
 
-/** What's left to spend, e.g. "1st ●●○ · 2nd ●○" or "Spell points 5 of 9". */
+/** What's left to spend, e.g. "1st ●●○ · 2nd ●○", "Spell points 5 of 9" or "Grit ●●●○". */
 export function ResourceLine({ res }: { res?: Resources }) {
   if (!res) return null;
+  let spells = null;
   if (res.slots && res.slots_max) {
-    return (
+    spells = (
       <span className="resource-line" aria-label="Spell slots left">
         {Object.entries(res.slots_max).map(([t, max]) => {
           const left = res.slots?.[t] ?? 0;
@@ -24,20 +25,49 @@ export function ResourceLine({ res }: { res?: Resources }) {
         })}
       </span>
     );
-  }
-  if (res.points_max !== undefined) {
-    return (
+  } else if (res.points_max !== undefined) {
+    spells = (
       <span className="resource-line num">
         Spell points {res.points ?? 0} of {res.points_max}
       </span>
     );
   }
-  return null;
+  const pool = res.pool ? <PoolLine pool={res.pool} /> : null;
+  if (!spells && !pool) return null;
+  return (
+    <>
+      {spells}
+      {pool}
+    </>
+  );
+}
+
+/** The technique pool as pips, refilled by a short or long rest. */
+export function PoolLine({ pool }: { pool: NonNullable<Resources["pool"]> }) {
+  return (
+    <span
+      className="resource-line pool-line"
+      title={`${pool.points} of ${pool.max} ${pool.name} left. Techniques spend one per tier; a short or long rest refills it.`}
+    >
+      <span className="slot-tier">
+        <span className="slot-label">{pool.name}</span>
+        {Array.from({ length: pool.max }, (_, i) => (
+          <span key={i} className={`pip pool${i < pool.points ? " full" : ""}`} aria-hidden="true" />
+        ))}
+        <span className="num small pool-count">
+          {pool.points}/{pool.max}
+        </span>
+      </span>
+    </span>
+  );
 }
 
 function usesLeft(p: Power, res?: Resources): string | null {
   if (p.tier === 0) return null;
-  if (p.kind === "technique") return res?.fight_used?.includes(p.id) ? "used this fight" : null;
+  if (p.kind === "technique") {
+    if (res?.pool) return null; // the pool line shows what's left
+    return res?.fight_used?.includes(p.id) ? "used this fight" : null;
+  }
   if (res?.uses && p.id in res.uses) return `${res.uses[p.id]} left`;
   return null;
 }
@@ -68,10 +98,14 @@ export function PowerList({ pc }: { pc: Character }) {
   );
 }
 
-/** Ready-to-use check for exploring (techniques are free outside fights). */
+/** Ready-to-use check for exploring. */
 function readyOutside(p: Power, res?: Resources): string | null {
   if (p.effect === "shield") return "Wards only last through a fight";
-  if (p.tier === 0 || p.kind === "technique") return null;
+  if (p.tier === 0) return null;
+  if (p.kind === "technique") {
+    if (!res?.pool) return null; // an old save without a pool: free outside fights
+    return res.pool.points >= p.tier ? null : `Needs ${p.tier} ${res.pool.name}; rest to refill`;
+  }
   if (!res) return "No way to power this";
   if (res.points !== undefined) return res.points >= p.tier ? null : `Needs ${p.tier} points`;
   if (res.uses) return (res.uses[p.id] ?? 0) > 0 ? null : "No uses left until you rest";
