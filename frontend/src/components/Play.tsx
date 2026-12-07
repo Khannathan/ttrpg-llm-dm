@@ -12,6 +12,7 @@ import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
 import { NewsView } from "./News";
+import { CardBattle } from "./CardBattle";
 import { useIsHost, useMe } from "../account";
 import { GatheringBar, PartyPanel, usePartyRoster } from "./Party";
 import { TradeWindow, useTrade } from "./Trade";
@@ -382,6 +383,13 @@ export function Play({ worldId }: { worldId: string }) {
                 onTakeBack={() => run("Taking it back…", () => api.takeBack(worldId))}
               />
             )}
+            {!over && state.combat && "kind" in state.combat && (
+              <CardBattle
+                fight={state.combat}
+                busy={!!busy}
+                onMove={(move, opts) => run(move === "end" ? "The foes move…" : "Playing…", () => api.cardMove(worldId, move, opts))}
+              />
+            )}
             {over ? (
               <StoryOver name={state.character.name} onRewind={isHost ? () => setPanel("saves") : undefined} onBegin={() => setChoosing(true)} />
             ) : (
@@ -504,7 +512,9 @@ export function Play({ worldId }: { worldId: string }) {
             </button>
           )}
         </div>
-        {over ? null : state.combat ? (
+        {over ? null : state.combat && "kind" in state.combat ? (
+          <p className="muted small">A card fight is on: your hand is under the story.</p>
+        ) : state.combat ? (
           <CombatPanel
             fight={state.combat}
             heroId={state.character.id}
@@ -1064,6 +1074,13 @@ function CombatLine({ m, fresh }: { m: PlayMessage; fresh: boolean }) {
       </div>
     );
   }
+  if (d.cards) {
+    const theirs = d.side === "foe" || ["charge", "foe_guard", "buff", "phase", "stunned", "shaken", "flee", "yield", "afflict", "junk"].includes(d.type);
+    const loud = ["phase", "charge", "down", "end"].includes(d.type);
+    return (
+      <p className={`msg-combat ${theirs ? "theirs" : "mine"}${loud ? ` event ev-${d.type}` : ""}${fresh ? " fresh" : ""}`}>{m.text}</p>
+    );
+  }
   const loud = ["special", "phase", "morale", "charge"].includes(d.type);
   return <p className={`msg-combat${loud ? ` event ev-${d.type}` : ""}${fresh ? " fresh" : ""}`}>{m.text}</p>;
 }
@@ -1122,7 +1139,11 @@ function Composer({
   if (inCombat) {
     return (
       <div className="composer">
-        <p className="muted composer-note">You're in a fight. Choose your action in the panel on the right.</p>
+        <p className="muted composer-note">
+          {state.combat && "kind" in state.combat
+            ? "You're in a fight. Play your cards above."
+            : "You're in a fight. Choose your action in the panel on the right."}
+        </p>
         {error && <div className="error">{error}</div>}
       </div>
     );

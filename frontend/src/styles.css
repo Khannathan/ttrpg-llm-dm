@@ -3393,3 +3393,134 @@ button.combatant[aria-pressed="true"] {
   font-style: italic;
   font-size: 0.8rem;
 }
+
+/* ---- card fights: the battle ---- */
+.card-battle .cb-side { margin-bottom: 0.9rem; }
+.cb-label {
+  margin: 0 0 0.3rem;
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+}
+.cb-line + .cb-line { margin-top: 0.6rem; }
+.cb-row {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem;
+}
+.cb-tile {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.55rem 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-sm);
+  text-align: left;
+}
+.cb-tile.foe { border-left: 3px solid var(--seal); }
+.cb-tile.party { border-left: 3px solid #6f9a8c; }
+.cb-tile.mine { background: var(--panel-raised); }
+.cb-tile.down { opacity: 0.45; }
+button.cb-tile.target {
+  cursor: pointer;
+  border-color: var(--brass);
+  box-shadow: 0 0 0 2px rgba(201, 166, 70, 0.35);
+}
+button.cb-tile.target:hover,
+button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: none; box-shadow: 0 0 0 3px var(--brass); }
+.cb-name { font-family: var(--serif); font-size: 1rem; }
+.cb-threat {
+  margin-left: 0.4rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--brass-dim);
+  border-radius: 3px;
+  color: var(--brass);
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.cb-hp {
+  position: relative;
+  display: block;
+  height: 1.1rem;
+  background: var(--table);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.cb-hp-fill { position: absolute; inset: 0 auto 0 0; background: #7d3c47; transition: width 0.3s; }
+.cb-tile.party .cb-hp-fill { background: #3f6e60; }
+.cb-hp-text { position: relative; display: block; text-align: center; font-size: 0.75rem; line-height: 1.05rem; }
+.cb-defense { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.cb-defense:empty { display: none; }
+.cb-guard, .cb-ward, .cb-status, .cb-shaken {
+  padding: 0 0.35rem;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  background: var(--table);
+  border: 1px solid var(--line);
+  cursor: help;
+}
+.cb-guard { border-color: #6f9a8c; color: #a9d0c2; }
+.cb-ward { border-color: #8c7fc0; color: #c4bae8; }
+.cb-status { text-transform: capitalize; }
+.cb-shaken { align-self: flex-start; color: var(--brass); border-color: var(--brass-dim); }
+.cb-intent {
+  align-self: flex-start;
+  padding: 0.1rem 0.45rem;
+  border-radius: 3px;
+  background: rgba(192, 96, 112, 0.16);
+  border: 1px solid var(--seal);
+  font-size: 0.8rem;
+}
+.cb-intent.in-guard, .cb-intent.in-buff, .cb-intent.in-charge { background: rgba(201, 166, 70, 0.12); border-color: var(--brass-dim); }
+.cb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin: 0.4rem 0 0.2rem;
+}
+.cb-actions { display: inline-flex; align-items: center; gap: 0.3rem; }
+.cb-actions .pip {
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  border: 2px solid var(--brass-dim);
+}
+.cb-actions .pip.full { background: var(--brass); border-color: var(--brass); }
+.cb-buttons { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
+.cb-hand > li { display: flex; }
+.cb-hand .game-card {
+  width: 100%;
+  font: inherit;
+  font-size: var(--t-sm);
+  text-align: left;
+  color: var(--ink);
+  cursor: default;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.cb-hand .game-card:disabled { opacity: 0.55; }
+.cb-hand .game-card.playable { cursor: pointer; }
+.cb-hand .game-card.playable:hover,
+.cb-hand .game-card.playable:focus-visible { transform: translateY(-4px); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35); outline: none; }
+.cb-hand .game-card.aiming { transform: translateY(-6px); box-shadow: 0 0 0 2px var(--brass); }
+.card-weak { color: var(--brass); font-size: 0.75rem; }
+.card-why { margin-top: auto; color: var(--ink-dim); font-size: 0.75rem; }
+.cb-belt { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.6rem 0; }
+@media (prefers-reduced-motion: reduce) {
+  .cb-hand .game-card, .cb-hp-fill { transition: none; }
+}
+.card-battle { padding-left: 0.6rem; padding-right: 0.6rem; }
+.cb-hand .game-card { min-height: 8.5rem; }

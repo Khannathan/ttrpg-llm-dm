@@ -794,6 +794,7 @@ def use_belt(
         raise CardError("Pick someone in your party")
     healed = min(int(item.get("heal", 0)), t["max_hp"] - t["hp"])
     t["hp"] += healed
+    h.setdefault("belt_used", []).append(item.get("item_id"))
     _log(
         battle,
         "belt",
@@ -934,15 +935,19 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
                 belt=f["belt"],
             )
             if f["id"] == hero_id:
-                v["hand"] = [
-                    {
-                        **c,
-                        "playable": playable(battle, f, c)[0],
-                        "targets": targets_for(battle, f, c),
-                        "powered": can_pay(f, c),
-                    }
-                    for c in f["hand"]
-                ]
+                v["hand"] = []
+                for c in f["hand"]:
+                    ok, why = playable(battle, f, c)
+                    v["hand"].append(
+                        {
+                            **c,
+                            "text": cat.card_text(c),
+                            "playable": ok,
+                            "why": why,
+                            "targets": targets_for(battle, f, c),
+                            "powered": can_pay(f, c),
+                        }
+                    )
                 v["resources"] = f["resources"]
         out["fighters"].append(v)
     out["log"] = battle["log"][-40:]

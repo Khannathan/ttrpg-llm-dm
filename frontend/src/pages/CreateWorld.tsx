@@ -21,6 +21,7 @@ const DEFAULTS: WorldSettings = {
   offscreen_fall: false,
   skills: "standard",
   skill_pace: 1,
+  combat: "classic",
 };
 
 const EXAMPLES = [
@@ -252,6 +253,14 @@ export function CreateWorld() {
                       <option value={5}>Very quick (five times)</option>
                     </select>
                   </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="combat">Fights</label>
+                  <select id="combat" value={s.combat} onChange={(e) => set("combat", e.target.value as WorldSettings["combat"])}>
+                    <option value="classic">Classic: attack rolls against armor</option>
+                    <option value="cards">Cards: play a hand from your deck each round</option>
+                  </select>
+                  <span className="hint">You can switch later in the Edit tab.</span>
                 </div>
                 <div className="field">
                   <label htmlFor="notes">Must include or avoid</label>

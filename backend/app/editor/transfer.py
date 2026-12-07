@@ -91,7 +91,12 @@ def import_world(registry: WorldRegistry, blob: bytes) -> dict[str, Any]:
     return {"world_id": world_id, "name": (store.get_meta("overview") or {}).get("name") or hint}
 
 
-SETTABLE = {"world_pace": ("still", "slow", "normal", "fast"), "offscreen_fall": (True, False), "skill_pace": (0.5, 1.0, 2.0, 5.0)}
+SETTABLE = {
+    "world_pace": ("still", "slow", "normal", "fast"),
+    "offscreen_fall": (True, False),
+    "skill_pace": (0.5, 1.0, 2.0, 5.0),
+    "combat": ("classic", "cards"),
+}
 
 
 def update_settings(store: WorldStore, changes: dict[str, Any]) -> dict[str, Any]:
@@ -108,4 +113,8 @@ def update_settings(store: WorldStore, changes: dict[str, Any]) -> dict[str, Any
     if before != clean:
         store.set_meta("settings", {**current, **clean})
         store.log_edit("settings", "settings", "Changed how the world moves", before, clean)
+        if "combat" in clean:
+            from app.play.cards import style
+
+            style.apply(store)  # every hero onto the matching HP scale
     return store.get_meta("settings")

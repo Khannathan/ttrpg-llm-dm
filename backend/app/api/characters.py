@@ -136,6 +136,9 @@ async def create_character(
 
     settings = store.get_meta("settings") or {}
     sheet = build_sheet(choices, race, klass, settings.get("ruleset", "5e_like"))
+    from app.play.cards import style
+
+    style.fit(store, sheet)  # card-fight worlds count HP on the card scale
     start = store.get_meta("start") or {}
     data = {
         "pronouns": choices.pronouns,

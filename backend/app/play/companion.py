@@ -174,6 +174,9 @@ async def draft_companion(
     )
     settings = store.get_meta("settings") or {}
     sheet = build_sheet(choices, race, klass, settings.get("ruleset", "5e_like"))
+    from app.play.cards import style
+
+    style.fit(store, sheet)  # card-fight worlds count HP on the card scale
     level = min(int(player.get("level", 1)), len(XP_TABLE))
     if level > 1:  # catch up to the player with average hit points and sensible increases
         sheet["xp"] = XP_TABLE[level - 1]
