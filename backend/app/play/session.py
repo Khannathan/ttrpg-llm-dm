@@ -34,6 +34,7 @@ from app.play.dm import (
 )
 from app.play.travel import Terrain, plan_ambush, reveal_route, roll_encounter
 from app.characters import powers as pw
+from app.characters import subclass as sub_
 from app.rules import abilities as abl
 from app.rules import items as itm
 from app.rules import leveling as lvl
@@ -120,7 +121,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         if play and play.get("candidate_id")
         else None,
         "clock": store.get_meta("clock") or {"day": 1},
-        "leveling": lvl.status(character) if character else None,
+        "leveling": {**lvl.status(character), "subclass_due": sub_.due(character)} if character else None,
         "recap": (store.get_meta("summary") or {}).get("text") if play else None,
         "quests": qst.visible(store) if play else [],
         "titles": rep_.titles(store) if play else [],
@@ -1288,12 +1289,20 @@ def _companion_levels(
         )
 
 
+def _hero_class(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
+    """The hero's class with their subclass's abilities folded into its list, for leveling."""
+    klass = _class_of(store, character)
+    if not character.get("subclass"):
+        return klass
+    return {**klass, "data": {**klass.get("data", {}), "abilities": pw.progression_of(store, character)}}
+
+
 def level_preview(store: WorldStore) -> dict[str, Any]:
     _, character = _require(store)
     st = lvl.status(character)
     return {
         "status": st,
-        "next": lvl.preview(character, _class_of(store, character))
+        "next": lvl.preview(character, _hero_class(store, character))
         if st["pending"]
         else None,
     }
@@ -1306,7 +1315,7 @@ def level_up(
     if play["mode"] == "combat":
         raise PlayError("Finish the fight before you level up")
     try:
-        gained = lvl.level_up(character, _class_of(store, character), choice, dice)
+        gained = lvl.level_up(character, _hero_class(store, character), choice, dice)
     except lvl.LevelUpError as exc:
         raise PlayError(str(exc)) from exc
     play["turn"] += 1
@@ -1777,6 +1786,83 @@ def pay_fine(store: WorldStore, entity_id: str) -> dict[str, Any]:
 
 
 # ---- quests ------------------------------------------------------------------------
+
+
+# ---- subclasses -------------------------------------------------------------------
+
+
+def subclass_options(store: WorldStore) -> dict[str, Any]:
+    """The subclasses the hero could take now (or has), with their abilities' numbers."""
+    from app.characters.book import described, tier_cap
+
+    _, character = _require(store)
+    klass = _class_of(store, character)
+    ruleset = pw.ruleset_of(store, character)
+    return {
+        "due": sub_.due(character),
+        "level": sub_.SUBCLASS_LEVEL,
+        "class": {"id": character["class"]["id"], "name": character["class"]["name"]},
+        "current": character.get("subclass"),
+        "max_tier": tier_cap(klass.get("data", {}).get("role", "martial")),
+        "effects": list(abl.EFFECTS),
+        "conditions": list(abl.RIDER_CONDITIONS),
+        "subclasses": [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "description": s["data"].get("description", ""),
+                "features": s["data"].get("features", []),
+                "abilities": described(klass, s["data"].get("abilities") or [], ruleset),
+            }
+            for s in sub_.subclasses_of(store, character["class"]["id"])
+        ],
+    }
+
+
+async def subclass_draft(llm: LLMService, store: WorldStore, concept: str) -> dict[str, Any]:
+    from app.characters.book import described
+
+    _, character = _require(store)
+    try:
+        form = await sub_.draft(llm, store, character["class"]["id"], concept)
+    except sub_.SubclassError as e:
+        raise PlayError(str(e)) from e
+    form["abilities"] = described(_class_of(store, character), form["abilities"], pw.ruleset_of(store, character))
+    return form
+
+
+def choose_subclass(store: WorldStore, subclass_id: str | None, form: dict[str, Any] | None) -> dict[str, Any]:
+    """Take a subclass: an existing one by id, or a new one from the player's form. No model call."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Finish the fight first")
+    if not sub_.due(character):
+        raise PlayError(
+            f"{character['name']} already follows the {character['subclass']['name']}"
+            if character.get("subclass")
+            else f"Subclasses open at level {sub_.SUBCLASS_LEVEL}"
+        )
+    try:
+        if form is not None:
+            subclass_id = sub_.save(store, character["class"]["id"], form)["id"]
+        if not subclass_id:
+            raise sub_.SubclassError("Pick a subclass or make one")
+        chosen = sub_.choose(store, character, subclass_id)
+    except sub_.SubclassError as e:
+        raise PlayError(str(e)) from e
+    learned = abl.refresh_powers(character, pw.progression_of(store, character), pw.ruleset_of(store, character))
+    play["turn"] += 1
+    gains = "".join(f" You gain {x['name']}." for x in chosen["data"].get("features", []) + learned)
+    store.add_message(
+        "level",
+        f"{character['name']} takes up the path of the {chosen['name']}.{gains}",
+        {"subclass": character["subclass"], "powers": [p["name"] for p in learned]},
+        play["turn"],
+    )
+    _save_character(store, character)
+    store.set_meta("play", play)
+    store.log_event("subclass_chosen", {"id": character["id"], "subclass": chosen["id"]})
+    return view(store)
 
 
 def quest_action(store: WorldStore, quest_id: str, action: str) -> dict[str, Any]:

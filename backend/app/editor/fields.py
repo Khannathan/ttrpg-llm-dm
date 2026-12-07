@@ -115,6 +115,12 @@ FIELDS: dict[str, list[dict[str, Any]]] = {
         F("magic_source", "Power source", max=120),
         F("features", "Features", "objects", max_items=4, item=[F("name", "Feature", max=80), F("description", "What it does", "long", max=400)]),
     ],
+    "subclass": [
+        NAME,
+        F("class_id", "Class", "ref", ref="class", name_key="class", required=True),
+        F("description", "Description", "long", max=1500),
+        F("features", "Features", "objects", max_items=3, item=[F("name", "Feature", max=80), F("description", "What it does", "long", max=400)]),
+    ],
     "deity": [
         NAME,
         F("domain", "Domain", max=120),
@@ -137,6 +143,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
              "best_ability": "CON", "second_ability": "WIS", "traits": [], "typical_alignment": "true neutral",
              "playable": True},
     "class": {"description": "", "role": "hybrid", "key_ability": "STR", "uses_magic": False, "magic_source": "", "features": []},
+    "subclass": {"class_id": None, "description": "", "features": []},
     "deity": {"domain": "", "alignment": "true neutral", "description": ""},
 }  # fmt: skip
 

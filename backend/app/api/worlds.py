@@ -15,7 +15,7 @@ from app.worldgen.settings import WorldSettings
 
 router = APIRouter(prefix="/api", tags=["worlds"])
 
-ENTITY_KINDS = {"deity", "race", "class", "region", "faction", "settlement", "poi", "npc"}
+ENTITY_KINDS = {"deity", "race", "class", "subclass", "region", "faction", "settlement", "poi", "npc"}
 
 
 def _state(request: Request):

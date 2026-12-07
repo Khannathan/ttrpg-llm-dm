@@ -145,6 +145,7 @@ export function AbilityBook({
             Review and tweak
           </button>
         )}
+        <SubclassList book={book} lvl={lvl} />
       </div>
     );
   }
@@ -386,6 +387,44 @@ export function AbilityBook({
         </div>
       </div>
     </div>
+  );
+}
+
+/** The class's subclasses so far: each a path chosen at level 3, with its own abilities. */
+function SubclassList({ book, lvl }: { book: Book; lvl: number | null }) {
+  const subs = book.subclasses ?? [];
+  const at = book.subclass_level ?? 3;
+  return (
+    <section className="book-subclasses">
+      <h4>Subclasses, chosen at level {at}</h4>
+      {subs.length === 0 ? (
+        <p className="muted small">
+          None yet. The first hero of this class to reach level {at} picks a path, and the DM writes it from their idea.
+        </p>
+      ) : (
+        subs.map((s) => (
+          <details key={s.id} className="book-fold" open={s.mine || undefined}>
+            <summary>
+              {s.name}
+              {s.mine ? " (your path)" : ""}
+            </summary>
+            <p className="small">{s.description}</p>
+            <ul className="small">
+              {s.features.map((f) => (
+                <li key={f.name}>
+                  <strong>{f.name}.</strong> {f.description}
+                </li>
+              ))}
+            </ul>
+            <ol className="book-list">
+              {s.abilities.map((a) => (
+                <BookRow key={a.id ?? a.name} a={a} locked={!!lvl && a.level > lvl} />
+              ))}
+            </ol>
+          </details>
+        ))
+      )}
+    </section>
   );
 }
 

@@ -127,7 +127,7 @@ def test_auto_level_catches_a_companion_up():
 def test_level_up_in_play(game):  # noqa: F811
     client, wid, pc, _ = game
     state = client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]}).json()
-    assert state["leveling"] == {"level": 1, "xp": 0, "xp_this": 0, "xp_next": 300, "pending": 0, "max_level": 10}
+    assert state["leveling"] == {"level": 1, "xp": 0, "xp_this": 0, "xp_next": 300, "pending": 0, "max_level": 10, "subclass_due": False}
     assert client.post(f"/api/worlds/{wid}/play/level-up", json={}).status_code == 400
 
     store = client.app.state.app.worlds.open(wid)

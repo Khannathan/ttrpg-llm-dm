@@ -2906,3 +2906,23 @@ button.combatant[aria-pressed="true"] {
   background: var(--table);
   border-top: 1px solid var(--line);
 }
+
+/* ---- subclasses ---- */
+.subclass-view .feature-row {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.subclass-view .quest-card .btn {
+  margin-top: 0.6rem;
+}
+.book-subclasses {
+  margin-top: 0.8rem;
+}
+.book-subclasses h4 {
+  margin: 0 0 0.3rem;
+  font-family: var(--serif);
+  font-size: var(--t-md);
+  font-weight: 400;
+}

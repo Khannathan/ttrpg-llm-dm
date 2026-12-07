@@ -117,8 +117,12 @@ async def ensure_class_powers(llm: LLMService, store: WorldStore, class_id: str)
 
 
 def progression_of(store: WorldStore, sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """The hero's whole list: their class's abilities plus their subclass's, if they have one."""
+    from app.characters.subclass import merged
+
     klass = store.get_entity(sheet["class"]["id"]) or {"data": {}}
-    return klass["data"].get("abilities") or abl.default_progression(sheet.get("class_role") or "martial")
+    base = klass["data"].get("abilities") or abl.default_progression(sheet.get("class_role") or "martial")
+    return merged(base, store, sheet)
 
 
 def ruleset_of(store: WorldStore, sheet: dict[str, Any]) -> str:

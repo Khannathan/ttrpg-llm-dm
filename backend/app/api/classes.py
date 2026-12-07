@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.api.lore import _ready
 from app.api.worlds import _state
 from app.characters import book
+from app.characters.subclass import SUBCLASS_LEVEL, subclasses_of
 from app.characters.powers import ensure_class_powers, progression_of, ruleset_of
 from app.llm.client import LLMError
 from app.play.session import get_play
@@ -50,6 +51,18 @@ def _payload(store: WorldStore, klass: dict[str, Any], character_id: str | None 
         "hero_level": int(hero.get("level", 1)) if hero else None,
         "abilities": book.described(klass, progression, ruleset),
         "limits": book.limits(role),
+        "subclass_level": SUBCLASS_LEVEL,
+        "subclasses": [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "description": s["data"].get("description", ""),
+                "features": s["data"].get("features", []),
+                "abilities": book.described(klass, s["data"].get("abilities") or [], ruleset),
+                "mine": bool(hero and (hero.get("subclass") or {}).get("id") == s["id"]),
+            }
+            for s in subclasses_of(store, klass["id"])
+        ],
     }
 
 

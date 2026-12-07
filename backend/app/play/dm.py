@@ -480,7 +480,7 @@ def character_brief(c: dict[str, Any]) -> str:
         feats += f". Spells and abilities: {powers}"
     return (
         f"PLAYER CHARACTER: {c['name']} ({c.get('pronouns') or 'they/them'}), level {c.get('level', 1)} "
-        f"{c['race']['name']} {c['class']['name']}, {c.get('alignment', '')}. HP {c['hp']}/{c['max_hp']}, "
+        f"{c['race']['name']} {c['class']['name']}{' (' + c['subclass']['name'] + ')' if c.get('subclass') else ''}, {c.get('alignment', '')}. HP {c['hp']}/{c['max_hp']}, "
         f"AC {c['armor_class']}, {c.get('gold', 0)} gold. {abil}. Trained in: {trained}. Features: {feats}.\n"
         f"{gear_brief(c)}\n"
         f"Personality: {(c.get('personality') or '')[:240]}\nBackstory: {(c.get('backstory') or '')[:400]}"

@@ -235,6 +235,43 @@ async def level_up(world_id: str, body: LevelUpChoice, request: Request) -> dict
     return await _run(world_id, go, store, "Before leveling up")
 
 
+class SubclassDraftRequest(BaseModel):
+    concept: str = Field("", max_length=400)
+
+
+class SubclassRequest(BaseModel):
+    subclass_id: str | None = None
+    form: dict[str, Any] | None = None
+
+
+@router.get("/subclass")
+def subclass_options(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.subclass_options(store))
+
+
+@router.post("/subclass/draft")
+async def subclass_draft(world_id: str, body: SubclassDraftRequest, request: Request) -> dict[str, Any]:
+    """The DM drafts a subclass from the player's idea, for them to change. Nothing is saved."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+
+    async def go() -> dict[str, Any]:
+        return await session.subclass_draft(llm, store, body.concept)
+
+    return await _run(world_id, go)
+
+
+@router.post("/subclass")
+async def choose_subclass(world_id: str, body: SubclassRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.choose_subclass(store, body.subclass_id, body.form)
+
+    return await _run(world_id, go, store, "Before choosing a subclass")
+
+
 # ---- gear and shops ----------------------------------------------------------------
 
 

@@ -5,6 +5,7 @@ import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
 import { LevelUpView } from "./LevelUp";
+import { SubclassView } from "./Subclass";
 import { AbilitiesView, ResourceLine } from "./Powers";
 import { SavesView } from "./Saves";
 import { QuestCard, QuestLog } from "./Quests";
@@ -21,7 +22,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -162,7 +163,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass" }[panel]}>
         {panel === "saves" && (
           <div className="story-log">
             <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
@@ -176,6 +177,11 @@ export function Play({ worldId }: { worldId: string }) {
         {panel === "level" && (
           <div className="story-log">
             <LevelUpView worldId={worldId} pc={state.character} busy={busy} onRun={run} onClose={() => setPanel("story")} />
+          </div>
+        )}
+        {panel === "subclass" && (
+          <div className="story-log">
+            <SubclassView worldId={worldId} busy={busy} onRun={run} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "pack" && (
@@ -275,6 +281,15 @@ export function Play({ worldId }: { worldId: string }) {
             onClick={() => setPanel(panel === "level" ? "story" : "level")}
           >
             Level up to {state.leveling.level + 1}
+          </button>
+        )}
+        {!!state.leveling?.subclass_due && !state.leveling.pending && !state.combat && !over && (
+          <button
+            className="btn btn-primary level-cta"
+            aria-pressed={panel === "subclass"}
+            onClick={() => setPanel(panel === "subclass" ? "story" : "subclass")}
+          >
+            Choose your subclass
           </button>
         )}
         <div className="side-actions">
@@ -960,6 +975,7 @@ function CharacterPanel({
       </h2>
       <p className="muted small">
         Level {pc.level} {pc.race.name} {pc.class.name}
+        {pc.subclass ? ` (${pc.subclass.name})` : ""}
       </p>
       {titles.length > 0 && <p className="pc-title">{titles[0].title}</p>}
       {wanted.length > 0 && (
