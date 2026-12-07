@@ -22,6 +22,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.characters.homebrew import world_classes
 from app.domain import Alignment
 from app.llm.structured import LLMService
 from app.play.dm import CompanionReaction, FoundItem, system_prompt
@@ -119,7 +120,7 @@ async def draft_companion(
     races = [
         r for r in store.list_entities("race") if r["data"].get("playable", True)
     ] or store.list_entities("race")
-    classes = store.list_entities("class")
+    classes = world_classes(store)  # never a class the player made for their own hero
     local_races = {r for r in settlement["data"].get("race_ids", [])}
     messages = [
         {"role": "system", "content": system_prompt(store)},
