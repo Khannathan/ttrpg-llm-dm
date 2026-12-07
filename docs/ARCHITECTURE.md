@@ -76,7 +76,11 @@ rendered with a tiny markdown renderer that builds React elements, never raw HTM
 - **Thinking.** Each model profile has `reasoning` (`off` by default). Anything but
   `auto` sends the request to LM Studio's native `/api/v1/chat`, which takes `reasoning`
   (the OpenAI-compatible endpoint ignores thinking switches). That endpoint has no
-  schema option, so the schema goes into the prompt and the reply is validated as usual.
+  schema option, so a compact sketch of the answer (`answer_shape`: field names, types,
+  enum values and one-line notes, optional fields marked) goes at the end of the system
+  prompt, and the reply is validated as usual. The sketch is about 60% the size of the
+  JSON schema, and because the system prompt is the same from turn to turn LM Studio can
+  reuse it from its prompt cache instead of reading it again.
   A model that refuses the setting falls back to `/v1/chat/completions` for the session.
 - Every raw reply goes to `data/logs/llm-replies.jsonl` with its endpoint, token usage
   and timings.
@@ -191,9 +195,15 @@ context. Code steps follow:
 
 Every action follows one shape: code settles anything with a number in it, then the DM
 (the "dm" model profile) is told what happened and writes the scene. Each reply is a
-`DMTurn` JSON object: narration, `needs_check` + a check (skill or ability, DC 5-25,
-advantage/disadvantage), `start_combat` + enemies (name, threat tier, count), names of
-established people and places it used, and up to 3 suggestions.
+`DMTurn` JSON object: narration, then only what applies: a check (skill or ability,
+DC 5-25, advantage/disadvantage), `start_combat` + enemies (name, threat tier, count),
+items found (name and description), reputation changes, people named, a quest offer or
+progress, and 2 suggestions. Everything but the narration may be left out, and lists
+that run long are cut rather than retried (`Lenient`). The game fills in the rest: a
+found item's kind from its name (`items.guess_base`), a foe's attack, range and look from
+the region's own foes when the name matches (`session.foe_specs`), a third action chip
+from its own records (an active quest's place, or someone who lives here), and codex
+discoveries by scanning the narration for known names.
 
 - **Checks.** The check waits in `play.pending_check`. `POST /play/roll` rolls d20 + the
   character's skill bonus, logs the roll, and asks the DM to narrate exactly that success
@@ -213,9 +223,14 @@ established people and places it used, and up to 3 suggestions.
   and asks the DM only for a short `Scene` naming exactly those foes. Worlds made before
   regional foes fall back to the DM naming them.
 - **Memory.** The prompt holds the rules, a world brief, the current place (its NPCs with
-  their secrets marked DM-only, what's nearby), the character, a rolling summary, and the
-  last 10 messages. After 18 unsummarized messages the older ones are folded into the
-  summary (meta `summary`), so the prompt stays inside an 8K context.
+  their secrets marked DM-only, what's nearby), the character, the people met in play
+  (from the game's records), the campaign journal, and the recent log from the last 8
+  story lines (player, DM, companions, camp, table talk) on. A fight reaches the DM as its
+  start and end lines only; codex notices not at all (`dm.worth_telling`). Once more than
+  14 story lines are past the journal, the model writes 2-4 sentences about just the
+  older new events, which are appended to the journal (meta `summary`); when the notes
+  pass 1,800 characters they are condensed into one summary. The journal is written after
+  the turn has been answered (`session.journal_later`), so nobody waits for it.
 - **Discovery.** Entity names the DM uses (or that appear in its narration) mark their codex
   entries discovered; places on a travelled path and regions crossed are discovered too.
 

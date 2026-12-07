@@ -24,11 +24,13 @@ from app.storage.world_store import WorldStore
 from app.worldgen.hexmap import hex_distance
 from app.worldgen.schemas import LooseEnum, Short, Text
 
-RECENT_MESSAGES = 10  # kept word for word in the prompt
-SUMMARIZE_AFTER = (
-    18  # unsummarized messages before older ones are folded into the summary
-)
+RECENT_MESSAGES = 8  # story lines (player, DM, companions) kept word for word in the prompt
+SUMMARIZE_AFTER = 14  # story lines not yet in the journal before the older ones are noted down
+NOTES_LIMIT = 1800  # characters of journal notes before they're condensed into one summary
 MESSAGE_CHARS = 900
+# What counts as the story: lines people and the DM wrote. Game notices ride along in the
+# prompt but don't push the story out of it.
+STORY_KINDS = {"player", "dm", "companion", "camp", "chat"}
 ABILITY_NAMES = {
     "STR": "strength", "DEX": "dexterity", "CON": "constitution",
     "INT": "intelligence", "WIS": "wisdom", "CHA": "charisma",
@@ -89,6 +91,18 @@ class FoundItem(BaseModel):
     )
 
 
+class Find(BaseModel):
+    """Something the player finds in a scene. The game works out what kind of item it is
+    from its name (see ``items.guess_base``) and sets its numbers."""
+
+    name: Short = Field(
+        description="Says what it is, e.g. 'Grandmother's bone-handled knife'"
+    )
+    description: Text(300) = Field(
+        "", description="A sentence: look, history"
+    )
+
+
 class RepChange(BaseModel):
     who: Short = Field(description="Name of an established person, faction or town")
     change: ClampedInt(-3, 3, "-3 outraged, -1 annoyed, +1 pleased, +3 deeply grateful")
@@ -100,16 +114,16 @@ class CheckRequest(BaseModel):
         description="The skill (or plain ability) being tested"
     )
     dc: ClampedInt(
-        5, 25, "Difficulty: 5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard"
+        5, 25, "5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard"
     )
     reason: Short = Field(
-        description="What the roll decides, e.g. 'climb the slick wall'"
+        description="What it decides, e.g. 'climb the slick wall'"
     )
     mode: LooseEnum(RollMode) = Field(
-        description="advantage if circumstances help, disadvantage if they hinder"
+        description="advantage if things help, disadvantage if they hinder"
     )
     roller: Short = Field(
-        "", description="With several player heroes: the name of the hero who makes the attempt; else empty"
+        "", description="With several player heroes: who attempts it"
     )
 
 
@@ -119,9 +133,10 @@ class EnemySpec(BaseModel):
         description="minion: weak; standard: a fair fight; elite: dangerous; boss: deadly"
     )
     count: ClampedInt(1, 6)
-    description: Text(200)
-    attack_name: Short = Field(description="How it attacks, e.g. 'a rusty sabre'")
-    ranged: bool
+    # The game fills these from the region's own foes when the name matches one.
+    description: Text(200) = ""
+    attack_name: Short = Field("", description="How it attacks, e.g. 'a rusty sabre'")
+    ranged: bool = False
 
 
 class QuestSize(str, Enum):
@@ -138,9 +153,9 @@ class QuestOffer(BaseModel):
         min_length=1, max_length=3, description="1-3 concrete steps, in order"
     )
     size: LooseEnum(QuestSize) = Field(
-        description="small: an errand; medium: a day or two of danger; large: a major undertaking"
+        description="small errand, medium: days of danger, large: a major undertaking"
     )
-    where: Short = Field("", description="The town, place or region where the work is done, by name; empty if unsure")
+    where: Short = Field("", description="Where the work is done, by name")
 
 
 class QuestOutcome(str, Enum):
@@ -151,9 +166,9 @@ class QuestOutcome(str, Enum):
 
 class QuestUpdate(BaseModel):
     quest: Short = Field(description="The title of an ACTIVE QUEST")
-    step: ClampedInt(0, 3, "The number of the step finished in this scene, or 0")
+    step: ClampedInt(0, 3, "The step finished, or 0")
     outcome: LooseEnum(QuestOutcome) = Field(
-        description="step_done: one step finished; completed: the whole goal is done; failed: it can no longer be done"
+        description="completed only when the whole goal is done"
     )
 
 
@@ -163,68 +178,84 @@ class NewPerson(BaseModel):
     description: Text(240) = Field(description="One sentence: look and manner")
 
 
-class DMTurn(BaseModel):
+class Lenient(BaseModel):
+    """An answer whose lists are cut to size instead of refused: a fourth suggestion or a
+    third found item isn't worth asking the model again (each retry is a whole new call)."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _trim_lists(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        for name, field in cls.model_fields.items():
+            most = next((m.max_length for m in field.metadata if getattr(m, "max_length", None)), None)
+            if most and isinstance(out.get(name), list) and len(out[name]) > most:
+                out[name] = out[name][:most]
+        return out
+
+
+class DMTurn(Lenient):
     narration: Text(2500) = Field(
-        description="What happens next, in second person, 1-3 short paragraphs. End where the player decides."
-    )
-    needs_check: bool = Field(
-        description="True only if the player's action has an uncertain outcome right now"
+        description="Second person, 1-3 short paragraphs, ending where the player decides"
     )
     check: CheckRequest | None = Field(
-        None, description="The check to roll when needs_check is true; otherwise null"
+        None,
+        description="Only when an outcome is uncertain right now",
     )
-    start_combat: bool = Field(description="True only if a fight breaks out right now")
+    start_combat: bool = Field(False, description="True only if a fight breaks out right now")
     enemies: list[EnemySpec] = Field(
-        max_length=4, description="Who fights; empty unless start_combat"
+        default_factory=list, max_length=4, description="Only with start_combat"
     )
-    items_found: list[FoundItem] = Field(
+    items_found: list[Find] = Field(
+        default_factory=list,
         max_length=2,
-        description="Items the player actually picks up or is handed in this scene. Usually empty. No gold.",
+        description="Items the player really takes or is given. Rare. No gold",
     )
     reputation: list[RepChange] = Field(
+        default_factory=list,
         max_length=3,
-        description="People, factions or towns whose view of the player changed in this scene; usually empty",
-    )
-    names_used: list[Short] = Field(
-        max_length=6,
-        description="Established people, places and factions that appear in this narration",
+        description="Whose view of the player changed in this scene. Rare",
     )
     new_people: list[NewPerson] = Field(
         default_factory=list,
         max_length=2,
-        description="People given a name for the first time in this narration; usually empty",
+        description="People named for the first time here",
     )
     quest_offer: QuestOffer | None = Field(
         None,
-        description="Only when someone asks the player to take on a task in this scene; otherwise null",
+        description="Only when someone asks the player to take on a task",
     )
     quest_updates: list[QuestUpdate] = Field(
         default_factory=list,
         max_length=2,
-        description="Progress on ACTIVE QUESTS made in this scene; usually empty",
+        description="Progress on ACTIVE QUESTS made here",
     )
     suggestions: list[Short] = Field(
-        max_length=3,
-        description="2-3 short actions the player might take next, each a command that "
-        "names who or what, e.g. 'Ask the ferryman about the fog'",
+        default_factory=list,
+        max_length=2,
+        description="Next actions as commands naming who or what, e.g. 'Ask the ferryman about the fog'",
     )
 
-    @model_validator(mode="after")
-    def _check_when_needed(self) -> DMTurn:
-        # Only the decision the engine will use is required: a check when one is asked for.
-        if self.needs_check and self.check is None:
-            raise ValueError(
-                "needs_check is true, so check needs skill, dc, reason and mode"
-            )
-        if not self.needs_check:
-            self.check = None
-        return self
+    @model_validator(mode="before")
+    @classmethod
+    def _older_answers(cls, data: Any) -> Any:
+        # An answer that still says needs_check: false means no check, whatever else it holds.
+        if isinstance(data, dict) and data.get("needs_check") is False:
+            data = {**data, "check": None}
+        elif isinstance(data, dict) and data.get("needs_check") is True and not data.get("check"):
+            raise ValueError("needs_check is true, so check needs skill, dc, reason and mode")
+        return data
+
+    @property
+    def needs_check(self) -> bool:
+        return self.check is not None
 
 
 class CompanionReaction(BaseModel):
     who: Short = Field(description="The companion's name")
     says: Text(400) = Field(
-        description="What the companion says or does in this scene, in their voice; empty if quiet"
+        description="What they say or do, in their voice"
     )
     approval: ClampedInt(
         -3, 3, "How this scene sits with them: -3 appalled, 0 indifferent, +3 delighted"
@@ -232,7 +263,7 @@ class CompanionReaction(BaseModel):
     toward_other: ClampedInt(
         -3,
         3,
-        "With other companions: how this scene changed their view of the next one listed (-3 furious, +3 warmer); else 0",
+        "Their view of the next companion listed: -3 furious, +3 warmer",
     ) = 0
 
 
@@ -240,8 +271,9 @@ class PartyTurn(DMTurn):
     """A DM turn when companions travel with the player."""
 
     companions: list[CompanionReaction] = Field(
+        default_factory=list,
         max_length=3,
-        description="One reaction per companion, judged by their likes, dislikes, alignment and goal",
+        description="Each companion the scene touches, judged by their likes, dislikes and goal",
     )
 
 
@@ -256,16 +288,15 @@ class Outcome(BaseModel):
         max_length=3,
         description="People, factions or towns whose view of the player changed; usually empty",
     )
-    names_used: list[Short] = Field(max_length=6)
     new_people: list[NewPerson] = Field(
         default_factory=list,
         max_length=2,
-        description="People given a name for the first time in this narration; usually empty",
+        description="People named for the first time here",
     )
     quest_updates: list[QuestUpdate] = Field(
         default_factory=list,
         max_length=2,
-        description="Progress on ACTIVE QUESTS made in this scene; usually empty",
+        description="Progress on ACTIVE QUESTS made here",
     )
     suggestions: list[Short] = Field(
         max_length=3,
@@ -278,13 +309,12 @@ class PartyOutcome(Outcome):
     companions: list[CompanionReaction] = Field(max_length=3)
 
 
-class Scene(BaseModel):
+class Scene(Lenient):
     """Narration of something the game already set up, such as an ambush."""
 
     narration: Text(1500) = Field(
         description="1-2 short paragraphs, second person. End as the action begins."
     )
-    names_used: list[Short] = Field(max_length=6)
 
 
 class RoundLine(BaseModel):
@@ -293,7 +323,7 @@ class RoundLine(BaseModel):
     narration: Text(400) = Field(description="One or two vivid sentences, second person, no numbers")
 
 
-class Aftermath(BaseModel):
+class Aftermath(Lenient):
     """After a fight: the game has already settled XP, gold and loot."""
 
     narration: Text(1200) = Field(
@@ -303,7 +333,6 @@ class Aftermath(BaseModel):
         max_length=2,
         description="People, factions or towns whose view of the player changed; usually empty",
     )
-    names_used: list[Short] = Field(max_length=6)
     quest_updates: list[QuestUpdate] = Field(
         default_factory=list,
         max_length=2,
@@ -315,7 +344,7 @@ class PartyAftermath(Aftermath):
     companions: list[CompanionReaction] = Field(max_length=3)
 
 
-class CampScene(BaseModel):
+class CampScene(Lenient):
     """A quiet talk at camp during a long rest."""
 
     narration: Text(1500) = Field(
@@ -334,9 +363,7 @@ class ShopSpecials(BaseModel):
 
 
 class StorySummary(BaseModel):
-    summary: Text(2200) = Field(
-        description="The story so far: key events, promises, enemies, clues, in past tense"
-    )
+    summary: Text(2200) = Field(description="Factual notes in past tense")
 
 
 # ---- context -----------------------------------------------------------------
@@ -357,11 +384,11 @@ def system_prompt(store: WorldStore) -> str:
         "narration that reacts to what the player does and keeps the world consistent with the facts given. "
         "Play every non-player character with their own wants and voice; reveal secrets only when earned.\n"
         "RULES YOU MUST FOLLOW:\n"
-        "- Never decide the result of an uncertain action yourself. Set needs_check and describe the attempt, "
+        "- Never decide the result of an uncertain action yourself. Fill check and describe the attempt, "
         "stopping before the outcome. The game rolls the dice.\n"
         "- Never roll dice, state hit points, deal damage numbers, or hand out gold. The game does that.\n"
-        "- List an item in items_found only when the player really takes or is given it; pick the closest kind and "
-        "the game sets its stats. Shops and prices are run by the game: describe them, don't name prices.\n"
+        "- List an item in items_found only when the player really takes or is given it; name it so it's clear "
+        "what it is, and the game sets its stats. Shops and prices are run by the game: describe them, don't name prices.\n"
         "- When the player's deeds change how a person, faction or town sees them, list it in reputation. Respect the "
         "STANDING notes: people who dislike the player act like it. WORLD NEWS happened off-screen: people may "
         "mention it, and it stays true (the dead stay dead, a ruined town stays ruined).\n"
@@ -373,7 +400,7 @@ def system_prompt(store: WorldStore) -> str:
         "- Never speak or act for the player character beyond what they said they do.\n"
         "- Keep it short: 1-3 paragraphs. End at a point where the player can act.\n"
         f"- {RULESET_NOTES.get(ruleset, RULESET_NOTES['5e_like'])}\n"
-        f"Content rating: {settings.get('content_rating', 'teen')}. Reply with one JSON object matching the schema.\n\n"
+        f"Content rating: {settings.get('content_rating', 'teen')}. Reply with one JSON object in the answer format below.\n\n"
         f"WORLD: {ov.get('name', 'Unnamed')} - {ov.get('tagline', '')}\n"
         f"Genre {settings.get('genre', 'fantasy')}, tone {settings.get('tone', '')}, magic {settings.get('magic_level', '')}, "
         f"technology {settings.get('tech_level', '')}.\n{(ov.get('premise') or '')[:700]}"
@@ -544,6 +571,42 @@ def fellow_brief(c: dict[str, Any]) -> str:
     return character_brief(c).replace("PLAYER CHARACTER:", "ANOTHER PLAYER'S HERO:", 1)
 
 
+def worth_telling(m: dict[str, Any]) -> bool:
+    """Whether a log line belongs in what the DM reads. Every blow of a fight is in the log
+    for the player, but the DM only needs that a fight began and how it ended (the end line
+    already says who won and what was taken); codex notices it doesn't need at all."""
+    kind = m["kind"]
+    if kind == "discovery":
+        return False
+    if kind == "combat":
+        return (m.get("data") or {}).get("event") in ("start", "end")
+    return True
+
+
+def recent_lines(store: WorldStore, after: int) -> list[dict[str, Any]]:
+    """The log since the journal's last note, with the game's notices but not the
+    play-by-play of fights. The journal catches up in the background once more than
+    ``SUMMARIZE_AFTER`` story lines are waiting, so this is normally 8 to 14 of them; if
+    the journal has fallen behind (the model was away), only the latest are kept."""
+    lines = [m for m in store.list_messages(after_id=after, limit=300) if worth_telling(m)]
+    story = [i for i, m in enumerate(lines) if m["kind"] in STORY_KINDS]
+    most = SUMMARIZE_AFTER + 6
+    if len(story) > most:
+        lines = lines[story[-most] :]
+    return lines
+
+
+def people_met(store: WorldStore, limit: int = 8) -> str:
+    """The game's own record of who the player has met in play, newest first, so the DM
+    keeps names and roles straight without the journal having to carry them."""
+    met = [n for n in store.list_entities("npc") if n["data"].get("met_in_play")]
+    if not met:
+        return ""
+    met.sort(key=lambda n: int(n["data"].get("met_day") or 0), reverse=True)
+    names = [f"{n['name']} ({n['data'].get('occupation') or 'stranger'})" for n in met[:limit]]
+    return "PEOPLE MET: " + ", ".join(names)
+
+
 def build_messages(
     store: WorldStore,
     character: dict[str, Any],
@@ -553,7 +616,7 @@ def build_messages(
 ) -> list[dict[str, str]]:
     summary = store.get_meta("summary") or {}
     after = int(summary.get("upto_id", 0))
-    recent = store.list_messages(after_id=after, limit=RECENT_MESSAGES)
+    recent = recent_lines(store, after)
     from app.play import clock as clk
 
     now = clk.read(store)
@@ -571,6 +634,7 @@ def build_messages(
             *[fellow_brief(f) for f in fellows],
             quest_brief(store),
             *[companion_text(c, companions) for c in companions or []],
+            people_met(store),
             f"STORY SO FAR:\n{summary['text']}" if summary.get("text") else "",
             "RECENT EVENTS:\n" + "\n".join(_message_line(m) for m in recent)
             if recent
@@ -665,29 +729,53 @@ async def dm_aftermath(
 
 
 async def maybe_summarize(llm: LLMService, store: WorldStore) -> bool:
-    """Fold older messages into the rolling summary once enough have piled up."""
+    """Note older events in the campaign journal once enough story has piled up.
+
+    The model writes a few sentences about just the new events, which are added to the
+    journal; only when the notes grow long does it condense them into one summary. Quests,
+    people met, reputation and items are kept by the game itself, so the journal is about
+    the story: what happened, who said what, what was promised.
+    """
     summary = store.get_meta("summary") or {}
     after = int(summary.get("upto_id", 0))
     pending = store.list_messages(after_id=after, limit=500)
-    if len(pending) <= SUMMARIZE_AFTER:
+    story = [m for m in pending if m["kind"] in STORY_KINDS]
+    if len(story) <= SUMMARIZE_AFTER:
         return False
-    fold = pending[: len(pending) - RECENT_MESSAGES]
-    log = "\n".join(_message_line(m)[:500] for m in fold)
+    keep_from = story[-RECENT_MESSAGES]["id"]
+    fold = [m for m in pending if m["id"] < keep_from]
+    log = "\n".join(_message_line(m)[:500] for m in fold if worth_telling(m))
+    system = (
+        "You keep the campaign journal for a tabletop game. Write compact, factual notes in past tense. "
+        "Reply with one JSON object matching the schema."
+    )
     messages = [
-        {
-            "role": "system",
-            "content": "You keep the campaign journal for a tabletop game. Write a compact, factual summary. "
-            "Reply with one JSON object matching the schema.",
-        },
+        {"role": "system", "content": system},
         {
             "role": "user",
-            "content": f"SUMMARY SO FAR:\n{summary.get('text') or '(none)'}\n\nNEW EVENTS:\n{log}\n\n"
-            "TASK: Rewrite the summary to include the new events. Keep names, promises, debts, enemies, clues "
-            "and unfinished business. Under 300 words.",
+            "content": f"JOURNAL SO FAR:\n{summary.get('text') or '(none)'}\n\nNEW EVENTS:\n{log}\n\n"
+            "TASK: Write 2-4 sentences (under 80 words) noting only the NEW events: what happened, who was "
+            "involved, promises, debts, enemies made, clues and unfinished business. Don't repeat the journal.",
         },
     ]
     result = await llm.generate_json("dm", StorySummary, messages, temperature=0.3)
-    store.set_meta("summary", {"text": result.summary, "upto_id": fold[-1]["id"]})
+    text = "\n".join(x for x in ((summary.get("text") or "").strip(), result.summary.strip()) if x)
+    if len(text) > NOTES_LIMIT:
+        condensed = await llm.generate_json(
+            "dm",
+            StorySummary,
+            [
+                {"role": "system", "content": system},
+                {
+                    "role": "user",
+                    "content": f"JOURNAL:\n{text}\n\nTASK: Condense the journal into one summary of the story so "
+                    "far. Keep names, promises, debts, enemies, clues and unfinished business. Under 250 words.",
+                },
+            ],
+            temperature=0.3,
+        )
+        text = condensed.summary.strip()
+    store.set_meta("summary", {"text": text, "upto_id": fold[-1]["id"]})
     return True
 
 

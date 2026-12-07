@@ -8,6 +8,7 @@ the scene. State lives in the world's database (meta ``play``, ``party``, ``cloc
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import random
 import re
@@ -359,8 +360,8 @@ def _apply_turn(
         data["check"] = play["pending_check"]
     store.add_message("dm", turn.narration, data, play["turn"])
     _meet(store, play, character, turn.new_people)
-    discover(store, turn.names_used, turn.narration, play["turn"])
-    play["suggestions"] = [s for s in turn.suggestions if s][:3]
+    discover(store, [], turn.narration, play["turn"])
+    play["suggestions"] = suggest(store, character, turn.suggestions)
     _take_items(store, play, character, turn.items_found, "found")
     _react(store, play, getattr(turn, "companions", None))
     _reputation(store, play, turn.reputation)
@@ -373,11 +374,57 @@ def _apply_turn(
         and turn.enemies
         and not play["pending_check"]
     ):
-        specs = [e.model_dump(mode="json") for e in turn.enemies]
+        specs = foe_specs(store, [e.model_dump(mode="json") for e in turn.enemies])
         fight = _new_fight(store, play, character, specs, dice)
         _open_fight(store, play, character, fight)
         return fight
     return None
+
+
+def foe_specs(store: WorldStore, specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fill in what the DM left out about its foes: a foe the world already knows (one of
+    a region's) brings its own attack, range and look; others get plain defaults."""
+    known = [f for r in store.list_entities("region") for f in r["data"].get("foes") or [] if f.get("name")]
+    matcher = NameMatcher({f["name"]: str(i) for i, f in enumerate(known)})
+    out = []
+    for spec in specs:
+        hit = matcher.match(spec.get("name"))
+        foe = known[int(hit)] if hit is not None else {}
+        out.append(
+            {
+                **spec,
+                "attack_name": spec.get("attack_name") or foe.get("attack_name") or "an attack",
+                "ranged": bool(spec.get("ranged") or foe.get("ranged")),
+                "description": spec.get("description") or foe.get("description") or "",
+            }
+        )
+    return out
+
+
+def suggest(store: WorldStore, character: dict[str, Any], from_dm: list[str]) -> list[str]:
+    """The action chips: the DM's two, plus one from the game's own records, so the player
+    always has a lead to follow (an active quest's place, or someone to talk to here)."""
+    chips = [s.strip() for s in from_dm if s and s.strip()][:2]
+    extra = ""
+    here = (character.get("location") or {}).get("settlement_id")
+    for q in qst.active(store):
+        marker = q.get("marker") or {}
+        place = marker.get("place")
+        if place and marker.get("hex") != (character.get("location") or {}).get("hex"):
+            extra = f"Head for {place} ({q['title']})"
+            break
+    if not extra and here:
+        people = [
+            n["name"]
+            for n in store.list_entities("npc")
+            if n["data"].get("settlement_id") == here and n["data"].get("status") != "dead"
+        ]
+        if people:
+            turn = int((get_play(store) or {}).get("turn", 0))
+            extra = f"Talk to {people[turn % len(people)]}"
+    if extra and not any(extra.split(" (")[0].lower() in c.lower() for c in chips):
+        chips.append(extra)
+    return chips[:3]
 
 
 def _roller(store: WorldStore, character: dict[str, Any], name: str) -> dict[str, Any]:
@@ -535,7 +582,8 @@ def _take_items(
     """Add items the DM described, with stats from the item rules. Returns what was added."""
     added = []
     for i, f in enumerate(found[:2]):
-        base = f.base.value
+        kind = getattr(f, "base", None)
+        base = kind.value if kind is not None else itm.guess_base(f.name, f.description)
         rarity = (rarities or [])[i] if rarities and i < len(rarities) else "common"
         if source == "found" and itm.BASES[base]["price"] > FIND_PRICE_LIMIT:
             continue
@@ -963,7 +1011,7 @@ async def _end_combat(
         log.warning("The DM couldn't narrate the aftermath", exc_info=True)
         return
     store.add_message("dm", outcome.narration, {}, play["turn"])
-    discover(store, outcome.names_used, outcome.narration, play["turn"])
+    discover(store, [], outcome.narration, play["turn"])
     _react(store, play, getattr(outcome, "companions", None))
     _reputation(store, play, outcome.reputation)
     _quest_progress(store, play, character, outcome.quest_updates)
@@ -974,11 +1022,46 @@ async def _finish(
 ) -> dict[str, Any]:
     _save_character(store, character)
     store.set_meta("play", play)
-    try:
-        await maybe_summarize(llm, store)
-    except Exception:  # a failed summary must not lose the turn; it's retried next time
-        log.warning("Couldn't update the story summary", exc_info=True)
+    journal_later(llm, store)
     return view(store)
+
+
+# Journal notes being written right now, one per adventure, so a quick second turn doesn't
+# start another over the same events.
+_journaling: dict[tuple[str, str], asyncio.Task] = {}
+
+
+def journal_later(llm: LLMService, store: WorldStore) -> asyncio.Task | None:
+    """Bring the campaign journal up to date after the turn is answered, not before.
+
+    The player reads and types while it's written; their next turn just starts from the
+    notes as they stand. A failure is logged and tried again after a later turn.
+    """
+    key = (str(store.path), ADVENTURE.get())
+    running = _journaling.get(key)
+    if running and not running.done():
+        return None
+
+    async def run() -> None:
+        try:
+            await maybe_summarize(llm, store)
+        except Exception:  # noqa: BLE001 - a failed note must never touch the game
+            log.warning("Couldn't update the story summary", exc_info=True)
+        finally:
+            _journaling.pop(key, None)
+
+    try:
+        task = asyncio.get_running_loop().create_task(run())  # copies the adventure context
+    except RuntimeError:  # no event loop (a plain function call in a script)
+        return None
+    _journaling[key] = task
+    return task
+
+
+async def journal_settled() -> None:
+    """Wait for journal notes still being written (for tests and scripts)."""
+    while _journaling:
+        await asyncio.gather(*list(_journaling.values()), return_exceptions=True)
 
 
 # ---- player actions --------------------------------------------------------------
@@ -1021,7 +1104,7 @@ async def act(
         task = (
             f"The players act together this turn:\n{said}\n"
             + power_note
-            + "Respond as the DM to all of them in one scene. If an outcome is uncertain, set needs_check for the "
+            + "Respond as the DM to all of them in one scene. If an outcome is uncertain, fill check for the "
             "most important attempt (name who makes it in check.roller) and stop before its result."
         )
     else:
@@ -1029,7 +1112,7 @@ async def act(
         task = (
             f'The player says: "{text}"\n'
             + power_note
-            + "Respond as the DM. If the outcome is uncertain, set needs_check and stop before the result."
+            + "Respond as the DM. If the outcome is uncertain, fill check and stop before the result."
         )
     if play.get("pending_check"):
         task += f" (They chose not to attempt: {play['pending_check']['reason']}.)"
@@ -1450,7 +1533,7 @@ async def travel(
         try:
             scene = await dm_scene(llm, store, character, end, task)
             store.add_message("dm", scene.narration, {}, play["turn"])
-            discover(store, scene.names_used, scene.narration, play["turn"])
+            discover(store, [], scene.narration, play["turn"])
         except LLMError:
             log.warning("The DM couldn't describe the ambush", exc_info=True)
         play["pending_check"] = None
