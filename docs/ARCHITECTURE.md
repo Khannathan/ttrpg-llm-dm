@@ -134,6 +134,17 @@ context. Code steps follow:
   and a codex entry is written. Spells and abilities come later from the balance
   templates (`powers.py`), so written features are story, not numbers. The class is
   marked `created_by: "player"`: later heroes can pick it, companions never do.
+- **Ability book** (`app/characters/book.py`, `app/api/classes.py`, `AbilityBook.tsx`):
+  every spell and ability of a class, locked ones too, with the numbers the game would
+  use (for a reference hero of that level with 16 in the key ability). Shown on the
+  character sheet and on a class in the Edit tab; "Write them now" generates a class's
+  list before any hero is made. "Review and tweak" edits the list: name, flavour, level,
+  effect, tier, area, condition, add or remove, or ask the DM for a new list. `check`
+  holds tweaks to the generator's curve (tier cap per level, an at-will attack at level
+  1, a level 1 spell for full casters, stun only from tier 2, conditions only on damage,
+  12 at most) and the code still sets every number. Saving logs an editor edit (so it
+  can be undone) and refreshes every hero and companion of the class; it's refused
+  mid-fight.
 - Rolled abilities are rolled by the server and stored under a roll id; a character
   using `method = roll` must use exactly those values, and each roll can be used once.
 - Characters live in the `characters` table with an `owner` (`player` now; `ai` for

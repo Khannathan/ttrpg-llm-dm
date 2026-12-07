@@ -2844,3 +2844,65 @@ button.combatant[aria-pressed="true"] {
 .all-clear {
   color: #8fc79a;
 }
+
+/* ---- a class's ability book ---- */
+.book-fold {
+  margin: 0.6rem 0 1.2rem;
+}
+.book-fold > summary {
+  cursor: pointer;
+  color: var(--brass);
+}
+.book-fold > summary:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+.book {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 0.6rem;
+}
+.book > .btn {
+  justify-self: start;
+}
+.book-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.book-list li {
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+/* Locked abilities read like a page you haven't reached yet: present, but faded. */
+.book-list li[data-locked] {
+  opacity: 0.62;
+}
+.book-list li[data-locked] .power-head strong {
+  font-weight: 500;
+}
+.book-edit-row {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.8rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.book-edit-row .link-btn {
+  justify-self: start;
+}
+.book-edit-row .field.narrow {
+  max-width: 7.5rem;
+}
+/* Save and any limit message stay in view while you scroll a long list. */
+.book-bar {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.7rem 0;
+  background: var(--table);
+  border-top: 1px solid var(--line);
+}
