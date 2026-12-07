@@ -150,6 +150,17 @@ class SwitchRequest(BaseModel):
     character_id: str
 
 
+def _alone(request: Request, world_id: str) -> bool:
+    """Is this player the only one in the world right now? (Only then may they skip time.)"""
+    app = _state(request)
+    me = (current_account(request) or {}).get("id")
+    here = set(app.events.watching(world_id))
+    for account in app.accounts.online(app.events.connected()):
+        if account["role"] == "host" or app.accounts.is_member(account["id"], world_id):
+            here.add(account["id"])
+    return not (here - {me})
+
+
 @router.post("/switch")
 def switch(world_id: str, body: SwitchRequest, request: Request) -> dict[str, Any]:
     """Play another of your heroes: their own adventure, where they left it."""
@@ -280,8 +291,10 @@ async def pass_time(world_id: str, body: PassTimeRequest, request: Request) -> d
     store = _ready(request, world_id)
     llm = _state(request).llm
 
+    alone = _alone(request, world_id)
+
     async def go() -> dict[str, Any]:
-        return await session.pass_time(llm, store, body.days)
+        return await session.pass_time(llm, store, body.days, alone=alone)
 
     return await _run(request, world_id, go, store, f"Passing {body.days} days")
 

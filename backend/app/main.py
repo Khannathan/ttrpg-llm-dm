@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import access, auth, characters, classes, editor, lore, play, saves, system, worlds
 from app.config import REPO_ROOT
 from app.state import AppState
+from app.ticker import Ticker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -24,7 +25,10 @@ UI_DIR = REPO_ROOT / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.app = AppState.create()
+    app.state.app.ticker = Ticker(app.state.app)
+    app.state.app.ticker.start()
     yield
+    await app.state.app.ticker.stop()
     await app.state.app.llm.aclose()
 
 

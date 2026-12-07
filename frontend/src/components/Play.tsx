@@ -1,6 +1,6 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, listen, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
+import { api, listen, type WorldClock, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
@@ -93,6 +93,16 @@ export function Play({ worldId }: { worldId: string }) {
       else if (e.kind === "live" && !mine)
         setOthers((o) => ({ who: e.who ?? o?.who ?? "Someone", text: same ? e.text ?? "" : "", waiting: o?.waiting ?? 0 }));
       else if (e.kind === "idle") setOthers(null);
+      else if (e.kind === "clock" && e.clock) {
+        const c = e.clock;
+        // A new day can bring news and a fresh long rest: reload; otherwise just move the hands.
+        if (e.new_day && !mine)
+          api
+            .play(worldId)
+            .then(setState)
+            .catch(() => {});
+        else setState((s) => (s ? { ...s, clock: c } : s));
+      }
       else if (e.kind === "changed" && e.by !== myId && !mine && (same || e.area === "characters"))
         api
           .play(worldId)
@@ -211,7 +221,7 @@ export function Play({ worldId }: { worldId: string }) {
   const worn = party.some((c) => worse(c));
   const shortLeft = state.short_rests_left ?? 2;
   const shortRestWhy = !shortLeft
-    ? { ok: false, text: "Two short rests a day; a long rest sets you right" }
+    ? { ok: false, text: "Two short rests a day; more when a new day comes (every real hour)" }
     : !party.some((c) => worse(c, true))
       ? { ok: false, text: "Nobody needs a breather" }
       : { ok: true, text: `An hour's breather: heal a little and refill technique pools (${shortLeft} left today)` };
@@ -342,6 +352,7 @@ export function Play({ worldId }: { worldId: string }) {
           worldId={worldId}
           pc={state.character}
           day={state.clock.day}
+          clock={state.clock}
           leveling={state.leveling}
           titles={state.titles ?? []}
           wanted={state.wanted ?? []}
@@ -432,9 +443,15 @@ export function Play({ worldId }: { worldId: string }) {
             </button>
             <button
               className="btn"
-              disabled={!!busy || !worn}
+              disabled={!!busy || !worn || state.long_rest_ready === false}
               onClick={() => run("Resting…", () => api.rest(worldId))}
-              title={worn ? "Sleep through the night: full HP, spells and pools" : "You're already rested"}
+              title={
+                state.long_rest_ready === false
+                  ? "One long rest a day. A new day comes every hour of real time."
+                  : worn
+                    ? "Sleep: full HP, spells and pools"
+                    : "You're already rested"
+              }
             >
               Take a long rest
             </button>
@@ -1070,6 +1087,7 @@ function CharacterPanel({
   worldId,
   pc,
   day,
+  clock,
   leveling,
   titles,
   wanted,
@@ -1077,13 +1095,17 @@ function CharacterPanel({
   worldId: string;
   pc: Character;
   day: number;
+  clock?: WorldClock;
   leveling: Leveling | null;
   titles: Title[];
   wanted: Wanted[];
 }) {
   return (
     <div className="pc-panel">
-      <div className="kind">Day {day}</div>
+      <div className="kind" title="The world's clock: a day passes for every hour of real time while anyone is here">
+        Day {day}
+        {clock?.part ? ` · ${clock.part}, ${clock.time}` : ""}
+      </div>
       <h2>
         <a href={`#/world/${worldId}/characters/${pc.id}`}>{pc.name}</a>
       </h2>

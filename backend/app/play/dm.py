@@ -516,15 +516,16 @@ def build_messages(
     summary = store.get_meta("summary") or {}
     after = int(summary.get("upto_id", 0))
     recent = store.list_messages(after_id=after, limit=RECENT_MESSAGES)
-    clock = store.get_meta("clock") or {"day": 1}
+    from app.play import clock as clk
+
+    now = clk.read(store)
     hooks = (store.get_meta("opening") or {}).get("hooks", [])
     hook_text = "; ".join(h["title"] for h in hooks)
     context = "\n\n".join(
         x
         for x in [
-            f"DAY {clock.get('day', 1)} of the adventure. Open leads: {hook_text}"
-            if hook_text
-            else "",
+            f"DAY {now['day']}, {now['part']} ({now['time']})."
+            + (f" Open leads: {hook_text}" if hook_text else ""),
             location_brief(store, hex_),
             character_brief(character),
             quest_brief(store),

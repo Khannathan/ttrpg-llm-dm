@@ -1,6 +1,7 @@
 """The living world: ticks on rest, wars, towns, news, the codex, and Pass time."""
 
 from conftest import as_hero
+from app.play import clock
 
 import random
 
@@ -165,16 +166,18 @@ def test_offscreen_fall_razes_towns_but_spares_the_player(game, monkeypatch):
     assert all(n["data"]["status"] == "dead" for n in dead)
 
 
-def test_long_rest_ticks_the_world(game):
+def test_the_clock_ticks_the_world(game):
     client, wid, pc, dm = game
     store = _start(client, wid, pc)
     _configure(store, world_pace="fast")
-    for _ in range(6):
-        state = client.post(f"/api/worlds/{wid}/play/rest").json()
+    ticker = client.app.state.app.ticker
+    for _ in range(6):  # six real hours, as the background clock would run them
+        ticker.run(wid, clock.REAL_SECONDS_PER_DAY)
+    state = client.get(f"/api/worlds/{wid}/play").json()
     assert state["clock"]["day"] == 7
     assert wld.state(store)["ticked_day"] == 7
     news = [m for m in state["messages"] if m["kind"] == "news"]
-    assert news and news[-1]["text"].startswith("While you rested")
+    assert news and news[-1]["text"].startswith("News of the world")
     board = client.get(f"/api/worlds/{wid}/play/world").json()
     assert board["news"] and board["day"] == 7 and board["settings"]["world_pace"] == "fast"
 

@@ -182,12 +182,12 @@ def danger_bonus(store: WorldStore) -> dict[str, int]:
 
 
 class _Tick:
-    def __init__(self, store: WorldStore, rng: random.Random, here_id: str | None, protected: set[str]):
+    def __init__(self, store: WorldStore, rng: random.Random, here: set[str], protected: set[str]):
         self.store = store
         self.rng = rng
         self.w = state(store)
         self.cfg = settings(store)
-        self.here = here_id
+        self.here = here  # towns a hero stands in: spared the worst
         self.protected = protected
         self.day = _day(store)
         self.items: list[dict[str, Any]] = []
@@ -364,7 +364,7 @@ class _Tick:
             elif (
                 self.cfg["offscreen_fall"]
                 and t["prosperity"] <= 1
-                and tid != self.here
+                and tid not in self.here
                 and self.rng.random() < RAZE_ODDS
             ):
                 self.raze(tid, win)
@@ -399,7 +399,7 @@ class _Tick:
                 self.kill(npc, f"in the fall of {self.name(tid)}")
 
     def maybe_die(self, tid: str, cause: str) -> None:
-        if not self.cfg["offscreen_fall"] or tid == self.here or self.rng.random() >= DEATH_ODDS:
+        if not self.cfg["offscreen_fall"] or tid in self.here or self.rng.random() >= DEATH_ODDS:
             return
         people = [
             n
@@ -430,10 +430,12 @@ def tick(
     days: int = 1,
     here_id: str | None = None,
     protected: set[str] | None = None,
+    here_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Advance the world by some days (the clock itself is moved by the caller). Returns the news."""
     rng = rng or random.Random()
-    t = _Tick(store, rng, here_id, protected or set())
+    here = set(here_ids or ()) | ({here_id} if here_id else set())
+    t = _Tick(store, rng, here, protected or set())
     start = t.day - days + 1
     for d in range(days):
         t.day = start + d
