@@ -315,7 +315,7 @@ async def act(world_id: str, body: ActRequest, request: Request) -> dict[str, An
         )
     play = store.get_meta("play") or {}
     if play.get("mode") == "combat":
-        raise HTTPException(400, "You're in a fight: attack, dodge or flee")
+        raise HTTPException(400, session.fight_busy(play))
     hero = store.get_character(hero_id) or {}
     hub = _state(request).events
     g = _gathering.get(key)
@@ -500,6 +500,24 @@ async def combat(
         lambda: session.combat_action(
             llm, dice, store, body.action, body.target_id, body.ability_id
         ),
+    )
+
+
+class CardMove(BaseModel):
+    move: Literal["play", "end", "flee", "surrender", "belt"]
+    uid: str | None = None  # the card, for "play"
+    target_id: str | None = None
+    index: int | None = None  # the belt slot, for "belt"
+
+
+@router.post("/cards")
+async def cards(world_id: str, body: CardMove, request: Request) -> dict[str, Any]:
+    """A move in a card fight."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request,
+        world_id,
+        lambda: session.card_action(llm, dice, store, body.move, body.uid, body.target_id, body.index),
     )
 
 
@@ -833,7 +851,7 @@ def _arm_turn_timer(app, world_id: str, adventure: str, store, present: set[str]
         old.cancel()
     play = store.get_meta("play") or {}
     fight = play.get("combat")
-    if play.get("mode") != "combat" or not fight or fight.get("status") != "active":
+    if play.get("mode") != "combat" or not fight or fight.get("status") != "active" or fight.get("kind") == "cards":
         if play.get("loot"):
             _turn_timers[key] = asyncio.create_task(_settle_later(app, world_id, adventure, store, present))
         return

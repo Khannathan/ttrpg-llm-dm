@@ -46,6 +46,7 @@ export interface WorldSettings {
   offscreen_fall?: boolean;
   skills?: "standard" | "generated";
   skill_pace?: number;
+  combat?: "classic" | "cards";
 }
 
 export interface Overview {
@@ -538,6 +539,75 @@ export interface CombatState {
   combatants: Combatant[];
 }
 
+/** A status on someone in a card fight: stacks and what it does. */
+export interface CardStatus {
+  name: string;
+  stacks: number;
+  text: string;
+}
+
+export interface CardIntent {
+  kind: string;
+  amount?: number;
+  target?: string;
+  status?: string;
+  stacks?: number;
+}
+
+/** A card in this player's hand, with whether it can be played now and at whom. */
+export interface HandCard extends GameCard {
+  uid: string;
+  playable: boolean;
+  why: string;
+  targets: string[];
+  powered: boolean;
+}
+
+export interface CardFighter {
+  id: string;
+  name: string;
+  side: "party" | "foe";
+  hp: number;
+  max_hp: number;
+  guard: number;
+  ward: number;
+  row: "front" | "back";
+  out: string;
+  statuses: CardStatus[];
+  // foes
+  threat?: string;
+  intent?: CardIntent | null;
+  intent_text?: string;
+  shaken?: boolean;
+  // heroes
+  controlled?: "player" | "ai";
+  character_id?: string | null;
+  actions?: number;
+  ready?: boolean;
+  hand_size?: number;
+  draw_size?: number;
+  discard_size?: number;
+  faded_size?: number;
+  belt?: { item_id: string; name: string; heal: number }[];
+  hand?: HandCard[];
+  resources?: Resources;
+}
+
+/** A card fight as this player sees it. */
+export interface CardFightState {
+  id: string;
+  kind: "cards";
+  round: number;
+  status: "active" | "victory" | "defeat" | "fled";
+  shaken: boolean;
+  difficulty: Difficulty;
+  xp: number;
+  me: string | null;
+  fighters: CardFighter[];
+}
+
+export type CardMoveKind = "play" | "end" | "flee" | "surrender" | "belt";
+
 export interface LootShare {
   id: string;
   item: Item;
@@ -613,7 +683,7 @@ export interface PlayState {
     loot?: LootShare[];
   } | null;
   character: (Character & { class_role?: string }) | null;
-  combat: CombatState | null;
+  combat: CombatState | CardFightState | null;
   companions: Character[];
   candidate: Character | null;
   party: { hex: [number, number] } | null;
@@ -866,7 +936,7 @@ export const editor = {
   links: (w: string) => call<LinkIssue[]>(`/api/worlds/${w}/editor/links`),
   fix: (w: string, issueId: string, choice: number) =>
     call<LinkIssue[]>(`/api/worlds/${w}/editor/links/fix`, { method: "POST", ...json({ issue_id: issueId, choice }) }),
-  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) =>
+  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number; combat?: "classic" | "cards" }) =>
     call<WorldSettings>(`/api/worlds/${w}/settings`, { method: "PATCH", ...json(changes) }),
   exportUrl: (w: string) => `/api/worlds/${w}/export`,
   importWorld: (file: File) =>
@@ -978,6 +1048,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action, target_id: targetId ?? null, ability_id: abilityId ?? null }),
     }),
+  cardMove: (worldId: string, move: CardMoveKind, opts: { uid?: string; target_id?: string | null; index?: number } = {}) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/cards`, { method: "POST", body: JSON.stringify({ move, ...opts }) }),
   combatOrder: (worldId: string, allyId: string, order: CompanionOrder, targetId?: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/combat/order`, {
       method: "POST",

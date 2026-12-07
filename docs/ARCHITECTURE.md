@@ -699,3 +699,20 @@ rebuilds the cards gear, role and known abilities give, each with a stable `id`
 `left_out` ids; `build_deck` is the active deck (12-25 cards). `catalog.card_text` writes a
 card's rules in words. `GET /api/worlds/{w}/characters/{id}/deck` (`deck_view`) feeds the
 read-only Deck section on the character sheet (`Deck.tsx`).
+
+Stage 3 (card fights in play): world setting `combat` ("classic" | "cards", world creation
+and Edit > World settings). Changing it runs `cards.style.apply(store)`, which moves every
+hero and companion onto that style's HP scale; new heroes are fitted by `style.fit` when made.
+In a "cards" world, `session._new_fight` starts `_new_card_fight` (heroes pc, pc2..., allies
+ally1...; sheets fitted first) and `play["combat"]` holds the engine's battle dict with
+`kind: "cards"`. `cards.fight.CardFight` wraps it with the few fields the session's shared
+code reads (status, round, log, xp, seats), and `fight.describe` writes each log entry as one
+story line (messages carry `data.cards`). `POST /api/worlds/{w}/play/cards`
+{move: play|end|flee|surrender|belt, uid, target_id, index} → `session.card_action`; flee
+adds the best of Athletics/Acrobatics, surrender the best of Persuasion/Intimidation. After
+each move `_after_cards` writes the log, copies HP (÷ `card_factor`), resources and belt use
+back to sheets (`_sync_cards`), and ends the fight the classic way (XP, loot, DM aftermath).
+The classic combat endpoints refuse card fights. The UI's `CardBattle.tsx` sits in the main
+column under the story: foe rows with intents, the party, Actions, piles, the hand (click a
+card; cards with several possible targets then ask for one), belt, End turn, Flee and Demand
+surrender (only once foes waver). The turn timer for card fights comes with stage 6.
