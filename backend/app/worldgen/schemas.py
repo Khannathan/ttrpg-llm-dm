@@ -9,9 +9,9 @@ race) are matched up afterwards by the pipeline.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.domain import Ability, Alignment, ClampedInt
 
@@ -119,6 +119,13 @@ class Trait(BaseModel):
     description: Text(400)
 
 
+class Feature(BaseModel):
+    """A class feature, kept to one line: the class's abilities carry the detail."""
+
+    name: Short
+    description: Text(200) = Field(description="One sentence, under 120 characters: what it lets them do")
+
+
 class Race(BaseModel):
     """A people. The model invents who they are; the game turns the choices below into
     numbers with a tested template (see app/rules/templates.py)."""
@@ -137,6 +144,11 @@ class Race(BaseModel):
     traits: list[Trait] = Field(min_length=1, max_length=3)
     typical_alignment: AlignmentField
     playable: bool = Field(description="Can the player choose this race?")
+    sample_names: list[Short] = Field(
+        default_factory=list,
+        max_length=4,
+        description="3-4 typical personal names; the game makes more in the same style",
+    )
 
 
 class RaceList(BaseModel):
@@ -181,11 +193,18 @@ class CharClass(BaseModel):
         description="One or two words for the inner reserve their combat techniques draw on "
         "(like Grit, Ki or Fury); empty for pure spellcasters",
     )
-    features: list[Trait] = Field(
+    features: list[Feature] = Field(
         min_length=2,
-        max_length=4,
-        description="Signature features gained at levels 1-3",
+        max_length=3,
+        description="2-3 signature features gained at levels 1-3",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _three_features(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("features"), list):
+            return {**data, "features": data["features"][:3]}  # a fourth isn't worth a retry
+        return data
 
 
 class ClassList(BaseModel):

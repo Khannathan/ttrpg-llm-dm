@@ -46,6 +46,7 @@ from app.rules import items as itm
 from app.rules import leveling as lvl
 from app.rules.dice import Dice
 from app.storage.world_store import ADVENTURE, WorldStore
+from app.worldgen import people as ppl
 from app.worldgen.pipeline import NameMatcher
 
 log = logging.getLogger(__name__)
@@ -1126,6 +1127,7 @@ async def act(
     if play["mode"] == "combat":
         raise PlayError("You're in a fight: attack, dodge or flee")
     await _ensure_powers(llm, store, play, character)
+    await ppl.ensure(llm, store, (character.get("location") or {}).get("settlement_id"))
     text = text.strip()
     if group and len(group) > 1:
         said = "\n".join(f'- {g["name"]}: "{g["text"].strip()}"' for g in group)
@@ -1574,6 +1576,8 @@ async def travel(
             await _end_combat(llm, store, play, character, fight, dice)
         return await _finish(llm, store, play, character)
 
+    if settlement and not shut:  # a town first visited gets its people now
+        await ppl.ensure(llm, store, settlement["id"])
     # No ambush. The game tells the road itself; the DM writes only a first arrival somewhere
     # with a name, in the short scene format. The player's next action gets the full DM.
     if first_visit:

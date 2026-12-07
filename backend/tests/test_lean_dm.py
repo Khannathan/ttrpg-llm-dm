@@ -101,7 +101,9 @@ def test_the_game_adds_a_lead_to_the_dms_suggestions(game):  # noqa: F811
     dm.turns.append(quiet_turn("The inn is warm.", suggestions=["Order a drink", "Listen to the bard", "A third one"]))
     state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I look around"}).json()
     chips = state["play"]["suggestions"]
-    assert chips == ["Order a drink", "Listen to the bard", "Talk to Old Hessa"]  # the DM's two, and someone who lives here
+    locals_ = {n["name"] for n in store.list_entities("npc") if n["data"].get("settlement_id") == town}
+    assert chips[:2] == ["Order a drink", "Listen to the bard"]  # the DM's two,
+    assert chips[2].startswith("Talk to ") and chips[2][8:] in locals_  # and someone who lives here
 
 
 # ---- what the DM reads -----------------------------------------------------------------------

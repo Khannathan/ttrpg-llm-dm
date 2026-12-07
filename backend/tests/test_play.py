@@ -365,13 +365,15 @@ def test_rest_heals_once_a_day(game):
 def test_the_dm_reveals_codex_entries(game):
     client, wid, pc, dm = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    hidden = [
-        e
-        for e in client.get(f"/api/worlds/{wid}/entities").json()
-        if e["kind"] == "npc"
-    ]
+    from app.main import app
+
+    store = app.state.app.worlds.open(wid)
+    away = next(t for t in store.list_entities("settlement") if t["data"].get("npcs_pending"))
+    npc_id = store.put_entity("npc", "Quillon Darrow", {"occupation": "ferryman", "settlement_id": away["id"]})
+    store.add_lore("Quillon Darrow", "npc", "A ferryman.", entity_id=npc_id, discovered=False)
     lore = {e["title"] for e in client.get(f"/api/worlds/{wid}/lore").json()}
-    npc = next(e for e in hidden if e["name"] not in lore)
+    assert "Quillon Darrow" not in lore
+    npc = {"name": "Quillon Darrow"}
     dm.turns.append(
         quiet_turn(f"{npc['name']} waves at you.", names_used=[npc["name"]])
     )
