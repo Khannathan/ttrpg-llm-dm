@@ -112,6 +112,17 @@ export interface Entity {
   image_path: string | null;
 }
 
+/** A class the player is making for their hero: the same fields the world's classes have. */
+export interface ClassForm {
+  name: string;
+  description: string;
+  role: string;
+  key_ability: string;
+  uses_magic: boolean;
+  magic_source: string;
+  features: { name: string; description: string }[];
+}
+
 export interface LoreEntry {
   id: string;
   title: string;
@@ -686,6 +697,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(req),
     }),
+  draftClass: (worldId: string, concept: string) =>
+    call<{ form: ClassForm }>(`/api/worlds/${worldId}/classes/draft`, { method: "POST", body: JSON.stringify({ concept }) }),
+  createClass: (worldId: string, form: ClassForm) =>
+    call<Entity>(`/api/worlds/${worldId}/classes`, { method: "POST", body: JSON.stringify({ form }) }),
   createCharacter: (worldId: string, choices: CharacterChoices) =>
     call<Character>(`/api/worlds/${worldId}/characters`, { method: "POST", body: JSON.stringify(choices) }),
   characters: (worldId: string) => call<Character[]>(`/api/worlds/${worldId}/characters`),
