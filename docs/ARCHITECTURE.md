@@ -30,6 +30,7 @@ backend/app/
   play/
     dm.py              the DM's prompt, context builder, reply schema, rolling summary
     combat.py          turn-based combat: threat tiers -> stat blocks, budget, initiative, attacks
+    cards/             card fights (being built; not wired into play yet): see "Card fights"
     travel.py          routes over the stored map, days on the road, encounters, fog reveal
     narrate.py         lines the game writes itself: return trips, ordinary fight endings
     board.py           each settlement's notice board: code-made bounties, deliveries, errands
@@ -652,3 +653,38 @@ members/{account}/kick` (host) ends the account's sessions (`Accounts.send_home`
 publishes "kicked", which reloads that player's page to the login. `PUT skills/names` (host)
 renames skills (world meta `skill_names`); `skill_pace` joined the editor's settable settings.
 
+
+## Card fights (stage 1 of the card-battler rework)
+
+Plan: https://claude.ai/artifact/UBfLy2PX7d7CyFFLDa179P. Stage 1 is the engine only; play
+still uses `combat.py` until later stages wire cards in. When cards are earned (rewards,
+loot) is still open and gets decided in one combined cards-and-balance pass.
+
+`play/cards/catalog.py`: a card is a plain dict (type, cost 0-3, target, effects, keywords,
+tier, spend, fallback). One value curve prices every card (`value`, `check`): 1 Action buys
+about 6 damage or 5 Guard at level 1, `budget` grows 20% a level (`power`) and +40% per tier
+for cards that also spend. Templates: weapon cards by base type (light, versatile, heavy,
+reach, ranged), Brace cards from armor (heavier armor pays for more Guard via `paid`),
+Shield Bash, one role card, and class abilities (`ability_card`: effect template + tier;
+utility abilities are not cards). Tier 1+ cards spend what the ability costs today through
+`abilities.can_use`/`spend` (slots, points or uses by ruleset; pool for techniques) and play
+their tier 0 `fallback` when nothing is left. `upgrade` makes the + version.
+
+`play/cards/statuses.py`: the seven conditions as stacks plus Might and Taunting, the same
+for heroes and foes. `play/cards/foes.py`: tier stats at level 1 (HP 12/22/70/130), foe HP
+grows with `power(level)`, foe blows with the party's average HP over 40, so fights last
+about as long at every level. `fit` sizes the DM's specs with threat points (7 per hero,
+no growth with level); `room` turns unused budget in a big party into tougher foes.
+`pattern` turns tier + `tactics.pick_special` into a cycle of intents (attack, guard, buff,
+charge then area, afflict, junk Tangle cards); bosses switch to `phase_two` at half HP.
+
+`play/cards/engine.py`: `start_battle` (ambush "party"/"foes"), `play_card`, `end_turn`
+(foes act once every non-away player is ready; companions and away heroes are played by
+`policy.play_turn` first), `use_belt` (free), `flee` (d20, whole turn), `demand_surrender`
+(d20 once shaken, not against a boss), `view` (a player's own hand only), `xp_total`.
+Morale as in classic fights. Guard clears at the start of the owner's turn; Ward lasts.
+`play/cards/decks.py`: deck, belt and fighter from a sheet; HP x4 (`HP_SCALE`) until the
+migration stage; Guard and healing are scaled to the hero's own HP (`scale_defense`).
+
+Tests: `tests/test_cards.py` (rules), `tests/card_balance.py` + `tests/test_card_balance.py`
+(simulator windows by role, level, difficulty, empty pool and party size).
