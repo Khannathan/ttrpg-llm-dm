@@ -167,7 +167,7 @@ takes it; if nobody needs it, the party leader carries it to sell.
 
 **Skills.** Twelve trades, trained by doing and separate from spells and abilities:
 Mining, Woodcutting, Fishing, Herbalism and Hunting (gathering); Smithing, Cooking, Crafting,
-Alchemy and Woodworking (making, coming next); Agility and Thieving. Each goes to level 99
+Alchemy and Woodworking (making); Agility and Thieving. Each goes to level 99
 on a classic MMO curve. Open **Skills** in the Play sidebar to see what can be trained on
 your tile (the map shows it too, under **To train here**), pick a task and how long (up to
 30 minutes), and the game keeps at it while you play: a try every few seconds, better odds
@@ -179,6 +179,18 @@ one vault per player shared by all your heroes in that world. Skills never chang
 numbers; what you gather will become gear, food and potions. Each world names its own ores,
 woods, fish, herbs and beasts; worlds made earlier can get theirs from the host's **Name
 this world's materials** button.
+
+**Making.** Under **Make** in the Skills panel: smelt ore into bars and forge weapons
+and armour (Smithing), carve bows, staves and shields from logs (Woodworking), work hides
+into leather armour and bars into rings (Crafting), cook fish into food that heals
+(Cooking) and brew healing potions from herbs (Alchemy). Cooking needs only a fire, so it
+works anywhere; the rest need a settlement's anvil or workbench. The material's tier sets
+the level needed and the quality: crafted gear is common from the first two tiers,
+uncommon (+1) from the middle two and rare (+2) from the top two, the same as shop and loot
+gear, never better. Fish can burn. Each settlement posts **jobs** every game day ("bring
+the smith 10 iron bars"): the first hero to hand in the goods gets the gold, skill XP and a
+little standing with the town. Towns and cities have a craft guild that posts an extra,
+bigger job and pays a quarter more.
 
 See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 

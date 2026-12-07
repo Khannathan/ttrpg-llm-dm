@@ -15,6 +15,8 @@ from app.llm.client import LLMError
 from app.play import parties, shop
 from app.skills import bank as bnk
 from app.skills import catalog as cat
+from app.skills import jobs as jbs
+from app.skills import recipes as rcp
 from app.skills import service
 from app.skills import training as trn
 
@@ -25,6 +27,15 @@ class TrainRequest(BaseModel):
     skill: str
     tier: int = Field(ge=0, le=cat.TIERS - 1)
     minutes: int = Field(10, ge=1, le=trn.MAX_MINUTES)
+
+
+class MakeRequest(BaseModel):
+    recipe: str
+    count: int = Field(10, ge=1, le=500)
+
+
+class JobRequest(BaseModel):
+    job_id: str
 
 
 class BankRequest(BaseModel):
@@ -51,6 +62,10 @@ def _call(fn) -> Any:
         raise HTTPException(400, str(exc)) from exc
 
 
+def _day(store) -> int:
+    return int((store.get_meta("clock") or {}).get("day", 1))
+
+
 def _view(request: Request, store, hero: dict[str, Any]) -> dict[str, Any]:
     hero = store.get_character(hero["id"]) or hero
     hex_ = parties.hex_of(store, hero["id"])
@@ -62,6 +77,9 @@ def _view(request: Request, store, hero: dict[str, Any]) -> dict[str, Any]:
         "total_level": trn.total_level(hero),
         "training": hero.get("training"),
         "here": trn.options(store, hero, hex_) if play else [],
+        "make": rcp.options(store, hero, bool(town), trn.levels(hero)) if play else [],
+        "jobs": jbs.with_counts(jbs.board(store, town, _day(store)), hero) if town and play else [],
+        "guild": bool(town and jbs.has_guild(town)),
         "fighting": play.get("mode") == "combat",
         "started": bool(play),
         "pack": {"used": cat.PACK_SLOTS - trn.free_slots(hero), "slots": cat.PACK_SLOTS},
@@ -81,19 +99,54 @@ def skills(world_id: str, request: Request) -> dict[str, Any]:
     return _view(request, store, hero)
 
 
-@router.post("/train")
-def train(world_id: str, body: TrainRequest, request: Request) -> dict[str, Any]:
-    store = _ready(request, world_id)
-    hero = _hero(request, store)
+def _ready_to_work(store) -> None:
     play = store.get_meta("play") or {}
     if not play:
         raise HTTPException(400, "Set out on your adventure first")
     if play.get("mode") == "combat":
         raise HTTPException(400, "Not in the middle of a fight")
+
+
+@router.post("/train")
+def train(world_id: str, body: TrainRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    hero = _hero(request, store)
+    _ready_to_work(store)
     service.settle(store, hero["id"])
     hero = store.get_character(hero["id"])
     _call(lambda: trn.start(store, hero, parties.hex_of(store, hero["id"]), body.skill, body.tier, body.minutes))
     service.save(store, hero)
+    return _view(request, store, hero)
+
+
+@router.post("/make")
+def make(world_id: str, body: MakeRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    hero = _hero(request, store)
+    _ready_to_work(store)
+    service.settle(store, hero["id"])
+    hero = store.get_character(hero["id"])
+    town = bool(shop.settlement_here(store))
+    _call(lambda: trn.start_make(store, hero, parties.hex_of(store, hero["id"]), town, body.recipe, body.count))
+    service.save(store, hero)
+    return _view(request, store, hero)
+
+
+@router.post("/jobs")
+def hand_in(world_id: str, body: JobRequest, request: Request) -> dict[str, Any]:
+    """Hand in the goods for one of today's jobs in this settlement."""
+    store = _ready(request, world_id)
+    hero = _hero(request, store)
+    _ready_to_work(store)
+    town = shop.settlement_here(store)
+    if not town:
+        raise HTTPException(400, "Jobs are posted in settlements")
+    service.settle(store, hero["id"])
+    hero = store.get_character(hero["id"])
+    job = _call(lambda: jbs.hand_in(store, town, _day(store), hero, body.job_id))
+    service.save(store, hero)
+    play = store.get_meta("play") or {}
+    store.add_message("skill", f"{hero['name']} hands {job['qty']} × {job['item']} to {job['giver']}: {job['gold']} gold and {job['xp']} {job['skill_name']} XP.", {"type": "job", "job": job["id"], "hero": hero["id"]}, play.get("turn", 0))
     return _view(request, store, hero)
 
 

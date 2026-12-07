@@ -3264,3 +3264,36 @@ button.combatant[aria-pressed="true"] {
 .training-card .hp-bar {
   background: var(--panel-raised);
 }
+.make-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+.make-tabs .minutes-pick {
+  margin: 0 0 0 auto;
+}
+.make-tabs input {
+  width: 4.5rem;
+}
+.recipes li,
+.jobs li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.recipes li.locked strong {
+  color: var(--ink-dim);
+}
+.recipes .btn,
+.jobs .btn {
+  flex-shrink: 0;
+}
+.make-tabs .btn[aria-pressed="true"] {
+  border-color: var(--brass);
+  color: var(--brass);
+}
