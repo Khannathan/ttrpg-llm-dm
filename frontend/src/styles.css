@@ -2905,6 +2905,7 @@ button.combatant[aria-pressed="true"] {
   padding: 0.7rem 0;
   background: var(--table);
   border-top: 1px solid var(--line);
+}
 /* ---- quest markers ---- */
 .quest-where {
   margin: 0.5rem 0 0.2rem;
@@ -2967,4 +2968,69 @@ button.combatant[aria-pressed="true"] {
 .pick-detail {
   max-height: calc(100vh - 9rem);
   overflow-y: auto;
+}
+
+/* ---- accounts and players ---------------------------------------------------- */
+
+.measure.narrow {
+  max-width: 44ch;
+}
+.topbar .who {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.invite-list,
+.member-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+.invite-list li,
+.member-list li {
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.member-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.member-list li .btn {
+  margin-left: auto;
+}
+.invite-code {
+  font-size: var(--t-md);
+  letter-spacing: 0.12em;
+  color: var(--brass);
+}
+.invite-actions {
+  display: inline-flex;
+  gap: 0.5rem;
+  margin-left: 0.75rem;
+}
+.presence {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  border: 1px solid var(--ink-dim);
+  align-self: center;
+}
+.presence.online {
+  background: var(--ink-dim);
+}
+.presence.here {
+  background: var(--brass);
+  border-color: var(--brass);
+}
+.others-turn {
+  max-width: 40rem;
+  margin: 0 auto 0.8rem;
+  padding: 0.6rem 0.9rem;
+  border-left: 2px solid var(--brass-dim);
+  background: var(--panel);
+}
+.others-turn p {
+  margin: 0.4rem 0 0;
 }

@@ -131,13 +131,15 @@ class WorldStore:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as db:
+            # WAL lets several players read while one writes.
+            db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
             if self.get_meta("schema_version") is None:
                 self._set_meta(db, "schema_version", SCHEMA_VERSION)
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path)
+        db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         try:
             yield db

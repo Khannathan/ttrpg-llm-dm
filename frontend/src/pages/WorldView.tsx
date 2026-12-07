@@ -6,16 +6,19 @@ import { Codex } from "../components/Codex";
 import { Editor } from "../components/Editor";
 import { HexMap, QuestFlag, TERRAIN_NAMES } from "../components/HexMap";
 import { Play } from "../components/Play";
+import { Players } from "../components/Players";
+import { useIsHost } from "../account";
 import { go } from "../router";
 import { key } from "../hex";
 import { Markdown, Paragraphs } from "../md";
 
-type Tab = "play" | "map" | "story" | "codex" | "characters" | "edit";
+type Tab = "play" | "map" | "story" | "codex" | "characters" | "edit" | "players";
 
 export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; sub?: string }) {
   const [world, setWorld] = useState<WorldDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const isHost = useIsHost();
 
   const load = () =>
     api
@@ -87,8 +90,11 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
               ["codex", "Codex"],
               ["characters", "Characters"],
               ["edit", "Edit"],
+              ["players", "Players"],
             ] as [Tab, string][]
-          ).map(([t, label]) => (
+          )
+            .filter(([t]) => isHost || (t !== "edit" && t !== "players"))
+            .map(([t, label]) => (
             <a key={t} className="tab" href={`#/world/${worldId}/${t}`} aria-current={tab === t ? "page" : undefined}>
               {label}
             </a>
@@ -101,6 +107,7 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
       {tab === "codex" && <Codex worldId={worldId} />}
       {tab === "characters" && <Characters key={sub ?? "list"} worldId={worldId} sub={sub} />}
       {tab === "edit" && <Editor worldId={worldId} sub={sub} />}
+      {tab === "players" && <Players worldId={worldId} />}
     </>
   );
 }

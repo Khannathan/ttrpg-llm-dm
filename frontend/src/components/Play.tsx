@@ -1,6 +1,6 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
+import { api, listen, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
@@ -11,6 +11,7 @@ import { SavesView } from "./Saves";
 import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { NewsView } from "./News";
+import { useIsHost, useMe } from "../account";
 
 function signed(n: number) {
   return n >= 0 ? `+${n}` : `${n}`;
@@ -30,11 +31,19 @@ export function Play({ worldId }: { worldId: string }) {
   const [warming, setWarming] = useState<string | null>(null);
   const [recap, setRecap] = useState(true); // shown when you come back, until you act
   const [freshAfter, setFreshAfter] = useState<number>(Infinity); // messages newer than this animate
+  const isHost = useIsHost();
+  const myId = useMe()?.account?.id;
+  // Another player's turn with the DM: who, and the narration as it arrives.
+  const [others, setOthers] = useState<{ who: string; text: string; waiting: number } | null>(null);
+  const busyRef = useRef<string | null>(null);
+  busyRef.current = busy;
   const refreshSaves = () =>
-    api
-      .saves(worldId)
-      .then((l) => setAutos(l.filter((x) => x.kind === "auto")))
-      .catch(() => {});
+    !isHost
+      ? Promise.resolve()
+      : api
+          .saves(worldId)
+          .then((l) => setAutos(l.filter((x) => x.kind === "auto")))
+          .catch(() => {});
 
   useEffect(() => {
     api
@@ -59,6 +68,21 @@ export function Play({ worldId }: { worldId: string }) {
     return () => window.clearTimeout(slow);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId]);
+
+  // Other players: show their turn with the DM, and reload when they change the adventure.
+  useEffect(() => {
+    return listen(worldId, (e) => {
+      const mine = busyRef.current !== null;
+      if (e.kind === "busy" && !mine) setOthers({ who: e.who ?? "Someone", text: "", waiting: e.waiting ?? 0 });
+      else if (e.kind === "live" && !mine) setOthers((o) => ({ who: e.who ?? o?.who ?? "Someone", text: e.text ?? "", waiting: o?.waiting ?? 0 }));
+      else if (e.kind === "idle") setOthers(null);
+      else if (e.kind === "changed" && e.by !== myId && !mine && (e.area === "play" || e.area === "characters" || e.area === "saves"))
+        api
+          .play(worldId)
+          .then(setState)
+          .catch(() => {});
+    });
+  }, [worldId, myId]);
 
   // Coming back to the story from another panel shouldn't replay old dice.
   useEffect(() => {
@@ -255,10 +279,17 @@ export function Play({ worldId }: { worldId: string }) {
               onQuest={busy || over ? undefined : questAct}
               day={state.clock.day}
               autos={autos}
-              onRewind={busy ? undefined : rewind}
+              onRewind={busy || !isHost ? undefined : rewind}
             />
+            {others && !busy && (
+              <div className="notice others-turn" aria-live="polite">
+                <strong>The DM is answering {others.who}…</strong>
+                {others.text && <Paragraphs text={others.text} />}
+                {others.waiting > 0 && <span className="muted"> {others.waiting} more waiting.</span>}
+              </div>
+            )}
             {over ? (
-              <StoryOver name={state.character.name} onRewind={() => setPanel("saves")} onBegin={() => setBeginAgain(true)} />
+              <StoryOver name={state.character.name} onRewind={isHost ? () => setPanel("saves") : undefined} onBegin={() => setBeginAgain(true)} />
             ) : (
               <Composer
                 state={state}
@@ -317,9 +348,11 @@ export function Play({ worldId }: { worldId: string }) {
               {`Quests${underWay ? ` (${underWay} under way)` : ""}${offerWaiting ? ", an offer waits" : ""}`}
             </button>
           )}
-          <button className="btn" aria-pressed={panel === "saves"} onClick={() => setPanel(panel === "saves" ? "story" : "saves")}>
-            Saves and rewind
-          </button>
+          {isHost && (
+            <button className="btn" aria-pressed={panel === "saves"} onClick={() => setPanel(panel === "saves" ? "story" : "saves")}>
+              Saves and rewind
+            </button>
+          )}
           <button className="btn" aria-pressed={panel === "standing"} onClick={() => setPanel(panel === "standing" ? "story" : "standing")}>
             Your standing
           </button>
@@ -492,15 +525,19 @@ function Begin({
   );
 }
 
-function StoryOver({ name, onRewind, onBegin }: { name: string; onRewind: () => void; onBegin: () => void }) {
+function StoryOver({ name, onRewind, onBegin }: { name: string; onRewind?: () => void; onBegin: () => void }) {
   return (
     <div className="story-over" role="status">
       <h2>{name}'s story is over</h2>
-      <p>They died in battle. Go back to a save from before the fight, or begin again with another hero.</p>
+      <p>
+        They died in battle. {onRewind ? "Go back to a save from before the fight, or begin" : "Begin"} again with another hero.
+      </p>
       <p className="begin-row">
-        <button className="btn btn-primary" onClick={onRewind}>
-          Rewind from a save
-        </button>
+        {onRewind && (
+          <button className="btn btn-primary" onClick={onRewind}>
+            Rewind from a save
+          </button>
+        )}
         <button className="btn" onClick={onBegin}>
           Begin with another hero
         </button>

@@ -39,6 +39,7 @@ function CharacterList({ worldId }: { worldId: string }) {
                   </a>
                   <span className="tagline">
                     Level {pc.level} {pc.race.name} {pc.class.name}{pc.subclass ? ` (${pc.subclass.name})` : ""}, {pc.alignment}
+                    {pc.player_name && !pc.mine ? ` · played by ${pc.player_name}` : ""}
                     {pc.companion &&
                       (pc.companion.status === "active" ? " · your companion" : pc.companion.status === "candidate" ? " · might join you" : " · former companion")}
                   </span>

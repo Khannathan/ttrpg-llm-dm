@@ -58,8 +58,22 @@ class LLMSettings(BaseModel):
     fake: bool = False
 
 
+class ServerSettings(BaseModel):
+    """Playing with friends over Tailscale."""
+
+    max_players: int = Field(4, ge=1, le=16, description="Players online at once, the host included")
+    # Experimental: no limit on players online. The single GPU gets slower with each one.
+    lift_cap: bool = False
+    # A request from this PC itself is the host, with no password.
+    local_is_host: bool = True
+    # Only this PC and Tailscale addresses may connect. Turn on to allow your home network too.
+    allow_lan: bool = False
+    invite_days: int = Field(7, ge=1, le=90)
+
+
 class AppSettings(BaseModel):
     llm: LLMSettings = LLMSettings()
+    server: ServerSettings = ServerSettings()
 
 
 class SettingsStore:

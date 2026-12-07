@@ -8,6 +8,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.api.access import current_account, is_host
+from app.api.characters import may_play
 from app.api.lore import _ready
 from app.api.worlds import _state
 from app.llm.client import LLMError
@@ -51,28 +53,56 @@ class TravelRequest(BaseModel):
     hex: tuple[int, int]
 
 
-async def _run(world_id: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
-    """One DM call per world at a time; a second click while the DM writes gets a 409.
+MAX_WAITING = 8  # actions queued for one world before more are turned away
+_waiting: dict[str, int] = {}
 
-    With ``before``, the world is autosaved first so the player can rewind to this moment.
+
+async def _run(request: Request, world_id: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
+    """One DM call per world at a time. Anyone else who acts meanwhile waits their turn.
+
+    Everyone looking at the world hears who the DM is writing for, sees the narration as
+    it arrives, and is told to reload when it's done. With ``before``, the world is
+    autosaved first so the host can rewind to this moment.
     """
+    hub = _state(request).events
+    account = current_account(request)
+    who = account["name"] if account else ""
     lock = _locks.setdefault(world_id, asyncio.Lock())
+    if _waiting.get(world_id, 0) >= MAX_WAITING:
+        raise HTTPException(409, "Too many actions are waiting for the DM. Try again in a moment.")
+    _waiting[world_id] = _waiting.get(world_id, 0) + 1
     if lock.locked():
-        raise HTTPException(409, "The DM is still answering")
-    async with lock:
-        if before and store is not None:
-            saves.autosave(store, before)
-        _live[world_id] = ""
-        token = STREAM_SINK.set(lambda text: _live.__setitem__(world_id, text))
-        try:
-            return await coro_fn()
-        except session.PlayError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        except LLMError as exc:
-            raise HTTPException(502, f"The DM couldn't answer: {exc}") from exc
-        finally:
-            STREAM_SINK.reset(token)
-            _live.pop(world_id, None)
+        hub.publish(world_id, "queue", {"waiting": _waiting[world_id], "who": who})
+    counted = True
+    try:
+        async with lock:
+            _waiting[world_id] -= 1
+            counted = False
+            if before and store is not None:
+                saves.autosave(store, before)
+            _live[world_id] = ""
+            hub.publish(world_id, "busy", {"who": who, "label": before, "waiting": _waiting[world_id]})
+
+            def sink(text: str) -> None:
+                _live[world_id] = text
+                hub.publish(world_id, "live", {"who": who, "text": text})
+
+            token = STREAM_SINK.set(sink)
+            try:
+                return await coro_fn()
+            except session.PlayError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            except LLMError as exc:
+                raise HTTPException(502, f"The DM couldn't answer: {exc}") from exc
+            finally:
+                STREAM_SINK.reset(token)
+                _live.pop(world_id, None)
+                hub.publish(world_id, "idle", {"who": who, "waiting": _waiting.get(world_id, 0)})
+    finally:
+        if counted:  # gave up while waiting (the browser went away)
+            _waiting[world_id] -= 1
+        if _waiting.get(world_id) == 0:
+            _waiting.pop(world_id, None)
 
 
 @router.get("/live")
@@ -102,9 +132,17 @@ def get_play(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
 async def start(world_id: str, body: StartRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
+    character = store.get_character(body.character_id)
+    if character and not may_play(request, character):
+        raise HTTPException(403, "That hero belongs to another player")
+    current = session.get_play(store)
+    if current and not is_host(request):
+        hero = store.get_character(current.get("character_id", "")) or {}
+        if not may_play(request, hero):
+            raise HTTPException(403, "Only the host or the hero's player can start the adventure over")
     if body.restart:
         saves.autosave(store, "Before starting over")
-    return await _run(
+    return await _run(request,
         world_id, lambda: session.start(
             llm,
             store,
@@ -120,7 +158,7 @@ async def start(world_id: str, body: StartRequest, request: Request) -> dict[str
 async def act(world_id: str, body: ActRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(
+    return await _run(request,
         world_id,
         lambda: session.act(llm, dice, store, body.text),
         store,
@@ -132,7 +170,7 @@ async def act(world_id: str, body: ActRequest, request: Request) -> dict[str, An
 async def roll(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(
+    return await _run(request,
         world_id, lambda: session.roll_check(llm, dice, store), store, "A roll"
     )
 
@@ -143,7 +181,7 @@ async def combat(
 ) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(
+    return await _run(request,
         world_id,
         lambda: session.combat_action(
             llm, dice, store, body.action, body.target_id, body.ability_id
@@ -155,7 +193,7 @@ async def combat(
 async def ability(world_id: str, body: AbilityRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(
+    return await _run(request,
         world_id,
         lambda: session.use_power(llm, dice, store, body.ability_id, body.target_id, body.text),
         store,
@@ -178,7 +216,7 @@ async def travel(
 ) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(
+    return await _run(request,
         world_id,
         lambda: session.travel(llm, dice, store, list(body.hex)),
         store,
@@ -195,7 +233,7 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
     async def go() -> dict[str, Any]:
         return await session.long_rest(llm, store)
 
-    return await _run(world_id, go, store, "A long rest")
+    return await _run(request, world_id, go, store, "A long rest")
 
 
 class PassTimeRequest(BaseModel):
@@ -210,7 +248,7 @@ async def pass_time(world_id: str, body: PassTimeRequest, request: Request) -> d
     async def go() -> dict[str, Any]:
         return await session.pass_time(llm, store, body.days)
 
-    return await _run(world_id, go, store, f"Passing {body.days} days")
+    return await _run(request, world_id, go, store, f"Passing {body.days} days")
 
 
 @router.get("/world")
@@ -232,7 +270,7 @@ async def level_up(world_id: str, body: LevelUpChoice, request: Request) -> dict
     async def go() -> dict[str, Any]:
         return session.level_up(store, body, dice)
 
-    return await _run(world_id, go, store, "Before leveling up")
+    return await _run(request, world_id, go, store, "Before leveling up")
 
 
 class SubclassDraftRequest(BaseModel):
@@ -259,7 +297,7 @@ async def subclass_draft(world_id: str, body: SubclassDraftRequest, request: Req
     async def go() -> dict[str, Any]:
         return await session.subclass_draft(llm, store, body.concept)
 
-    return await _run(world_id, go)
+    return await _run(request, world_id, go)
 
 
 @router.post("/subclass")
@@ -269,7 +307,7 @@ async def choose_subclass(world_id: str, body: SubclassRequest, request: Request
     async def go() -> dict[str, Any]:
         return session.choose_subclass(store, body.subclass_id, body.form)
 
-    return await _run(world_id, go, store, "Before choosing a subclass")
+    return await _run(request, world_id, go, store, "Before choosing a subclass")
 
 
 # ---- gear and shops ----------------------------------------------------------------
@@ -306,7 +344,7 @@ def equip(world_id: str, body: EquipRequest, request: Request) -> dict[str, Any]
 async def use(world_id: str, body: ItemRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(
+    return await _run(request,
         world_id, lambda: session.use_item(llm, dice, store, body.item_id)
     )
 
@@ -339,7 +377,7 @@ def sell(world_id: str, body: TradeRequest, request: Request) -> dict[str, Any]:
 async def specials(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(world_id, lambda: session.shop_specials(llm, store))
+    return await _run(request, world_id, lambda: session.shop_specials(llm, store))
 
 
 # ---- companions -----------------------------------------------------------------------
@@ -355,7 +393,7 @@ class PartRequest(BaseModel):
 async def find_companion(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(world_id, lambda: session.find_companion(llm, store))
+    return await _run(request, world_id, lambda: session.find_companion(llm, store))
 
 
 @router.post("/companion/recruit")
