@@ -34,6 +34,12 @@ backend/app/
     companion.py       AI companions: the DM drafts them, code builds the sheet, approval and leaving
     shop.py            settlement shops: stock by size, weekly restock, buy/sell, AI-written specials
     session.py         the play loop: act, roll, fight, travel, rest, gear, trade; codex discovery
+  skills/
+    catalog.py         the 12 skill templates, XP curve, tiers, materials, per-world names
+    spots.py           where each skill can be trained, computed from the map (nothing stored)
+    training.py        timed training on the hero's sheet: start, advance, stop
+    bank.py            one vault per player per world
+    service.py         settle + story log lines; the ticker's tick_world
   jobs.py              background jobs with per-step progress for the UI
   api/                 FastAPI routes (system, worlds, lore, characters, play)
   cli.py               command-line tools
@@ -87,7 +93,9 @@ LLM steps, each saved the moment it finishes so a failure can be resumed:
 1. overview (name, premise, themes, history eras, pantheon, calendar)
 2. races  3. classes  4. regions (biome + compass location)  5. factions
 6. settlements  7. points of interest  8. NPCs (in batches of 4 settlements)  9. opening
-   (starting town, narration, hooks, legends)
+   (starting town, narration, hooks, legends)  10. materials (six tiers each of metals,
+   woods, fish, herbs and beasts, plus the twelve skills' names when the world's `skills`
+   setting is "generated")
 
 Each step's prompt includes only a compact brief of earlier results, so it fits an 8k
 context. Code steps follow:
@@ -525,8 +533,8 @@ model, strictly first come first served; another model waits for the card to emp
 budget uses the whole party at its average level. `session._my_turn` makes each hero act
 only on their own turn. `Combatant.auto` marks a hero the game plays while their player is
 away (`advance_to_player` runs `_ally_turn` for them and logs an "auto" line);
-`session.combat_auto(away=)` updates who is away and plays on, and with `away=None` plays
-the current hero's turn when time is up (`combat.auto_turn`). `api/play._fight_upkeep` runs
+`session.combat_auto(away=)` updates who is away and plays on, and with `away=None` makes
+the current hero Dodge when their time is up (a "timeout" log line). `api/play._fight_upkeep` runs
 after every play request (and group flush): it plays away heroes and arms the turn timer
 (`server.turn_timer_s`, copied into `Combat.turn_seconds`; `turn_started` is set as each
 turn begins). With two or more players in the fight, `_round_line` asks the DM for a
@@ -534,3 +542,30 @@ turn begins). With two or more players in the fight, `_round_line` asks the DM f
 the hero who ended it), items go to `play["loot"]` (60 s); `POST play/loot/{id}`
 need/pass; `settle_loot` rolls d100 among needers once everyone here has answered or time
 is up (also checked on `GET play` and by a timer); nobody needing it gives it to the leader.
+
+## Skills (gathering)
+
+Twelve skills, each a code template (`skills/catalog.SKILLS`) with a group (gathering,
+making, other), a material kind, a verb and the terrains it's found on. A world can rename
+them (world meta `skill_names`, written by the materials step when `skills` is
+"generated"); the mechanics never change. Levels follow the classic 1-99 XP table
+(`XP_AT`). Six tiers of material need levels 1/15/30/45/60/75; XP per success grows 2.15×
+per tier; success odds are 45% at the tier's level, +2% a level, 25-95%; a try every
+3.5-6 s. At `skill_pace` 1 that's about an hour to level 30 and 64 hours to 99.
+
+`spots.spots_at(hex)` derives a tile's spots from its terrain (plus "coast" and
+"settlement"), its region's danger and a sha256 of the world seed, so everyone sees the
+same spots and old worlds have them too. Agility and Thieving are in every settlement, at a
+tier set by its size; Agility also on some hills and mountains.
+
+Training lives on the hero's sheet (`training`, `skill_xp`). `training.start` queues up to
+30 minutes; `advance` settles every try due up to now (material items stack and count
+against the 28-slot pack; Thieving pays gold and a miss can get you caught: −1 standing
+with the town). `service.settle` runs on every skills request and on the ticker
+(`Ticker.train` → `tick_world`, which also stops heroes whose player is offline and sends a
+"skills" event). Travel and a new fight stop the party's training
+(`session._stop_training`); moving off the tile stops it at the next settle. Agility scales
+rough-terrain travel costs by up to 30% (the party moves at its least nimble player's pace).
+Banks (`world meta banks`, keyed by account) open in any settlement. Skills never enter
+combat formulas.
+

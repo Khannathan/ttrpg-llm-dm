@@ -3177,3 +3177,90 @@ button.combatant[aria-pressed="true"] {
   gap: 0.4rem;
   margin-left: auto;
 }
+
+/* ---- skills ---- */
+.msg-skill {
+  margin: 1rem 0;
+  font-size: var(--t-sm);
+}
+.msg-skill.level {
+  color: var(--brass);
+}
+.training-card {
+  margin: 0 0 1.2rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--brass-dim);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.training-card p {
+  margin: 0.5rem 0;
+}
+.training-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.4rem;
+}
+.minutes-pick {
+  display: inline-block;
+  margin-bottom: 0.6rem;
+}
+.skill-options li {
+  display: block;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.skill-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+}
+.skill-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.6rem 1rem;
+}
+.skill-grid li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.skill-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.skill-top strong {
+  font-size: var(--t-md);
+  font-weight: 400;
+  color: var(--brass);
+}
+.stacks li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.3rem 0;
+}
+.spots-here {
+  margin: 0.8rem 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--brass-dim);
+  background: var(--panel);
+}
+.spots-here h3 {
+  margin: 0 0 0.3rem;
+  font-size: var(--t-md);
+}
+.spots-here ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.skill-grid .hp-bar,
+.training-card .hp-bar {
+  background: var(--panel-raised);
+}

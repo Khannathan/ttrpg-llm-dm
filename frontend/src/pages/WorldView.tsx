@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Entity, type Hex, type LoreEntry, type PartyHero, type PlayState, type RoutePreview, type WorldDetail, type WorldMap } from "../api";
+import { api, type Entity, type Hex, type LoreEntry, type PartyHero, type PlayState, type RoutePreview, type Spot, type WorldDetail, type WorldMap } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
 import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
@@ -268,6 +268,11 @@ function HexDetails({
     setEntity(null);
     if (hex?.feature_id && visible) api.entity(worldId, hex.feature_id).then(setEntity).catch(() => {});
   }, [worldId, hex, visible]);
+  const [spots, setSpots] = useState<Spot[]>([]);
+  useEffect(() => {
+    setSpots([]);
+    if (hex && visible) api.spots(worldId, hex.col, hex.row).then(setSpots).catch(() => {});
+  }, [worldId, hex, visible]);
 
   if (!hex) {
     return (
@@ -346,6 +351,21 @@ function HexDetails({
           {hex.col}, {hex.row}
         </dd>
       </dl>
+      {spots.length > 0 && (
+        <div className="spots-here">
+          <h3>To train here</h3>
+          <ul>
+            {spots.map((s) => (
+              <li key={s.skill}>
+                <strong>{s.name}</strong>{" "}
+                <span className="muted small">
+                  up to {s.best} (level {s.need})
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!entity && regionLore && (
         <>
           <h3>{region!.name}</h3>

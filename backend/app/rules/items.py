@@ -54,6 +54,8 @@ BASES: dict[str, dict[str, Any]] = {
     "tools": {"kind": "gear", "label": "Tools or kit", "price": 15},
     "trinket": {"kind": "gear", "label": "Trinket or keepsake", "price": 1},
     "treasure": {"kind": "gear", "label": "Valuable (gem, art, jewellery)", "price": 25},
+    # what skills gather (ore, logs, fish, herbs, hides); the skill sets its name and price
+    "material": {"kind": "material", "label": "Material", "price": 1},
 }  # fmt: skip
 
 
@@ -73,7 +75,7 @@ def make_item(
     if base not in BASES:
         raise ValueError(f"Unknown item type {base!r}")
     b = BASES[base]
-    if rarity not in RARITIES or b["kind"] in ("gear", "consumable"):
+    if rarity not in RARITIES or b["kind"] in ("gear", "consumable", "material"):
         rarity = "common"
     bonus = MAGIC_BONUS[rarity] if b["kind"] in ("weapon", "armor", "shield") else 0
     label = b["label"]
@@ -200,7 +202,7 @@ def recompute(sheet: dict[str, Any]) -> None:
 def add_item(sheet: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     """Put an item in the pack; identical plain items stack."""
     inv = sheet.setdefault("inventory", [])
-    if item["kind"] in ("consumable", "gear") and not item["description"]:
+    if item["kind"] in ("consumable", "gear", "material") and not item["description"]:
         same = next(
             (
                 i

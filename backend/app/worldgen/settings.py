@@ -44,6 +44,10 @@ class WorldSettings(BaseModel):
     world_pace: Literal["still", "slow", "normal", "fast"] = Field(
         "normal", description="How much happens in the world each time the player rests"
     )
+    skills: Literal["standard", "generated"] = Field(
+        "standard", description="The standard twelve skills, or names the AI writes for this world"
+    )
+    skill_pace: float = Field(1.0, ge=0.25, le=10.0, description="Multiplies the XP every skill action gives")
     offscreen_fall: bool = Field(
         False, description="Towns can be destroyed and named people can die while the player is away"
     )

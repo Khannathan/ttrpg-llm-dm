@@ -1,0 +1,166 @@
+"""Skills: train on your tile, see your levels, use your bank."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.api.access import current_account
+from app.api.lore import _ready
+from app.api.worlds import _state
+from app.llm.client import LLMError
+from app.play import parties, shop
+from app.skills import bank as bnk
+from app.skills import catalog as cat
+from app.skills import service
+from app.skills import training as trn
+
+router = APIRouter(prefix="/api/worlds/{world_id}/skills", tags=["skills"])
+
+
+class TrainRequest(BaseModel):
+    skill: str
+    tier: int = Field(ge=0, le=cat.TIERS - 1)
+    minutes: int = Field(10, ge=1, le=trn.MAX_MINUTES)
+
+
+class BankRequest(BaseModel):
+    item_id: str
+    qty: int | None = Field(None, ge=1)
+
+
+def _hero(request: Request, store) -> dict[str, Any]:
+    hero_id = getattr(request.state, "hero_id", "")
+    hero = store.get_character(hero_id) if hero_id else None
+    if not hero:
+        raise HTTPException(400, "Pick a hero first")
+    return hero
+
+
+def _account(request: Request, hero: dict[str, Any]) -> str:
+    return hero.get("account_id") or _state(request).accounts.host()["id"]
+
+
+def _call(fn) -> Any:
+    try:
+        return fn()
+    except (trn.SkillError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _view(request: Request, store, hero: dict[str, Any]) -> dict[str, Any]:
+    hero = store.get_character(hero["id"]) or hero
+    hex_ = parties.hex_of(store, hero["id"])
+    town = shop.settlement_here(store)
+    play = store.get_meta("play") or {}
+    return {
+        "hero": {"id": hero["id"], "name": hero["name"]},
+        "skills": trn.summary(store, hero),
+        "total_level": trn.total_level(hero),
+        "training": hero.get("training"),
+        "here": trn.options(store, hero, hex_) if play else [],
+        "fighting": play.get("mode") == "combat",
+        "started": bool(play),
+        "pack": {"used": cat.PACK_SLOTS - trn.free_slots(hero), "slots": cat.PACK_SLOTS},
+        "inventory": [i for i in hero.get("inventory", []) if not i.get("equipped")],
+        "bank": {"open": bool(town), "town": town["name"] if town else None, "items": bnk.contents(store, _account(request, hero))},
+        "materials_named": bool(store.get_world_meta("materials")),
+        "pace": cat.pace(store),
+        "now": time.time(),
+    }
+
+
+@router.get("")
+def skills(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    hero = _hero(request, store)
+    service.settle(store, hero["id"])
+    return _view(request, store, hero)
+
+
+@router.post("/train")
+def train(world_id: str, body: TrainRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    hero = _hero(request, store)
+    play = store.get_meta("play") or {}
+    if not play:
+        raise HTTPException(400, "Set out on your adventure first")
+    if play.get("mode") == "combat":
+        raise HTTPException(400, "Not in the middle of a fight")
+    service.settle(store, hero["id"])
+    hero = store.get_character(hero["id"])
+    _call(lambda: trn.start(store, hero, parties.hex_of(store, hero["id"]), body.skill, body.tier, body.minutes))
+    service.save(store, hero)
+    return _view(request, store, hero)
+
+
+@router.post("/stop")
+def stop(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    hero = _hero(request, store)
+    service.settle(store, hero["id"])
+    hero = store.get_character(hero["id"])
+    if trn.stop(hero, "You stop."):
+        service.save(store, hero)
+        service.settle(store, hero["id"])  # nothing left to settle; tells the log
+    return _view(request, store, hero)
+
+
+def _bank(request: Request, world_id: str, body: BankRequest, fn) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    hero = _hero(request, store)
+    if not shop.settlement_here(store):
+        raise HTTPException(400, "Banks are in settlements")
+    service.settle(store, hero["id"])
+    hero = store.get_character(hero["id"])
+    _call(lambda: fn(store, _account(request, hero), hero, body.item_id, body.qty))
+    service.save(store, hero)
+    return _view(request, store, hero)
+
+
+@router.post("/bank/deposit")
+def deposit(world_id: str, body: BankRequest, request: Request) -> dict[str, Any]:
+    return _bank(request, world_id, body, bnk.deposit)
+
+
+@router.post("/bank/withdraw")
+def withdraw(world_id: str, body: BankRequest, request: Request) -> dict[str, Any]:
+    return _bank(request, world_id, body, bnk.withdraw)
+
+
+@router.get("/spots")
+def spots(world_id: str, col: int, row: int, request: Request) -> list[dict[str, Any]]:
+    """What can be trained on a tile, for the map."""
+    from app.skills.spots import spots_at
+
+    store = _ready(request, world_id)
+    out = []
+    for spot in spots_at(store, [col, row]):
+        s = cat.skill(store, spot["skill"])
+        out.append({**spot, "name": s["name"], "best": cat.product(store, s, spot["tier"]), "need": cat.TIER_LEVEL[spot["tier"]]})
+    return out
+
+
+@router.post("/materials")
+async def name_materials(world_id: str, request: Request) -> dict[str, Any]:
+    """Host: have the world-building model name this world's materials (and its skills,
+    if the world uses its own). For worlds made before skills existed."""
+    from app.worldgen.pipeline import name_materials as run
+    from app.worldgen.settings import WorldSettings
+
+    store = _ready(request, world_id)
+    account = current_account(request) or {}
+    if account.get("role") != "host":
+        raise HTTPException(403, "Only the host can do that")
+    stored = store.get_meta("settings") or {}
+    settings = WorldSettings.model_validate({"prompt": "existing world", **stored})
+    store.set_meta("gen:materials", None)
+    store.set_meta("gen:skill_names", None)
+    try:
+        await run(_state(request).llm, store, settings)
+    except LLMError as exc:
+        raise HTTPException(502, f"The model couldn't answer: {exc}") from exc
+    return {"materials": cat.materials(store), "skills": [{"id": s["id"], "name": s["name"]} for s in cat.skills(store)]}

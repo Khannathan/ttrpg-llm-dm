@@ -288,4 +288,4 @@ def test_a_turn_left_too_long_is_played_by_the_game(game):
     assert after is not None
     fight = after["combat"]
     assert not fight or fight["current"] != before["id"] or fight["round"] > state["combat"]["round"]
-    assert any(before["name"] + "'s player is away" in m["text"] for m in after["messages"])
+    assert any(before["name"] + " hesitates too long" in m["text"] for m in after["messages"])

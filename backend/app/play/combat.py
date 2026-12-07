@@ -342,10 +342,12 @@ def start_combat(
     allies: list[dict[str, Any]] | None = None,
     difficulty: str = "normal",
     players: list[dict[str, Any]] | None = None,
+    advance: bool = True,
 ) -> Combat:
     """Start a fight: the player's hero, other players' heroes in the party (each played by
     their own player), any companions (run by code), and the foes. The foes are sized for
-    the whole party, at its average level."""
+    the whole party, at its average level. With ``advance=False`` nobody acts yet, so the
+    caller can add reinforcements first and then call ``advance_to_player``."""
     allies = [a for a in (allies or []) if a.get("hp", 0) > 0]
     players = [p for p in (players or []) if p.get("hp", 0) > 0]
     party = [character, *players, *allies]
@@ -423,7 +425,8 @@ def start_combat(
         )
     ]
     combat.log.append({"type": "initiative", "rolls": rolls})
-    advance_to_player(dice, combat)
+    if advance:
+        advance_to_player(dice, combat)
     return combat
 
 
@@ -1198,6 +1201,8 @@ def describe_log_entry(e: dict[str, Any]) -> str:
             for r in sorted(e["rolls"], key=lambda r: -r["roll"]["total"])
         )
         return f"Initiative: {order}."
+    if e["type"] == "timeout":
+        return f"{e['actor']} hesitates too long and takes cover."
     if e["type"] == "auto":
         return f"{e['actor']}'s player is away: the game takes their turn."
     if e["type"] == "attack":

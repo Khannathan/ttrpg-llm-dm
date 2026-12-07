@@ -123,7 +123,7 @@ function CharacterSheet({ worldId, id }: { worldId: string; id: string }) {
                 </li>
               ))}
             </ul>
-            <h3>Skills</h3>
+            <h3>Checks</h3>
             <ul className="bonus-list">
               {Object.entries(pc.skills).map(([s, b]) => (
                 <li key={s} data-prof={pc.skill_proficiencies.includes(s) || undefined}>
