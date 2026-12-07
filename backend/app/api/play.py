@@ -877,7 +877,7 @@ def _arm_turn_timer(app, world_id: str, adventure: str, store, present: set[str]
         old.cancel()
     play = store.get_meta("play") or {}
     fight = play.get("combat")
-    if play.get("mode") != "combat" or not fight or fight.get("status") != "active" or fight.get("kind") == "cards":
+    if play.get("mode") != "combat" or not fight or fight.get("status") != "active":
         if play.get("loot"):
             _turn_timers[key] = asyncio.create_task(_settle_later(app, world_id, adventure, store, present))
         return
@@ -885,13 +885,24 @@ def _arm_turn_timer(app, world_id: str, adventure: str, store, present: set[str]
     if fight.get("turn_seconds") != seconds:
         fight["turn_seconds"] = seconds
         store.set_meta("play", play)
-    heroes = [c for c in fight["combatants"] if c["side"] == "party" and c.get("controlled") == "player"]
+    if fight.get("kind") == "cards":
+        heroes = [f for f in fight["fighters"] if f["side"] == "party" and f.get("controlled") == "player"]
+        started = fight.get("phase_started", 0)
+    else:
+        heroes = [c for c in fight["combatants"] if c["side"] == "party" and c.get("controlled") == "player"]
+        started = fight.get("turn_started", 0)
     if len([c for c in heroes if c.get("character_id") in present]) < 2:
         return
-    current = fight["order"][fight["turn_index"]]
-    stamp = (fight["id"], fight["round"], current)
-    wait = max(1.0, fight.get("turn_started", 0) + seconds - time.time())
+    stamp = _turn_stamp(fight)
+    wait = max(1.0, started + seconds - time.time())
     _turn_timers[key] = asyncio.create_task(_turn_later(app, world_id, adventure, store, stamp, wait, present))
+
+
+def _turn_stamp(fight: dict[str, Any]) -> tuple:
+    """Which turn (classic) or round (cards) the timer was set for."""
+    if fight.get("kind") == "cards":
+        return (fight["id"], fight["round"])
+    return (fight["id"], fight["round"], fight["order"][fight["turn_index"]])
 
 
 async def _turn_later(app, world_id: str, adventure: str, store, stamp, wait: float, present: set[str]) -> None:
@@ -899,7 +910,7 @@ async def _turn_later(app, world_id: str, adventure: str, store, stamp, wait: fl
     _turn_timers.pop(_key(world_id, adventure), None)
     ADVENTURE.set(adventure)
     fight = (store.get_meta("play") or {}).get("combat")
-    if not fight or (fight["id"], fight["round"], fight["order"][fight["turn_index"]]) != stamp:
+    if not fight or _turn_stamp(fight) != stamp:
         return
     try:
         await _run_as(app.events, world_id, "the game", lambda: session.combat_auto(app.llm, dice, store, None))

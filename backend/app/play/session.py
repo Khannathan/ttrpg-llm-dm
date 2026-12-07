@@ -1472,18 +1472,27 @@ async def _cards_auto(
     llm: LLMService, dice: Dice, store: WorldStore, play: dict[str, Any], away: set[str] | None
 ) -> dict[str, Any] | None:
     """Heroes whose players are away are played by the game; once everyone still here is
-    ready, the foes act. (The turn timer for card fights comes with multiplayer.)"""
+    ready, the foes act. With ``away`` None the round timer ran out: the game finishes the
+    turns of everyone still choosing."""
     fight = cfight.CardFight.from_dict(play["combat"])
     battle = fight.battle
-    if battle["status"] != "active" or away is None:
+    if battle["status"] != "active":
         return None
+    rng = getattr(dice, "rng", None) or random.Random()
+    if away is None:  # the round timer ran out
+        before, round_before = len(battle["log"]), battle["round"]
+        if not ceng.time_out(battle, rng):
+            return None
+        character = store.get_character(play["character_id"])
+        if not character:
+            return None
+        return await _after_cards(llm, dice, store, play, character, fight, before, round_before)
     changed = False
     for h in ceng.player_heroes(battle):
         want = h.get("character_id") in away
         changed |= bool(h.get("auto")) != want
         h["auto"] = want
     before, round_before = len(battle["log"]), battle["round"]
-    rng = getattr(dice, "rng", None) or random.Random()
     here = [h for h in ceng.player_heroes(battle) if not h.get("auto")]
     if changed and here and all(h["ready"] for h in here):
         ceng.finish_hero_phase(battle, rng)

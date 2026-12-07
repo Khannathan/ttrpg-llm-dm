@@ -739,3 +739,13 @@ deck stays 12-25 cards. `GET/POST /api/worlds/{w}/play/deck` (`session.deck_info
 `view()` sends `combat_style`. Deferred to the cards-and-balance pass with the open card
 question: card picks, the LLM-drafted class card pool, Charms on loot, companions picking
 cards, card budget checks in the ability book.
+
+Stage 6 (card fights with friends): every player's hero plays at the same time; the foes
+move once each player still at the table has ended their turn (`engine.end_turn`, which
+refuses a second end). `_start_round` stamps `battle["phase_started"]`; with two or more
+players present, `api.play._arm_turn_timer` arms a round timer (`server.turn_timer_s`,
+stamp = fight id + round) and on expiry `session.combat_auto(away=None)` calls
+`engine.time_out`, which plays the hands of everyone still choosing (logged as "Time's
+up...") and moves on. Away players' heroes are `auto` and played by `policy` every round
+(`_cards_auto`). Rewards, need/pass loot and the DM's one line per round work as in classic
+fights. The battle screen shows who's still choosing and the seconds left.
