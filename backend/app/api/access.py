@@ -21,6 +21,8 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from app.play import adventures
+
 COOKIE = "ttrpg_session"
 
 _TAILSCALE = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
@@ -173,10 +175,18 @@ async def middleware(request: Request, call_next):
     if world_id and account["role"] != "host" and not app.accounts.is_member(account["id"], world_id):
         return _deny(404, f"No world '{world_id}'", "member")
     app.accounts.touch(account["id"])
+    if world_id and app.worlds.exists(world_id):
+        # Everything this request does to the world happens in this player's own adventure.
+        store = app.worlds.open(world_id)
+        hero = adventures.enter(store, account["id"], app.accounts.host()["id"])
+        request.state.hero_id = hero
     response = await call_next(request)
     if world_id and method != "GET" and response.status_code < 400:
         # Tell everyone else looking at this world to refresh what changed.
         m = _WORLD.match(path)
         area = ((m.group(2) or "") if m else "").split("/")[0] or "world"
-        app.events.publish(world_id, "changed", {"area": area, "by": account["id"], "who": account["name"]})
+        hero = getattr(request.state, "hero_id", "")
+        app.events.publish(
+            world_id, "changed", {"area": area, "by": account["id"], "who": account["name"], "hero": hero}
+        )
     return response

@@ -332,6 +332,7 @@ export interface Character {
   account_id?: string;
   player_name?: string;
   mine?: boolean;
+  adventure?: { turn: number; over: boolean; mode: string } | null;
   name: string;
   pronouns: string;
   alignment: string;
@@ -889,6 +890,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ companion_id: companionId ?? null }),
     }),
+  switchHero: (worldId: string, characterId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/switch`, { method: "POST", body: JSON.stringify({ character_id: characterId }) }),
   live: (worldId: string, after = 0) =>
     call<{ writing: boolean; text: string; messages: PlayMessage[] }>(`/api/worlds/${worldId}/play/live?after=${after}`),
   warm: (role: "dm" | "worldgen" = "dm") =>
@@ -973,6 +976,7 @@ export interface WorldEvent {
   at: number;
   who?: string;
   by?: string;
+  hero?: string;
   area?: string;
   text?: string;
   label?: string;

@@ -27,9 +27,23 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from contextvars import ContextVar
 from typing import Any, Iterator
 
 SCHEMA_VERSION = 1
+
+# Whose adventure a request is about: the id of the hero being played, or "" for the
+# world itself. Several players share a world, and each hero has their own adventure:
+# these meta keys and the message log are kept per hero. Set by the server per request.
+ADVENTURE: ContextVar[str] = ContextVar("adventure", default="")
+SCOPED_META = frozenset({"play", "party", "summary", "quests", "reputation", "revealed"})
+# A new adventure starts from the world's own copy of these (the start hex, its fog).
+INHERITED_META = frozenset({"party", "revealed"})
+
+
+def scoped_key(key: str, adventure: str | None = None) -> str:
+    adventure = ADVENTURE.get() if adventure is None else adventure
+    return f"{key}@{adventure}" if adventure and key in SCOPED_META else key
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -134,6 +148,10 @@ class WorldStore:
             # WAL lets several players read while one writes.
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
+            cols = {r["name"] for r in db.execute("PRAGMA table_info(messages)")}
+            if "adventure" not in cols:  # worlds from before each hero had their own story
+                db.execute("ALTER TABLE messages ADD COLUMN adventure TEXT NOT NULL DEFAULT ''")
+            db.execute("CREATE INDEX IF NOT EXISTS messages_adventure ON messages(adventure, id)")
             if self.get_meta("schema_version") is None:
                 self._set_meta(db, "schema_version", SCHEMA_VERSION)
 
@@ -158,12 +176,39 @@ class WorldStore:
 
     def set_meta(self, key: str, value: Any) -> None:
         with self._conn() as db:
-            self._set_meta(db, key, value)
+            self._set_meta(db, scoped_key(key), value)
 
     def get_meta(self, key: str, default: Any = None) -> Any:
+        own = scoped_key(key)
+        with self._conn() as db:
+            row = db.execute("SELECT value FROM meta WHERE key=?", (own,)).fetchone()
+            if row is None and own != key and key in INHERITED_META:
+                row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def get_world_meta(self, key: str, default: Any = None) -> Any:
+        """The world's own value of a key, whoever's adventure this is."""
         with self._conn() as db:
             row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return json.loads(row["value"]) if row else default
+
+    def set_world_meta(self, key: str, value: Any) -> None:
+        with self._conn() as db:
+            self._set_meta(db, key, value)
+
+    def move_meta(self, old: str, new: str) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM meta WHERE key=?", (new,))
+            db.execute("UPDATE meta SET key=? WHERE key=?", (new, old))
+
+    def forget_adventure(self, adventure: str) -> None:
+        """Remove a hero's adventure: their story log and their copy of every scoped key."""
+        if not adventure:
+            return
+        with self._conn() as db:
+            for key in SCOPED_META:
+                db.execute("DELETE FROM meta WHERE key=?", (f"{key}@{adventure}",))
+            db.execute("DELETE FROM messages WHERE adventure=?", (adventure,))
 
     def delete_meta_prefix(self, prefix: str) -> None:
         with self._conn() as db:
@@ -451,8 +496,8 @@ class WorldStore:
     def add_message(self, kind: str, text: str, data: dict[str, Any] | None = None, turn: int = 0) -> dict[str, Any]:
         with self._conn() as db:
             cur = db.execute(
-                "INSERT INTO messages(turn, kind, text, data, created_at) VALUES(?, ?, ?, ?, ?)",
-                (turn, kind, text, json.dumps(data or {}), time.time()),
+                "INSERT INTO messages(turn, kind, text, data, created_at, adventure) VALUES(?, ?, ?, ?, ?, ?)",
+                (turn, kind, text, json.dumps(data or {}), time.time(), ADVENTURE.get()),
             )
             message_id = int(cur.lastrowid)
         return {"id": message_id, "turn": turn, "kind": kind, "text": text, "data": data or {}}
@@ -461,8 +506,9 @@ class WorldStore:
         """Messages after ``after_id``, oldest first (the last ``limit`` of them)."""
         with self._conn() as db:
             rows = db.execute(
-                "SELECT * FROM (SELECT * FROM messages WHERE id > ? ORDER BY id DESC LIMIT ?) ORDER BY id",
-                (after_id, limit),
+                "SELECT * FROM (SELECT * FROM messages WHERE id > ? AND adventure = ? ORDER BY id DESC LIMIT ?)"
+                " ORDER BY id",
+                (after_id, ADVENTURE.get(), limit),
             ).fetchall()
         return [
             {"id": r["id"], "turn": r["turn"], "kind": r["kind"], "text": r["text"], "data": json.loads(r["data"])}
@@ -471,7 +517,12 @@ class WorldStore:
 
     def clear_messages(self) -> None:
         with self._conn() as db:
-            db.execute("DELETE FROM messages")
+            db.execute("DELETE FROM messages WHERE adventure=?", (ADVENTURE.get(),))
+
+    def adopt_messages(self, adventure: str) -> None:
+        """Older worlds had one story log: it becomes this hero's."""
+        with self._conn() as db:
+            db.execute("UPDATE messages SET adventure=? WHERE adventure=''", (adventure,))
 
     def set_lore_discovered(self, entity_id: str) -> bool:
         """Reveal an entity's codex entry. Returns True if it was hidden before."""

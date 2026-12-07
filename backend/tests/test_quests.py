@@ -1,6 +1,8 @@
 """Quests: offered by the DM, accepted in the log, ticked off by step, paid by code.
 And people the DM names for the first time become codex entries."""
 
+from conftest import as_hero
+
 from app.play import quests as qst
 from tests.test_play import game, quiet_turn  # noqa: F401  (the fixture)
 
@@ -21,6 +23,7 @@ def _act(client, wid, text="I listen"):
 
 def _start(client, wid, pc):
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    as_hero(pc["id"])
 
 
 def test_rewards_scale_with_size_and_level():

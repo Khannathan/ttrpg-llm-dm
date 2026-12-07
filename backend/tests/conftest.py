@@ -7,3 +7,21 @@ def isolated_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("TTRPG_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("TTRPG_FAKE_LLM", raising=False)
     return tmp_path / "data"
+
+
+@pytest.fixture(autouse=True)
+def adventure_scope():
+    """Tests that read the world straight from its store set ADVENTURE to the hero they
+    play (as the server does per request); this puts it back afterwards."""
+    from app.storage.world_store import ADVENTURE
+
+    token = ADVENTURE.set("")
+    yield
+    ADVENTURE.reset(token)
+
+
+def as_hero(hero_id: str) -> None:
+    """Read and write the store as this hero's adventure, like a request from their player."""
+    from app.storage.world_store import ADVENTURE
+
+    ADVENTURE.set(hero_id)

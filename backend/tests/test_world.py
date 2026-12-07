@@ -1,5 +1,7 @@
 """The living world: ticks on rest, wars, towns, news, the codex, and Pass time."""
 
+from conftest import as_hero
+
 import random
 
 from app.play import session
@@ -15,6 +17,7 @@ def _store(client, wid):
 
 def _start(client, wid, pc):
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    as_hero(pc["id"])
     return _store(client, wid)
 
 
