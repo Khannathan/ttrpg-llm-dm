@@ -135,6 +135,7 @@ export interface ClassForm {
   key_ability: string;
   uses_magic: boolean;
   magic_source: string;
+  resource_name?: string;
   features: { name: string; description: string }[];
 }
 
@@ -384,6 +385,8 @@ export interface Resources {
   points?: number;
   points_max?: number;
   uses?: Record<string, number>;
+  /** The class's technique pool (Grit, Ki...): techniques spend one point per tier. */
+  pool?: { name: string; points: number; max: number };
   fight_used?: string[];
 }
 
@@ -529,6 +532,7 @@ export interface PlayState {
   candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: { day: number };
+  short_rests_left?: number;
   leveling: Leveling | null;
   recap: string | null;
   quests: Quest[];
@@ -674,6 +678,8 @@ export interface AbilityBook {
   ruleset: string;
   hero_level: number | null;
   abilities: BookAbility[];
+  /** The technique pool, for weapon-using classes. */
+  pool?: { name: string; by_level: Record<string, number> } | null;
   limits: {
     max_tier: Record<string, number>;
     effects: Power["effect"][];
@@ -882,6 +888,7 @@ export const api = {
   levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
+  shortRest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/short-rest`, { method: "POST" }),
   passTime: (worldId: string, days: number) =>
     call<PlayState>(`/api/worlds/${worldId}/play/pass-time`, { method: "POST", body: JSON.stringify({ days }) }),
   worldNews: (worldId: string) => call<WorldOverview>(`/api/worlds/${worldId}/play/world`),

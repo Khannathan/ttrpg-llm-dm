@@ -292,8 +292,12 @@ const BLANK: ClassForm = {
   key_ability: "STR",
   uses_magic: false,
   magic_source: "",
+  resource_name: "",
   features: [{ name: "", description: "" }],
 };
+
+// Roles whose techniques spend from a pool, and the name it gets if left blank.
+const POOL_DEFAULT: Record<string, string> = { martial: "Grit", skirmisher: "Edge", hybrid: "Focus" };
 
 function ClassMaker({
   worldId,
@@ -421,6 +425,22 @@ function ClassMaker({
               </div>
             )}
           </div>
+          {POOL_DEFAULT[form.role] && (
+            <div className="field">
+              <label htmlFor="cm-pool">What its techniques draw on</label>
+              <input
+                id="cm-pool"
+                type="text"
+                maxLength={40}
+                value={form.resource_name ?? ""}
+                placeholder={POOL_DEFAULT[form.role]}
+                onChange={(e) => put("resource_name", e.target.value)}
+              />
+              <span className="hint">
+                A pool like Grit, Ki or Fury. Techniques spend one point per tier; it grows each level{form.role === "hybrid" ? " (half as fast for hybrids, who also cast)" : ""} and a short rest refills it.
+              </span>
+            </div>
+          )}
           <fieldset className="field plain">
             <legend>Features ({form.features.length} of 4)</legend>
             {form.features.map((f, i) => (

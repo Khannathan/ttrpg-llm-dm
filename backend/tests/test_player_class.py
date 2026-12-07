@@ -23,7 +23,7 @@ def test_draft_gives_an_editable_form_and_saves_nothing(world):  # noqa: F811
     r = client.post(f"/api/worlds/{wid}/classes/draft", json={"concept": "a sailor who talks to drowned ghosts"})
     assert r.status_code == 200, r.text
     form = r.json()["form"]
-    assert set(form) == {"name", "description", "role", "key_ability", "uses_magic", "magic_source", "features"}
+    assert set(form) == {"name", "description", "role", "key_ability", "uses_magic", "magic_source", "resource_name", "features"}
     assert form["name"] and form["features"]
     assert len(client.get(f"/api/worlds/{wid}/character-options").json()["classes"]) == before
     assert client.post(f"/api/worlds/{wid}/classes/draft", json={"concept": ""}).status_code == 422

@@ -121,6 +121,8 @@ def progression_of(store: WorldStore, sheet: dict[str, Any]) -> list[dict[str, A
     from app.characters.subclass import merged
 
     klass = store.get_entity(sheet["class"]["id"]) or {"data": {}}
+    # Keep the pool's name in step with the class (a player may rename it in the editor).
+    sheet["pool_name"] = klass["data"].get("resource_name") or sheet.get("pool_name") or ""
     base = klass["data"].get("abilities") or abl.default_progression(sheet.get("class_role") or "martial")
     return merged(base, store, sheet)
 
@@ -134,3 +136,11 @@ async def setup_powers(llm: LLMService, store: WorldStore, sheet: dict[str, Any]
     await ensure_class_powers(llm, store, sheet["class"]["id"])
     progression = progression_of(store, sheet)  # the class's list (or the defaults) plus any subclass
     return abl.refresh_powers(sheet, progression, ruleset_of(store, sheet), rest="resources" not in sheet)
+
+
+def upgrade_pool(store: WorldStore, sheet: dict[str, Any]) -> bool:
+    """Saves from before technique pools: give the class's pool now (full). True if changed."""
+    if "powers" not in sheet or not abl.has_pool(sheet) or (sheet.get("resources") or {}).get("pool"):
+        return False
+    abl.refresh_powers(sheet, progression_of(store, sheet), ruleset_of(store, sheet))
+    return True

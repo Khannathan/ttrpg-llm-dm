@@ -8,6 +8,7 @@ start and the end, which keeps fights fast on a local model.
 
 from __future__ import annotations
 
+import copy
 import random
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -271,7 +272,7 @@ def _party_member(sheet: dict[str, Any], cid: str, controlled: str) -> Combatant
             for p in sheet.get("powers", [])
             if p["effect"] != "utility"
         ],
-        resources={**(sheet.get("resources") or {}), "fight_used": []},
+        resources={**copy.deepcopy(sheet.get("resources") or {}), "fight_used": []},
         save_bonus=sheet["proficiency_bonus"],
         saves=dict(sheet.get("saving_throws") or {}),
         attacks=attacks_per_action(sheet),

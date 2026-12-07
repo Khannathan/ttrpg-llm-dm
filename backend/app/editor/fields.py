@@ -113,6 +113,7 @@ FIELDS: dict[str, list[dict[str, Any]]] = {
         F("key_ability", "Key ability", "select", options=ABIL),
         F("uses_magic", "Uses magic", "bool"),
         F("magic_source", "Power source", max=120),
+        F("resource_name", "Technique pool name (Grit, Ki, Fury...)", max=40),
         F("features", "Features", "objects", max_items=4, item=[F("name", "Feature", max=80), F("description", "What it does", "long", max=400)]),
     ],
     "subclass": [
@@ -142,7 +143,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "race": {"description": "", "appearance": "", "culture": "", "homeland": "", "size": "medium", "lifespan_years": 80,
              "best_ability": "CON", "second_ability": "WIS", "traits": [], "typical_alignment": "true neutral",
              "playable": True},
-    "class": {"description": "", "role": "hybrid", "key_ability": "STR", "uses_magic": False, "magic_source": "", "features": []},
+    "class": {"description": "", "role": "hybrid", "key_ability": "STR", "uses_magic": False, "magic_source": "", "resource_name": "", "features": []},
     "subclass": {"class_id": None, "description": "", "features": []},
     "deity": {"domain": "", "alignment": "true neutral", "description": ""},
 }  # fmt: skip

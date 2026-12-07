@@ -13,9 +13,11 @@ Effect templates
     strike  a weapon attack with extra damage (martial techniques)
     utility no numbers: the DM narrates what happens
 
-Costs follow the world's ruleset: 5e-like spends spell slots, homebrew spends points
-from one pool, narrative gives each spell a few uses per rest. Martial techniques
-recharge after every fight in all three. Tier 0 abilities cost nothing.
+Spell costs follow the world's ruleset: 5e-like spends spell slots, homebrew spends
+points from one pool, narrative gives each spell a few uses per rest. Techniques spend
+from the class's own pool (Grit, Ki, Fury, whatever the class calls it) in all three:
+one point per tier, sized by level, refilled by a short or long rest. Tier 0 abilities
+cost nothing.
 """
 
 from __future__ import annotations
@@ -46,6 +48,41 @@ FULL_SLOTS = {
 }  # fmt: skip
 CASTER_ROLES = {"caster": "full", "support": "full", "hybrid": "half"}
 TIER_NAMES = {0: "at will", 1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th"}
+
+# The technique pool: weapon roles get a full one, hybrids (who also cast) a smaller one.
+POOL_ROLES = {"martial": "full", "skirmisher": "full", "hybrid": "half"}
+POOL_NAMES = {"martial": "Grit", "skirmisher": "Edge", "hybrid": "Focus"}
+
+
+def pool_max(level: int, kind: str | None) -> int:
+    """Points in a technique pool at this level: level + 1 (full), about half that (half)."""
+    level = max(1, min(10, level))
+    if kind == "full":
+        return level + 1
+    if kind == "half":
+        return (level + 3) // 2
+    return 0
+
+
+def pool_info(role: str, name: str = "") -> dict[str, Any] | None:
+    """A class's pool for the ability book: its name and size at levels 1, 5 and 10."""
+    kind = POOL_ROLES.get(role)
+    if not kind:
+        return None
+    return {
+        "name": name.strip() or POOL_NAMES[role],
+        "by_level": {str(lv): pool_max(lv, kind) for lv in (1, 5, 10)},
+    }
+
+
+def has_pool(sheet: dict[str, Any]) -> bool:
+    return bool(POOL_ROLES.get(sheet.get("class_role") or "martial"))
+
+
+def pool_name(sheet: dict[str, Any]) -> str:
+    """What this character's class calls its pool."""
+    role = sheet.get("class_role") or "martial"
+    return (sheet.get("pool_name") or "").strip() or POOL_NAMES.get(role, "Focus")
 
 
 def max_tier(level: int, kind: str = "full") -> int:
@@ -249,7 +286,7 @@ def summary(power: dict[str, Any], sheet: dict[str, Any], ruleset: str) -> str:
     if power.get("condition"):
         how = "on a failed save" if effect == "blast" else f"on a hit (DC {n['dc']} CON save)"
         what += f" Leaves the target {power['condition']} {how}."
-    return f"{what} {cost_text(power, ruleset)}"
+    return f"{what} {cost_text(power, ruleset, pool_name(sheet) if has_pool(sheet) else '')}"
 
 
 # ---- resources ------------------------------------------------------------------------------
@@ -260,6 +297,9 @@ def resources_for(sheet: dict[str, Any], ruleset: str) -> dict[str, Any]:
     level = int(sheet.get("level", 1))
     kind = caster_kind(sheet.get("class_role") or "martial")
     res: dict[str, Any] = {"ruleset": ruleset}
+    pool = pool_max(level, POOL_ROLES.get(sheet.get("class_role") or "martial"))
+    if pool:
+        res["pool"] = {"name": pool_name(sheet), "points": pool, "max": pool}
     if not kind:
         return res
     table_level = level if kind == "full" else max(1, level // 2)
@@ -279,12 +319,14 @@ def narrative_uses(power: dict[str, Any]) -> int:
     return 2 if int(power["tier"]) <= 2 else 1
 
 
-def cost_text(power: dict[str, Any], ruleset: str) -> str:
+def cost_text(power: dict[str, Any], ruleset: str, pool: str = "") -> str:
     tier = int(power["tier"])
     if tier == 0:
         return "At will."
     if power.get("kind") == "technique":
-        return "Once per fight."
+        if not pool:
+            return "Once per fight."
+        return f"Costs {tier} {pool}."
     if ruleset == "homebrew":
         return f"Costs {tier} point{'s' if tier > 1 else ''}."
     if ruleset == "narrative":
@@ -326,6 +368,10 @@ def refresh_powers(sheet: dict[str, Any], progression: list[dict[str, Any]], rul
         if "uses" in full:
             for pid, n in full["uses"].items():
                 full["uses"][pid] = min(n, int((old.get("uses") or {}).get(pid, n)))
+    if not rest and "pool" in full and old.get("pool"):
+        was = old["pool"]
+        gain = full["pool"]["max"] - int(was.get("max", 0))
+        full["pool"]["points"] = max(0, min(full["pool"]["max"], int(was.get("points", 0)) + gain))
     full["fight_used"] = [] if rest else list(old.get("fight_used", []))
     sheet["resources"] = full
     return [p for p in powers if p["id"] not in had]
@@ -337,6 +383,10 @@ def can_use(power: dict[str, Any], res: dict[str, Any], in_fight: bool = True) -
     if tier == 0:
         return True, ""
     if power.get("kind") == "technique":
+        pool = res.get("pool")
+        if pool:
+            return pool["points"] >= tier, f"Needs {tier} {pool['name']}; rest to refill"
+        # A class without a pool (an old save, or a caster's stray technique): once per fight.
         if in_fight and power["id"] in res.get("fight_used", []):
             return False, "Already used this fight"
         return True, ""
@@ -359,6 +409,9 @@ def spend(power: dict[str, Any], res: dict[str, Any], in_fight: bool = True) -> 
     if tier == 0:
         return ""
     if power.get("kind") == "technique":
+        if res.get("pool"):
+            res["pool"]["points"] -= tier
+            return f"{tier} {res['pool']['name']}"
         if in_fight:
             res.setdefault("fight_used", []).append(power["id"])
         return ""
@@ -371,3 +424,13 @@ def spend(power: dict[str, Any], res: dict[str, Any], in_fight: bool = True) -> 
     slot = min(int(t) for t, n in res["slots"].items() if int(t) >= tier and n > 0)
     res["slots"][str(slot)] -= 1
     return f"a {TIER_NAMES[slot]}-tier slot"
+
+
+def short_rest(res: dict[str, Any]) -> int:
+    """Refill the technique pool (spells wait for a long rest). Returns points regained."""
+    pool = res.get("pool")
+    if not pool:
+        return 0
+    gained = pool["max"] - pool["points"]
+    pool["points"] = pool["max"]
+    return gained

@@ -26,3 +26,18 @@ def test_difficulty_moves_the_odds():
     normal = win_rate("skirmisher", 4, fights=90)
     hard = win_rate("skirmisher", 4, fights=90, difficulty="hard")
     assert story >= normal > hard
+
+
+@pytest.mark.parametrize("role", ["martial", "skirmisher", "hybrid"])
+@pytest.mark.parametrize("level", [3, 7])
+def test_an_empty_pool_still_wins_ordinary_fights(role, level):
+    """Technique points are for the hard fights; running dry shouldn't doom an easy one."""
+    rate = win_rate(role, level, fights=90, encounters=ORDINARY, pool_left=0)
+    assert rate >= 0.65, f"{role} L{level} with no pool wins only {rate:.0%}"
+
+
+@pytest.mark.parametrize("role", ["martial", "skirmisher"])
+def test_saving_the_pool_for_a_boss_pays_off(role):
+    full = win_rate(role, 10, fights=120, encounters=BOSS)
+    empty = win_rate(role, 10, fights=120, encounters=BOSS, pool_left=0)
+    assert full >= empty + 0.1, f"{role}: a full pool ({full:.0%}) should beat an empty one ({empty:.0%})"

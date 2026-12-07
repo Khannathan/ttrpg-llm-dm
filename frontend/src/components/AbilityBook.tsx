@@ -128,6 +128,14 @@ export function AbilityBook({
           Numbers shown for a hero of each ability's level with 16 {key}.
           {lvl ? ` Abilities above level ${lvl} unlock as you level up.` : ""}
         </p>
+        {book.pool && (
+          <p className="book-pool">
+            Techniques draw on <strong>{book.pool.name}</strong>: one point per
+            tier, {book.pool.by_level["1"]} points at level 1,{" "}
+            {book.pool.by_level["5"]} at 5 and {book.pool.by_level["10"]} at 10.
+            A short or long rest refills it.
+          </p>
+        )}
         <ol className="book-list">
           {book.abilities.map((a) => (
             <BookRow

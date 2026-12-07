@@ -64,6 +64,7 @@ def reference_sheet(klass: dict[str, Any], level: int) -> dict[str, Any]:
         "primary_abilities": primary,
         "abilities": scores,
         "class_role": d.get("role", "martial"),
+        "pool_name": d.get("resource_name") or "",
     }
 
 

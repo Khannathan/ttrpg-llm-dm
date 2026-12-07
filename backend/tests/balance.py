@@ -93,10 +93,15 @@ def win_rate(
     seed: int = 1,
     difficulty: str = "normal",
     encounters: list[list[dict[str, Any]]] = ENCOUNTERS,
+    pool_left: float = 1.0,
 ) -> float:
-    """How often a lone hero of this role and level wins, played by the companion AI."""
+    """How often a lone hero of this role and level wins, played by the companion AI.
+    ``pool_left`` starts them with that share of their technique pool (0 = spent earlier)."""
     rng = random.Random(seed)
     sheet = hero(role, level)
+    pool = sheet["resources"].get("pool")
+    if pool:
+        pool["points"] = int(pool["max"] * pool_left)
     wins = 0
     for i in range(fights):
         dice = Dice(random.Random(rng.random()))

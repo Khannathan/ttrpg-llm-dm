@@ -2130,6 +2130,27 @@ button.combatant[aria-pressed="true"] {
 .pip.full {
   background: var(--brass);
 }
+/* Technique pools are diamonds, so they never read as spell slots. */
+.pip.pool {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  margin: 0 0.08rem;
+}
+.resource-line + .pool-line {
+  margin-top: -0.4rem;
+}
+.pool-line .slot-label {
+  color: var(--ink);
+}
+.book-pool {
+  margin: 0 0 0.8rem;
+  font-size: var(--t-sm);
+}
+.pool-count {
+  margin-left: 0.35rem;
+}
 .power-list {
   list-style: none;
   padding: 0;
