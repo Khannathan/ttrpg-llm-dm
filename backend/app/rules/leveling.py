@@ -12,7 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.rules import abilities as abl
-from app.rules.character import ABILITIES, SKILLS, modifier
+from app.rules.character import ABILITIES, SKILLS, hp_scale, modifier
 from app.rules.dice import Dice
 from app.rules.items import recompute
 
@@ -84,11 +84,12 @@ def preview(sheet: dict[str, Any], klass: dict[str, Any]) -> dict[str, Any]:
     level = int(sheet.get("level", 1)) + 1
     con = sheet["abilities"]["CON"]["mod"]
     die = int(sheet.get("hit_die", 8))
+    k = hp_scale(sheet)
     return {
         "level": level,
         "hit_die": die,
-        "hp_average": max(1, die // 2 + 1 + con),
-        "hp_roll_range": [max(1, 1 + con), max(1, die + con)],
+        "hp_average": max(1, die // 2 + 1 + con) * k,
+        "hp_roll_range": [max(1, 1 + con) * k, max(1, die + con) * k],
         "proficiency_bonus": proficiency_for(level),
         "increase": level in ASI_LEVELS,
         "features": new_features(sheet, klass, level),
@@ -185,6 +186,7 @@ def level_up(
         gain = die // 2 + 1 + con
     gain = max(1, gain)
     gain += (con - old_con) * (level - 1)  # a higher CON counts for every earlier level too
+    gain *= hp_scale(sheet)
     sheet["max_hp"] += gain
     sheet["hp"] = min(sheet["max_hp"], sheet["hp"] + gain)
 

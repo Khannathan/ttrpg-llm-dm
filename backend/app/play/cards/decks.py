@@ -1,8 +1,14 @@
 """A hero's deck from their character sheet: weapon, armor and shield, role card, and the
 class (and subclass) abilities they know. No model call: every name already exists.
 
-Card fights use four times the sheet's HP (``HP_SCALE``) until the stage that moves every
-character to the new scale; then the factor becomes 1.
+The **collection** is every card a hero has: those their gear, role and class give (rebuilt
+from the sheet each time, so new gear or a new ability shows up at once) plus any cards
+they've earned (``sheet["deck"]["earned"]``; how cards are earned is still to be decided).
+The **active deck** is the collection less the cards the hero has left out
+(``sheet["deck"]["left_out"]``, by stable card id), between ``MIN_DECK`` and ``MAX_DECK``.
+
+Card fights count HP on the card scale (``rules.character.CARD_HP_SCALE``). A sheet already
+on it (``hp_scale`` 4) is used as it is; a classic sheet is scaled for the fight.
 """
 
 from __future__ import annotations
@@ -12,10 +18,18 @@ from typing import Any
 from app.play.cards import catalog as cat
 from app.play.cards import engine as eng
 from app.rules import abilities as abl
+from app.rules.character import CARD_HP_SCALE, hp_scale
 from app.rules.items import equipped
 
-HP_SCALE = 4
+HP_SCALE = CARD_HP_SCALE
 BACK_ROW_ROLES = ("caster", "support")
+MIN_DECK = 12
+MAX_DECK = 25
+
+
+def card_factor(sheet: dict[str, Any]) -> int:
+    """What the sheet's HP is multiplied by in a card fight (1 once it's on the card scale)."""
+    return max(1, CARD_HP_SCALE // hp_scale(sheet))
 
 
 def key_mod(sheet: dict[str, Any]) -> int:
@@ -33,10 +47,12 @@ def defense_factor(sheet: dict[str, Any]) -> float:
     from app.play.cards.foes import BASE_HERO_HP
 
     level = int(sheet.get("level", 1))
-    return (int(sheet["max_hp"]) * HP_SCALE) / (BASE_HERO_HP * cat.power(level))
+    return (int(sheet["max_hp"]) * card_factor(sheet)) / (BASE_HERO_HP * cat.power(level))
 
 
-def build_deck(sheet: dict[str, Any]) -> list[dict[str, Any]]:
+def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """The cards the hero's gear, role and known abilities give, each with a stable ``id``
+    ('weapon:versatile:strike#2') so a left-out card stays left out."""
     inv = sheet.get("inventory") or []
     level = int(sheet.get("level", 1))
     factor = defense_factor(sheet)
@@ -51,7 +67,60 @@ def build_deck(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         level=level,
         mod=key_mod(sheet),
     )
-    return [cat.scale_defense(c, factor) for c in deck]
+    seen: dict[str, int] = {}
+    for c in deck:
+        base = f"{c['key']}@{c.get('source') or ''}"
+        seen[base] = seen.get(base, 0) + 1
+        c["id"] = f"{base}#{seen[base]}"
+        cat.scale_defense(c, factor)
+    return deck
+
+
+def record(sheet: dict[str, Any]) -> dict[str, Any]:
+    """The sheet's deck record (created empty when missing)."""
+    rec = sheet.setdefault("deck", {})
+    rec.setdefault("earned", [])
+    rec.setdefault("left_out", [])
+    return rec
+
+
+def collection(sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every card the hero has."""
+    earned = (sheet.get("deck") or {}).get("earned") or []
+    return given(sheet) + [dict(c) for c in earned]
+
+
+def build_deck(sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """The active deck: the collection less what the hero left out, at most MAX_DECK cards.
+    If leaving cards out would drop it below MIN_DECK, the left-out cards come back first."""
+    cards = collection(sheet)
+    out = set((sheet.get("deck") or {}).get("left_out") or [])
+    active = [c for c in cards if c.get("id") not in out]
+    if len(active) < MIN_DECK:
+        back = [c for c in cards if c.get("id") in out]
+        active += back[: MIN_DECK - len(active)]
+    return active[:MAX_DECK]
+
+
+def deck_view(sheet: dict[str, Any]) -> dict[str, Any]:
+    """The hero's cards for the character sheet: each with its rules text and whether it's in
+    the active deck, plus the belt."""
+    active = {c["id"] for c in build_deck(sheet)}
+    cards = []
+    for c in collection(sheet):
+        cards.append({**c, "text": cat.card_text(c), "active": c["id"] in active})
+    return {
+        "cards": cards,
+        "active": len(active),
+        "min": MIN_DECK,
+        "max": MAX_DECK,
+        "belt": belt(sheet),
+        "hp": int(sheet["hp"]) * card_factor(sheet),
+        "max_hp": int(sheet["max_hp"]) * card_factor(sheet),
+        "actions": eng.ACTIONS,
+        "hand": eng.HAND_SIZE,
+        "row": "back" if (sheet.get("class_role") or "martial") in BACK_ROW_ROLES else "front",
+    }
 
 
 def belt(sheet: dict[str, Any], size: int = 3) -> list[dict[str, Any]]:
@@ -71,7 +140,7 @@ def belt(sheet: dict[str, Any], size: int = 3) -> list[dict[str, Any]]:
                     {
                         "item_id": i["id"],
                         "name": i["name"],
-                        "heal": round(average(i["heal"]) * HP_SCALE),
+                        "heal": round(average(i["heal"]) * CARD_HP_SCALE),
                     }
                 )
     return out
@@ -84,8 +153,8 @@ def fighter(
     role = sheet.get("class_role") or "martial"
     return eng.hero(
         sheet["name"],
-        int(sheet["hp"]) * HP_SCALE,
-        int(sheet["max_hp"]) * HP_SCALE,
+        int(sheet["hp"]) * card_factor(sheet),
+        int(sheet["max_hp"]) * card_factor(sheet),
         build_deck(sheet),
         uid=uid,
         row="back" if role in BACK_ROW_ROLES else "front",
@@ -96,3 +165,12 @@ def fighter(
         resources=sheet.get("resources") or {},
         belt=belt(sheet),
     )
+
+
+def convert(sheet: dict[str, Any]) -> bool:
+    """Move a hero (or companion) to card fights: HP onto the card scale, keeping the same share
+    of health, and an empty deck record. Safe to call again. Returns True if HP changed."""
+    from app.rules.character import set_hp_scale
+
+    record(sheet)
+    return set_hp_scale(sheet, CARD_HP_SCALE)

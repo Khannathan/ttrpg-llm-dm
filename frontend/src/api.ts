@@ -689,6 +689,36 @@ export class ApiError extends Error {
   }
 }
 
+// ---- card fights ----------------------------------------------------------------
+
+export interface GameCard {
+  id: string;
+  key: string;
+  name: string;
+  flavour: string;
+  type: "attack" | "guard" | "spell" | "technique" | "gambit" | "junk";
+  cost: number;
+  target: string;
+  keywords: string[];
+  tier: number;
+  upgraded: boolean;
+  text: string;
+  active?: boolean;
+}
+
+export interface DeckView {
+  cards: GameCard[];
+  active: number;
+  min: number;
+  max: number;
+  belt: { item_id: string; name: string; heal: number }[];
+  hp: number;
+  max_hp: number;
+  actions: number;
+  hand: number;
+  row: "front" | "back";
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response;
   try {
@@ -900,6 +930,7 @@ export const api = {
     call<Character>(`/api/worlds/${worldId}/characters`, { method: "POST", body: JSON.stringify(choices) }),
   characters: (worldId: string) => call<Character[]>(`/api/worlds/${worldId}/characters`),
   character: (worldId: string, id: string) => call<Character>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}`),
+  deck: (worldId: string, id: string) => call<DeckView>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}/deck`),
   deleteCharacter: (worldId: string, id: string) =>
     call<void>(`/api/worlds/${worldId}/characters/${encodeURIComponent(id)}`, { method: "DELETE" }),
   play: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play`),

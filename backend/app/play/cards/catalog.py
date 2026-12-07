@@ -591,3 +591,70 @@ def starter_deck(
         if int(p.get("tier", 0)) == 0:
             deck.append(copy_card(c))
     return deck
+
+
+KEYWORD_NAMES = {
+    "reach": "Reach", "fade": "Fade", "keep": "Keep", "opening": "Opening", "setup": "Set-up",
+    "followup": "Follow-up", "risky": "Risky", "taunt": "Taunt",
+}  # fmt: skip
+STATUS_WORDS = {
+    "poisoned": "Poison",
+    "burning": "Burning",
+    "frightened": "Frightened",
+    "blinded": "Blinded",
+    "prone": "Prone",
+    "restrained": "Restrained",
+    "stunned": "Stunned",
+}
+TARGET_WORDS = {
+    "row": " to every foe in a row",
+    "all_foes": " to every foe",
+    "all_allies": " to every ally",
+    "ally": " to an ally",
+}
+
+
+def _effect_text(e: dict[str, Any], target: str) -> str:
+    do = e["do"]
+    where = TARGET_WORDS.get(target, "")
+    if do == "damage":
+        n = e.get("dice") or e.get("amount", 0)
+        hits = f" {e['hits']} times" if int(e.get("hits", 1)) > 1 else ""
+        return f"Deal {n} damage{hits}{where}."
+    if do == "guard":
+        if target in ("ally", "all_allies"):
+            return f"Give {e['amount']} Guard{where}."
+        return f"Gain {e['amount']} Guard."
+    if do == "ward":
+        return f"Give {e['amount']} Ward{where}." if where else f"Gain {e['amount']} Ward."
+    if do == "heal":
+        return f"Heal {e['amount']} HP{where}." if where else f"Heal yourself {e['amount']} HP."
+    if do == "status":
+        name = STATUS_WORDS.get(e["status"], e["status"].title())
+        stacks = f" {e['stacks']}" if e["status"] not in ("prone", "stunned") else ""
+        return f"Apply {name}{stacks}."
+    if do == "might":
+        return f"Gain Might {e['amount']}."
+    if do == "draw":
+        n = int(e.get("n", 1))
+        return f"Draw {n} card{'s' if n > 1 else ''}."
+    if do == "action":
+        n = int(e.get("n", 1))
+        return f"Gain {n} Action{'s' if n > 1 else ''}."
+    return ""
+
+
+def card_text(c: dict[str, Any]) -> str:
+    """A card's rules in words: 'Deal 9 damage. Apply Burning 2. Reach.'"""
+    parts = [t for t in (_effect_text(e, c.get("target", "foe")) for e in c.get("effects", [])) if t]
+    if c.get("type") == "junk":
+        parts.append("Does nothing; play it to get rid of it.")
+    kws = [KEYWORD_NAMES[k] for k in c.get("keywords", []) if k in KEYWORD_NAMES]
+    if kws:
+        parts.append(". ".join(kws) + ".")
+    sp = c.get("spend")
+    if sp:
+        what = "class pool points" if sp["kind"] == "technique" else "a spell slot, points or a use"
+        weak = " ".join(_effect_text(e, c.get("target", "foe")) for e in c.get("fallback") or [])
+        parts.append(f"Also spends {what} (tier {sp['tier']}); with none left: {weak}".strip())
+    return " ".join(parts)

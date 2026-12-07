@@ -44,6 +44,7 @@ from app.characters import subclass as sub_
 from app.rules import abilities as abl
 from app.rules import items as itm
 from app.rules import leveling as lvl
+from app.rules.character import hp_scale
 from app.rules.dice import Dice
 from app.storage.world_store import ADVENTURE, WorldStore
 from app.worldgen import people as ppl
@@ -58,6 +59,12 @@ class PlayError(ValueError):
 
 
 # ---- state -------------------------------------------------------------------
+
+
+def _times(sheet: dict[str, Any]) -> str:
+    """' ×4' after a healing roll on the card-fight HP scale, so the sum adds up."""
+    k = hp_scale(sheet)
+    return f" ×{k}" if k > 1 else ""
 
 
 def get_play(store: WorldStore) -> dict[str, Any] | None:
@@ -1640,9 +1647,9 @@ async def use_power(
         parts = []
         for t in targets:
             roll = dice.roll(n["dice"])
-            healed = min(roll.total, t["max_hp"] - t["hp"])
+            healed = min(roll.total * hp_scale(t), t["max_hp"] - t["hp"])
             t["hp"] += healed
-            parts.append(f"{t['name']} recovers {healed} HP ({roll.detail})")
+            parts.append(f"{t['name']} recovers {healed} HP ({roll.detail}{_times(t)})")
             if t is not character:
                 _save_character(store, t)
         play["turn"] += 1
@@ -1813,7 +1820,7 @@ def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
         pw.upgrade_pool(store, sheet)
         roll = dice.roll(f"1d{int(sheet.get('hit_die') or 8)}")
         con = int(((sheet.get("abilities") or {}).get("CON") or {}).get("mod", 0))
-        healed = min(max(1, roll.total + con), sheet["max_hp"] - sheet["hp"])
+        healed = min(max(1, roll.total + con) * hp_scale(sheet), sheet["max_hp"] - sheet["hp"])
         sheet["hp"] += healed
         regained = abl.short_rest(sheet.setdefault("resources", {}))
         bits = [f"{healed} HP"] if healed else []
@@ -2019,11 +2026,11 @@ async def use_item(
             await _end_combat(llm, store, play, character, fight, dice)
         return await _finish(llm, store, play, character)
     roll = dice.roll(item["heal"])
-    healed = min(roll.total, character["max_hp"] - character["hp"])
+    healed = min(roll.total * hp_scale(character), character["max_hp"] - character["hp"])
     character["hp"] += healed
     store.add_message(
         "loot",
-        f"You {'eat' if item.get('food') else 'drink'} {item['name']}: {roll.detail}, healing {healed} HP.",
+        f"You {'eat' if item.get('food') else 'drink'} {item['name']}: {roll.detail}{_times(character)}, healing {healed} HP.",
         {"roll": roll.to_dict()},
         play["turn"],
     )
