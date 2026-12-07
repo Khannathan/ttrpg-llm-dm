@@ -126,6 +126,14 @@ context. Code steps follow:
   HP = hit die + CON, unarmored AC = 10 + DEX, proficiency +2, saves from the class,
   18 skills with 3 proficiencies, passive perception, the race's traits and the class's
   first feature.
+- **Player-made classes** (`app/characters/homebrew.py`): on the class step the player
+  can choose "Create your own class". They describe an idea; the DM model drafts a class
+  in the world builder's `CharClass` shape (`POST classes/draft`, nothing saved), the
+  player edits any field, and `POST classes` saves it through the editor's `clean`, so
+  the role's template sets hit die, armor and saves exactly as for the world's classes
+  and a codex entry is written. Spells and abilities come later from the balance
+  templates (`powers.py`), so written features are story, not numbers. The class is
+  marked `created_by: "player"`: later heroes can pick it, companions never do.
 - Rolled abilities are rolled by the server and stored under a roll id; a character
   using `method = roll` must use exactly those values, and each roll can be used once.
 - Characters live in the `characters` table with an `owner` (`player` now; `ai` for

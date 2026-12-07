@@ -880,6 +880,32 @@ fieldset.plain {
   font-size: var(--t-sm);
   color: var(--ink-dim);
 }
+/* "Create your own class": a dashed row at the end of the list, like a blank card on the table. */
+button.pick-make {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-bottom: 1px dashed var(--brass);
+  border-left: 3px solid transparent;
+}
+button.pick-make .pick-name {
+  color: var(--brass);
+}
+button.pick-make:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: -2px;
+}
+.class-maker .feature-row {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.class-maker .feature-row .link-btn {
+  justify-self: start;
+}
 .pick-detail {
   position: sticky;
   top: 0;

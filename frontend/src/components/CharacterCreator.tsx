@@ -1,6 +1,6 @@
 // Character creation in five steps: people, class, abilities, who they are, review.
-import { useEffect, useMemo, useState } from "react";
-import { api, type AbilityMethod, type CharacterChoices, type CharacterOptions, type DiceRoll, type Entity } from "../api";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, type AbilityMethod, type CharacterChoices, type CharacterOptions, type ClassForm, type DiceRoll, type Entity } from "../api";
 import { Markdown } from "../md";
 import { go } from "../router";
 import { ABILITY_NAMES, finalScores, modifier, pointBuySpent, raceBonuses, signed } from "../rules";
@@ -37,6 +37,7 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
   });
   const [rolls, setRolls] = useState<DiceRoll[] | null>(null);
   const [saving, setSaving] = useState(false);
+  const [making, setMaking] = useState(false);
 
   useEffect(() => {
     api
@@ -118,14 +119,33 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
               ]}
             />
           )}
-          {step === 1 && (
+          {step === 1 && making && (
+            <ClassMaker
+              worldId={worldId}
+              abilities={opts.abilities}
+              onCancel={() => setMaking(false)}
+              onSaved={(k) => {
+                setOpts({ ...opts, classes: [...opts.classes, k] });
+                set("class_id", k.id);
+                setMaking(false);
+              }}
+            />
+          )}
+          {step === 1 && !making && (
             <ChoiceList
               title="Choose a class"
               lede="The callings adventurers follow in this world."
               items={opts.classes}
               selected={c.class_id}
               onSelect={(id) => set("class_id", id)}
+              extra={
+                <button type="button" className="pick pick-make" onClick={() => setMaking(true)}>
+                  <span className="pick-name">Create your own class</span>
+                  <span className="pick-facts">Describe an idea; the DM drafts it and you shape it.</span>
+                </button>
+              }
               facts={(k) => [
+                data<string>(k, "created_by") === "player" ? "Made by you" : "",
                 `d${data<number>(k, "hit_die")} hit die, ${data<string>(k, "role")}`,
                 `Best with ${(data<string[]>(k, "primary_abilities") ?? []).join(" and ")}`,
                 `Saves: ${(data<string[]>(k, "saving_throws") ?? []).join(", ")} · armor: ${data<string>(k, "armor_training")}`,
@@ -200,6 +220,7 @@ function ChoiceList({
   selected,
   onSelect,
   facts,
+  extra,
 }: {
   title: string;
   lede: string;
@@ -207,6 +228,7 @@ function ChoiceList({
   selected: string;
   onSelect: (id: string) => void;
   facts: (e: Entity) => string[];
+  extra?: ReactNode;
 }) {
   const current = items.find((i) => i.id === selected);
   return (
@@ -222,6 +244,7 @@ function ChoiceList({
               <span className="pick-facts">{facts(e).filter(Boolean).join(" · ")}</span>
             </label>
           ))}
+          {extra}
         </div>
       </div>
       <aside className="pick-detail">
@@ -240,6 +263,187 @@ function ChoiceList({
           <p className="muted">Pick one to read about it.</p>
         )}
       </aside>
+    </div>
+  );
+}
+
+const ROLES: { value: string; label: string; what: string }[] = [
+  { value: "martial", label: "Martial", what: "Armored fighter. d10 hit die, heavy armor, Constitution saves." },
+  { value: "skirmisher", label: "Skirmisher", what: "Quick and sly. d8 hit die, light armor, Dexterity saves." },
+  { value: "caster", label: "Caster", what: "Magic first. d6 hit die, no armor, Wisdom saves." },
+  { value: "support", label: "Support", what: "Healer or leader. d8 hit die, medium armor, Wisdom saves." },
+  { value: "hybrid", label: "Hybrid", what: "Weapons and magic together. d8 hit die, medium armor, Constitution saves." },
+];
+
+const BLANK: ClassForm = {
+  name: "",
+  description: "",
+  role: "hybrid",
+  key_ability: "STR",
+  uses_magic: false,
+  magic_source: "",
+  features: [{ name: "", description: "" }],
+};
+
+function ClassMaker({
+  worldId,
+  abilities,
+  onCancel,
+  onSaved,
+}: {
+  worldId: string;
+  abilities: string[];
+  onCancel: () => void;
+  onSaved: (k: Entity) => void;
+}) {
+  const [concept, setConcept] = useState("");
+  const [form, setForm] = useState<ClassForm | null>(null);
+  const [busy, setBusy] = useState<"draft" | "save" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const put = <K extends keyof ClassForm>(k: K, v: ClassForm[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  const putFeature = (i: number, k: "name" | "description", v: string) =>
+    put("features", form!.features.map((f, j) => (j === i ? { ...f, [k]: v } : f)));
+
+  const draft = async () => {
+    setError(null);
+    setBusy("draft");
+    try {
+      const d = await api.draftClass(worldId, concept);
+      setForm({ ...BLANK, ...d.form, features: d.form.features?.length ? d.form.features : BLANK.features });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const save = async () => {
+    if (!form) return;
+    setError(null);
+    setBusy("save");
+    try {
+      onSaved(await api.createClass(worldId, form));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(null);
+    }
+  };
+
+  const role = ROLES.find((r) => r.value === form?.role);
+  const canSave = !!form && form.name.trim() && form.features.some((f) => f.name.trim()) && !busy;
+
+  return (
+    <div className="form class-maker">
+      <h2>Create your own class</h2>
+      <p className="muted">
+        Describe the kind of hero you want to be. The DM drafts a class that fits this world, and you can change any of
+        it. Its role sets the hit die, armor and saves; its spells and abilities come from the same balance templates as
+        every other class, so the features you write shape the story rather than the numbers.
+      </p>
+      <div className="ai-ask">
+        <div className="field">
+          <label htmlFor="cm-idea">Your idea</label>
+          <textarea
+            id="cm-idea"
+            className="lore-body short"
+            maxLength={400}
+            value={concept}
+            placeholder="e.g. a lighthouse keeper who fights with lantern-fire and old sea charms"
+            onChange={(e) => setConcept(e.target.value)}
+          />
+        </div>
+        <div className="entry-actions">
+          <button type="button" className="btn" onClick={draft} disabled={busy !== null || concept.trim().length < 3}>
+            {busy === "draft" ? "Drafting…" : form ? "Draft again" : "Draft my class"}
+          </button>
+          {!form && (
+            <button type="button" className="btn btn-quiet" onClick={() => setForm({ ...BLANK })}>
+              Start from a blank class
+            </button>
+          )}
+        </div>
+        {busy === "draft" && <p className="muted">The DM model is writing. This takes about half a minute.</p>}
+      </div>
+
+      {form && (
+        <>
+          <div className="field">
+            <label htmlFor="cm-name">Name</label>
+            <input id="cm-name" type="text" maxLength={80} value={form.name} onChange={(e) => put("name", e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="cm-desc">Description</label>
+            <textarea id="cm-desc" className="lore-body short" maxLength={1500} value={form.description} onChange={(e) => put("description", e.target.value)} />
+          </div>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="cm-role">Role</label>
+              <select id="cm-role" value={form.role} onChange={(e) => put("role", e.target.value)}>
+                {ROLES.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              {role && <span className="hint">{role.what}</span>}
+            </div>
+            <div className="field">
+              <label htmlFor="cm-key">Key ability</label>
+              <select id="cm-key" value={form.key_ability} onChange={(e) => put("key_ability", e.target.value)}>
+                {abilities.map((a) => (
+                  <option key={a} value={a}>
+                    {ABILITY_NAMES[a] ?? a}
+                  </option>
+                ))}
+              </select>
+              <span className="hint">The score your class leans on most.</span>
+            </div>
+          </div>
+          <div className="field-row">
+            <label className="choice">
+              <input type="checkbox" checked={form.uses_magic} onChange={(e) => put("uses_magic", e.target.checked)} />
+              <span>Uses magic</span>
+            </label>
+            {form.uses_magic && (
+              <div className="field">
+                <label htmlFor="cm-source">Where the power comes from</label>
+                <input id="cm-source" type="text" maxLength={120} value={form.magic_source} onChange={(e) => put("magic_source", e.target.value)} />
+              </div>
+            )}
+          </div>
+          <fieldset className="field plain">
+            <legend>Features ({form.features.length} of 4)</legend>
+            {form.features.map((f, i) => (
+              <div className="feature-row" key={i}>
+                <input type="text" aria-label={`Feature ${i + 1} name`} maxLength={80} value={f.name} placeholder="Name" onChange={(e) => putFeature(i, "name", e.target.value)} />
+                <textarea aria-label={`Feature ${i + 1} description`} className="lore-body short" maxLength={400} value={f.description} placeholder="What it lets your hero do" onChange={(e) => putFeature(i, "description", e.target.value)} />
+                {form.features.length > 1 && (
+                  <button type="button" className="link-btn" onClick={() => put("features", form.features.filter((_, j) => j !== i))}>
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))}
+            {form.features.length < 4 && (
+              <button type="button" className="link-btn" onClick={() => put("features", [...form.features, { name: "", description: "" }])}>
+                Add a feature
+              </button>
+            )}
+          </fieldset>
+        </>
+      )}
+
+      {error && <div className="error">{error}</div>}
+      <div className="entry-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          Back to the world's classes
+        </button>
+        {form && (
+          <button type="button" className="btn btn-primary" onClick={save} disabled={!canSave}>
+            {busy === "save" ? "Saving…" : "Save and choose this class"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
