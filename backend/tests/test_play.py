@@ -871,6 +871,10 @@ def test_ambush_foes_come_from_the_region_and_the_game_sets_numbers(game, monkey
     client, wid, pc, dm = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     store = client.app.state.app.worlds.open(wid)
+    # Tough enough to see their first turn whatever the foes roll first.
+    hero = store.get_character(pc["id"])
+    hero["hp"] = hero["max_hp"] = 200
+    store.put_character(hero["name"], {k: v for k, v in hero.items() if k not in ("id", "owner", "name", "created_at")}, owner=hero["owner"], character_id=hero["id"])
 
     def ambush(rng, terrain, route, danger):
         h = route.path[1]

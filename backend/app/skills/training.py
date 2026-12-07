@@ -9,6 +9,7 @@ ticker calls it every few seconds for heroes whose players are here.
 
 from __future__ import annotations
 
+import copy
 import random
 import time
 from typing import Any
@@ -105,6 +106,81 @@ def start(store: Any, sheet: dict[str, Any], hex_: list[int] | None, skill_id: s
     return sheet["training"]
 
 
+def levels(sheet: dict[str, Any]) -> dict[str, int]:
+    return {sid: level_of(sheet, sid) for sid in cat.SKILL_IDS}
+
+
+def start_make(store: Any, sheet: dict[str, Any], hex_: list[int] | None, in_town: bool, recipe_id: str, count: int, now: float | None = None) -> dict[str, Any]:
+    """Make something from a recipe, ``count`` times (or until the materials run out)."""
+    from app.skills import recipes as rcp
+
+    now = now or time.time()
+    choice = next((o for o in rcp.options(store, sheet, in_town, levels(sheet)) if o["recipe"] == recipe_id), None)
+    if not choice:
+        raise SkillError("You can't make that yet")
+    if not choice["ok"]:
+        raise SkillError(choice["why"])
+    r = rcp.get(recipe_id)
+    count = max(1, min(int(count), choice["can_make"], int(MAX_MINUTES * 60 // cat.interval(r["tier"]))))
+    sheet["training"] = {
+        "skill": r["skill"],
+        "tier": r["tier"],
+        "recipe": recipe_id,
+        "label": choice["label"],
+        "product": choice["product"],
+        "hex": list(hex_ or []),
+        "started": now,
+        "until": now + MAX_MINUTES * 60,
+        "count": count,
+        "next_at": now + cat.interval(r["tier"]),
+        "made": 0,
+        "tries": 0,
+        "lost": 0,
+        "xp": 0,
+        "gold": 0,
+        "status": "active",
+        "reason": "",
+    }
+    return sheet["training"]
+
+
+def _make_once(store: Any, sheet: dict[str, Any], t: dict[str, Any], rng: random.Random, events: list[dict[str, Any]]) -> None:
+    """One try at a recipe. Cooking can burn the fish; other failures only cost the time."""
+    from app.skills import recipes as rcp
+
+    r = rcp.get(t["recipe"])
+    if rcp.batches(sheet, r) < 1:
+        stop(sheet, "You've run out of materials.")
+        return
+    xp_map = sheet.setdefault("skill_xp", {})
+    before = cat.level_for(xp_map.get(r["skill"], 0))
+    if rng.random() >= rcp.chance(before, r):
+        if r["skill"] == "cooking":
+            rcp.take_inputs(sheet, r)
+            t["lost"] = t.get("lost", 0) + 1
+        return
+    out = rcp.make_output(store, r, sheet.get("name", ""))
+    stacks = any(i["name"] == out["name"] and i["kind"] == out["kind"] for i in sheet.get("inventory", [])) and out["kind"] in ("material", "consumable", "gear")
+    if not stacks:
+        trial = {"inventory": copy.deepcopy(sheet.get("inventory", []))}
+        rcp.take_inputs(trial, r)
+        if free_slots(trial) < 1:
+            stop(sheet, "Your pack is full.")
+            return
+    rcp.take_inputs(sheet, r)
+    itm.add_item(sheet, out)
+    t["made"] += 1
+    gain = r["xp"] * cat.pace(store)
+    xp_map[r["skill"]] = xp_map.get(r["skill"], 0) + gain
+    t["xp"] += gain
+    after = cat.level_for(xp_map[r["skill"]])
+    if after > before:
+        s = cat.skill(store, r["skill"])
+        events.append({"type": "level", "skill": s["id"], "name": s["name"], "level": after})
+    if t["made"] >= t["count"]:
+        stop(sheet, "You finish what you set out to make.")
+
+
 def stop(sheet: dict[str, Any], reason: str = "You stop.") -> bool:
     t = sheet.get("training")
     if not t or t.get("status") != "active":
@@ -133,6 +209,10 @@ def advance(store: Any, sheet: dict[str, Any], now: float | None = None, rng: ra
     xp_map = sheet.setdefault("skill_xp", {})
     while t["status"] == "active" and t["next_at"] <= min(now, t["until"]):
         t["tries"] += 1
+        if t.get("recipe"):
+            _make_once(store, sheet, t, rng, events)
+            t["next_at"] += cat.interval(tier)
+            continue
         before = cat.level_for(xp_map.get(s["id"], 0))
         if rng.random() < INTERRUPT_ODDS:
             stop(sheet, "Something stirs nearby, and you stop to look.")
@@ -172,7 +252,7 @@ def advance(store: Any, sheet: dict[str, Any], now: float | None = None, rng: ra
 def summary(store: Any, sheet: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         {"id": s["id"], "name": s["name"], "group": s["group"], "text": s["text"],
-         "trainable": s["group"] != "making", **cat.progress(xp_of(sheet, s["id"]))}
+         "trainable": True, **cat.progress(xp_of(sheet, s["id"]))}
         for s in cat.skills(store)
     ]  # fmt: skip
 

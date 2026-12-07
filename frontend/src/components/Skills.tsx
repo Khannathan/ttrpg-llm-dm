@@ -1,7 +1,7 @@
 // Skills: the twelve trades a hero trains by doing, on a timer the game keeps (see
 // app/skills/). Gathering happens on your tile; banks are in every settlement.
 import { useEffect, useState } from "react";
-import { api, listen, type BankItem, type SkillOption, type SkillsView } from "../api";
+import { api, listen, type BankItem, type Recipe, type SkillOption, type SkillsView } from "../api";
 import { useIsHost } from "../account";
 
 const MINUTES = [5, 10, 15, 30];
@@ -21,6 +21,8 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [minutes, setMinutes] = useState(10);
+  const [makeSkill, setMakeSkill] = useState("smithing");
+  const [howMany, setHowMany] = useState(10);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const [skew, setSkew] = useState(0); // server clock minus ours
   const isHost = useIsHost();
@@ -116,7 +118,8 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
             <span style={{ width: `${Math.min(100, Math.max(0, 100 * (1 - left / span)))}%` }} />
           </div>
           <p className="small">
-            {t.gold ? `${t.gold} gold` : `${t.made} made`} from {t.tries} tries, {Math.round(t.xp)} XP so far.
+            {t.gold ? `${t.gold} gold` : t.recipe ? `${t.made} of ${t.count} made` : `${t.made} made`} from {t.tries} tries
+            {t.lost ? `, ${t.lost} burnt` : ""}, {Math.round(t.xp)} XP so far.
           </p>
           <button className="btn" disabled={busy} onClick={() => act(() => api.stopTraining(worldId))}>
             Stop
@@ -173,6 +176,47 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
         )}
       </section>
 
+      {view.started && !view.fighting && (
+        <MakeSection
+          recipes={view.make}
+          skill={makeSkill}
+          setSkill={setMakeSkill}
+          howMany={howMany}
+          setHowMany={setHowMany}
+          busy={busy || active}
+          onMake={(r, n) => act(() => api.make(worldId, r.recipe, n))}
+        />
+      )}
+
+      {view.jobs.length > 0 && (
+        <section>
+          <h3>Jobs in {view.bank.town}</h3>
+          <p className="muted small">
+            New jobs every game day. The first to bring the goods takes the pay.
+            {view.guild ? " The craft guild here pays a quarter more." : ""}
+          </p>
+          <ul className="item-list jobs">
+            {view.jobs.map((j) => (
+              <li key={j.id}>
+                <span>
+                  {j.text}{" "}
+                  <span className="muted small">
+                    {j.gold} gold, {j.xp} {j.skill_name} XP. You have {j.have}.
+                  </span>
+                </span>
+                {j.done_by ? (
+                  <span className="muted small">Done by {j.done_by}</span>
+                ) : (
+                  <button className="btn" disabled={busy || j.have < j.qty} onClick={() => act(() => api.handIn(worldId, j.id))}>
+                    Hand in
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {GROUPS.map(({ group, title }) => (
         <section key={group}>
           <h3>{title}</h3>
@@ -191,7 +235,6 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
                   <span className="muted small num">
                     {s.level >= 99 ? `${s.xp.toLocaleString()} XP` : `${s.xp.toLocaleString()} / ${s.next_xp.toLocaleString()} XP`}
                   </span>
-                  {!s.trainable && <span className="muted small"> (coming soon)</span>}
                 </li>
               ))}
           </ul>
@@ -260,5 +303,65 @@ function Stacks({ items, action, busy, onAct }: { items: BankItem[]; action?: st
         </li>
       ))}
     </ul>
+  );
+}
+
+const MAKING = ["smithing", "crafting", "woodworking", "cooking", "alchemy"];
+
+function MakeSection({
+  recipes,
+  skill,
+  setSkill,
+  howMany,
+  setHowMany,
+  busy,
+  onMake,
+}: {
+  recipes: Recipe[];
+  skill: string;
+  setSkill: (s: string) => void;
+  howMany: number;
+  setHowMany: (n: number) => void;
+  busy: boolean;
+  onMake: (r: Recipe, n: number) => void;
+}) {
+  const names = Object.fromEntries(recipes.map((r) => [r.skill, r.skill_name]));
+  const list = recipes.filter((r) => r.skill === skill).sort((a, b) => Number(b.ok) - Number(a.ok) || a.need - b.need);
+  return (
+    <section>
+      <h3>Make</h3>
+      <div className="make-tabs" role="tablist">
+        {MAKING.map((m) => (
+          <button key={m} role="tab" className="btn" aria-pressed={skill === m} onClick={() => setSkill(m)}>
+            {names[m] ?? m}
+          </button>
+        ))}
+        <label className="small minutes-pick">
+          Up to{" "}
+          <input type="number" min={1} max={500} value={howMany} onChange={(e) => setHowMany(Math.max(1, Number(e.target.value) || 1))} />
+        </label>
+      </div>
+      <p className="muted small">
+        {skill === "cooking" ? "You can light a fire anywhere. Fish can burn." : "Needs a settlement's anvil or workbench."} Made
+        things go in your pack; gear matches shop gear of the same tier.
+      </p>
+      {list.length === 0 && <p className="muted small">Nothing to make yet.</p>}
+      <ul className="item-list recipes">
+        {list.map((r) => (
+          <li key={r.recipe} className={r.ok ? "" : "locked"}>
+            <span>
+              <strong>{r.product}</strong> {r.stats && <span className="muted small">({r.stats})</span>}
+              <br />
+              <span className="small muted">
+                {r.inputs.map((i) => `${i.qty} × ${i.name} (${i.have})`).join(" + ")} · level {r.need} · {r.xp} XP
+              </span>
+            </span>
+            <button className="btn" disabled={busy || !r.ok} title={r.ok ? `${Math.round(r.chance * 100)}% each try` : r.why} onClick={() => onMake(r, Math.min(howMany, r.can_make))}>
+              {r.ok ? `Make ${Math.min(howMany, r.can_make)}` : r.why}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

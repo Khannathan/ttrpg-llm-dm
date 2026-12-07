@@ -48,6 +48,8 @@ def settle(store: Any, hero_id: str, now: float | None = None, rng: random.Rando
                 t = sheet["training"]
                 made = f" {t['made']} × {t['product']}," if t["made"] and t["skill"] not in ("agility", "thieving") else ""
                 coins = f" {t['gold']} gold," if t.get("gold") else ""
+                if t.get("lost"):
+                    made += f" {t['lost']} burnt,"
                 store.add_message(
                     "skill",
                     f"{sheet['name']}: {t['label']}.{made}{coins} {round(t['xp'])} XP. {e['reason']}",

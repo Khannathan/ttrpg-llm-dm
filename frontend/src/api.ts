@@ -1002,6 +1002,10 @@ export const api = {
     call<SkillsView>(`/api/worlds/${worldId}/skills/bank/${way}`, { method: "POST", body: JSON.stringify({ item_id: itemId, qty: qty ?? null }) }),
   spots: (worldId: string, col: number, row: number) =>
     call<Spot[]>(`/api/worlds/${worldId}/skills/spots?col=${col}&row=${row}`),
+  make: (worldId: string, recipe: string, count: number) =>
+    call<SkillsView>(`/api/worlds/${worldId}/skills/make`, { method: "POST", body: JSON.stringify({ recipe, count }) }),
+  handIn: (worldId: string, jobId: string) =>
+    call<SkillsView>(`/api/worlds/${worldId}/skills/jobs`, { method: "POST", body: JSON.stringify({ job_id: jobId }) }),
   nameMaterials: (worldId: string) => call<{ materials: Record<string, string[]> }>(`/api/worlds/${worldId}/skills/materials`, { method: "POST" }),
 };
 
@@ -1032,6 +1036,9 @@ export interface Training {
   gold: number;
   status: "active" | "stopped";
   reason: string;
+  recipe?: string;
+  count?: number;
+  lost?: number;
 }
 
 export interface SkillOption {
@@ -1048,6 +1055,40 @@ export interface SkillOption {
   chance: number;
 }
 
+export interface Recipe {
+  recipe: string;
+  skill: string;
+  skill_name: string;
+  tier: number;
+  product: string;
+  label: string;
+  inputs: { name: string; qty: number; have: number }[];
+  need: number;
+  ok: boolean;
+  why: string;
+  can_make: number;
+  station: string;
+  seconds: number;
+  xp: number;
+  chance: number;
+  stats: string;
+}
+
+export interface TownJob {
+  id: string;
+  giver: string;
+  guild: boolean;
+  text: string;
+  item: string;
+  qty: number;
+  have: number;
+  skill: string;
+  skill_name: string;
+  gold: number;
+  xp: number;
+  done_by: string | null;
+}
+
 export interface BankItem {
   id: string;
   kind: string;
@@ -1062,6 +1103,9 @@ export interface SkillsView {
   total_level: number;
   training: Training | null;
   here: SkillOption[];
+  make: Recipe[];
+  jobs: TownJob[];
+  guild: boolean;
   fighting: boolean;
   started: boolean;
   pack: { used: number; slots: number };

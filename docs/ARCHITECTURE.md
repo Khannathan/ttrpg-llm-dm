@@ -569,3 +569,24 @@ rough-terrain travel costs by up to 30% (the party moves at its least nimble pla
 Banks (`world meta banks`, keyed by account) open in any settlement. Skills never enter
 combat formulas.
 
+## Skills (making) and jobs
+
+`skills/recipes.py` builds every recipe in code (154 of them): for each material tier,
+smelting (2 ore → bar), forging gear from bars (`SMITHING`, plate from tier 2), carving from
+logs (`WOODWORKING`), leather from hides (`CRAFTING`, studded also takes a bar), rings from
+bars, cooking fish and brewing potions from 2 herbs. A recipe needs `TIER_LEVEL[tier]` plus a
+per-item offset. Gear comes out of `items.make_item` at `RARITY_BY_TIER` (common, common,
+uncommon, uncommon, rare, rare); food and potions are consumables with their own `heal`
+(`FOOD_HEAL`, `POTION_HEAL`), and food is eaten rather than drunk. Stations: fire anywhere,
+anvil and workbench in settlements. `training.start_make` uses the same timed engine as
+gathering (`training["recipe"]`, `count`); `_make_once` checks the materials, rolls
+`recipes.chance` (75% at the recipe's level, +2% a level, 60-98%), and on success takes the
+inputs and adds the output. A failed cook burns the fish (`lost`); other failures only cost
+the time. A full pack stops it before any inputs are used.
+
+`skills/jobs.py`: `board(store, town, day)` is seeded by world seed, settlement and day, so
+everyone sees the same jobs: 1-3 by size, plus a guild job in towns and cities (×1.5 goods,
+×1.25 pay). Each asks for a gathered material or a recipe's output at a tier the town deals
+in, from a named resident. `hand_in` takes the items, pays gold and skill XP, adds +1 town
+standing and records the job in world meta `jobs_done` (first come). No model call.
+

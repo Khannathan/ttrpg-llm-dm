@@ -1894,7 +1894,7 @@ async def use_item(
     character["hp"] += healed
     store.add_message(
         "loot",
-        f"You drink {item['name']}: {roll.detail}, healing {healed} HP.",
+        f"You {'eat' if item.get('food') else 'drink'} {item['name']}: {roll.detail}, healing {healed} HP.",
         {"roll": roll.to_dict()},
         play["turn"],
     )
