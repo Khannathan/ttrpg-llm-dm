@@ -249,7 +249,7 @@ async def test_out_of_tokens_while_thinking_retries_with_room_and_no_grammar(tmp
     first, second = (json.loads(c.request.content) for c in chat.calls)
     assert "response_format" in first and "response_format" not in second
     assert second["max_tokens"] > first["max_tokens"]
-    assert "JSON schema" in second["messages"][-1]["content"]
+    assert "ANSWER FORMAT" in second["messages"][0]["content"]  # the shape rides in the system prompt
     # The empty reply isn't fed back to the model as if it were an answer.
     assert all(m["role"] != "assistant" for m in second["messages"])
 
@@ -299,7 +299,7 @@ def native_reply(content: str, reasoning: str = "", out_tokens: int = 40) -> htt
 
 
 @respx.mock
-async def test_reasoning_off_uses_native_chat_with_schema_in_prompt(tmp_path):
+async def test_reasoning_off_uses_native_chat_with_answer_shape_in_system_prompt(tmp_path):
     from app.llm.structured import ReplyLog
 
     loaded_worldgen()
@@ -315,8 +315,11 @@ async def test_reasoning_off_uses_native_chat_with_schema_in_prompt(tmp_path):
     assert result.name == "Bram" and text.startswith("{")
     body = json.loads(native.calls[0].request.content)
     assert body["reasoning"] == "off" and body["store"] is False
-    assert body["system_prompt"] == "Be a DM."
-    assert body["input"].startswith("[USER]") and "JSON schema" in body["input"]
+    # The answer's shape goes at the end of the system prompt (the part that stays the same
+    # between turns, so LM Studio can reuse it), not after the conversation.
+    assert body["system_prompt"].startswith("Be a DM.\n\nANSWER FORMAT")
+    assert '"name": string' in body["system_prompt"] and '"level": integer' in body["system_prompt"]
+    assert body["input"] == "go"  # the conversation alone
     assert "response_format" not in body
     entry = json.loads(log.path.read_text().splitlines()[0])
     assert entry["endpoint"] == "native" and "reasoning off" in entry["mode"]

@@ -8,6 +8,7 @@ gold pieces.
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any, Literal
 
@@ -306,3 +307,64 @@ def starting_kit(sheet: dict[str, Any]) -> None:
             except ValueError:
                 pass
     recompute(sheet)
+
+
+# ---- naming a found item's kind ------------------------------------------------------------
+
+# Words that give away what kind of item something is, most telling first. Phrases are
+# checked before single words, so "greater healing draught" isn't read as a plain potion
+# and "chain shirt" isn't read as chain mail.
+KIND_PHRASES: list[tuple[str, str]] = [
+    ("greater healing", "greater_healing_potion"), ("chain shirt", "chain_shirt"),
+    ("chain mail", "chain_mail"), ("studded leather", "studded_leather"), ("scale mail", "scale_mail"),
+    ("thieves' tools", "tools"), ("thieves tools", "tools"), ("light crossbow", "crossbow"),
+]  # fmt: skip
+KIND_WORDS: dict[str, str] = {
+    # weapons
+    "dagger": "dagger", "knife": "dagger", "dirk": "dagger", "stiletto": "dagger", "shiv": "dagger",
+    "shortsword": "shortsword", "sabre": "shortsword", "saber": "shortsword", "cutlass": "shortsword",
+    "scimitar": "shortsword", "falchion": "shortsword", "longsword": "longsword", "sword": "longsword",
+    "blade": "longsword", "broadsword": "longsword", "rapier": "rapier", "foil": "rapier",
+    "mace": "mace", "club": "mace", "cudgel": "mace", "flail": "mace", "morningstar": "mace",
+    "hammer": "warhammer", "warhammer": "warhammer", "maul": "warhammer", "spear": "spear",
+    "pike": "spear", "trident": "spear", "javelin": "spear", "lance": "spear", "halberd": "spear",
+    "glaive": "spear", "staff": "quarterstaff", "quarterstaff": "quarterstaff", "stave": "quarterstaff",
+    "axe": "greataxe", "greataxe": "greataxe", "hatchet": "greataxe", "greatsword": "greatsword",
+    "claymore": "greatsword", "zweihander": "greatsword", "shortbow": "shortbow", "longbow": "longbow",
+    "bow": "shortbow", "crossbow": "crossbow",
+    # armour and shields
+    "plate": "plate", "breastplate": "plate", "chainmail": "chain_mail", "hauberk": "chain_mail",
+    "mail": "chain_mail", "scale": "scale_mail", "brigandine": "studded_leather", "studded": "studded_leather",
+    "hide": "hide", "furs": "hide", "pelt": "hide", "leather": "leather", "jerkin": "leather",
+    "armor": "leather", "armour": "leather", "padded": "padded", "gambeson": "padded",
+    "quilted": "padded", "shield": "shield", "buckler": "shield",
+    # potions
+    "potion": "healing_potion", "elixir": "healing_potion", "tonic": "healing_potion",
+    "draught": "healing_potion", "philter": "healing_potion", "salve": "healing_potion",
+    "poultice": "healing_potion",
+    # gear
+    "rations": "rations", "bread": "rations", "provisions": "rations", "jerky": "rations",
+    "cheese": "rations", "food": "rations", "rope": "rope", "cord": "rope", "torch": "torch",
+    "lantern": "torch", "candle": "torch", "tools": "tools", "kit": "tools", "lockpick": "tools",
+    "lockpicks": "tools", "gem": "treasure", "jewel": "treasure", "ruby": "treasure",
+    "emerald": "treasure", "sapphire": "treasure", "diamond": "treasure", "pearl": "treasure",
+    "necklace": "treasure", "crown": "treasure", "chalice": "treasure", "goblet": "treasure",
+    "idol": "treasure", "statuette": "treasure", "jewellery": "treasure", "jewelry": "treasure",
+}  # fmt: skip
+
+
+def guess_base(name: str, description: str = "") -> str:
+    """The item kind a DM-written find most likely is, from its name, then its description.
+
+    The DM only names and describes what the player finds; this picks the kind whose
+    numbers the game uses. Anything unrecognised is a trinket.
+    """
+    for text in (name, description):
+        low = " " + re.sub(r"[^a-z' ]+", " ", (text or "").lower()) + " "
+        for phrase, base in KIND_PHRASES:
+            if f" {phrase} " in low:
+                return base
+        for word in low.split():
+            if word in KIND_WORDS:
+                return KIND_WORDS[word]
+    return "trinket"

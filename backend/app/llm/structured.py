@@ -116,6 +116,14 @@ def llm_schema(model: type[BaseModel]) -> dict[str, Any]:
     llama.cpp's grammar converter (used by LM Studio) handles plain nested schemas most
     reliably, so we expand ``$defs`` and drop ``title`` noise.
     """
+    schema = _expanded(model)
+    _require_all(schema)
+    return schema
+
+
+def _expanded(model: type[BaseModel]) -> dict[str, Any]:
+    """The model's JSON schema with ``$ref``s inlined and titles and defaults dropped;
+    ``required`` lists are left as pydantic wrote them."""
     raw = model.model_json_schema()
     defs = raw.pop("$defs", {})
 
@@ -139,9 +147,7 @@ def llm_schema(model: type[BaseModel]) -> dict[str, Any]:
             return [expand(v) for v in node]
         return node
 
-    schema = expand(raw)
-    _require_all(schema)
-    return schema
+    return expand(raw)
 
 
 def _require_all(node: Any) -> None:
@@ -235,16 +241,81 @@ class ReplyLog:
             log.warning("Couldn't write the model reply log: %s", exc)
 
 
-def _schema_prompt(json_schema: dict[str, Any]) -> dict[str, str]:
-    keys = ", ".join(json_schema.get("properties", {}))
-    return {
-        "role": "user",
-        "content": "Answer with ONLY a JSON object, no other text and no thinking out loud. "
-        f"Its top-level keys must be exactly: {keys}. "
-        "The JSON schema below describes that object; fill in the data, don't copy the schema "
-        "(no 'properties' or 'type' keys in your answer):\n"
-        + json.dumps(json_schema, separators=(",", ":")),
-    }
+SHAPE_INTRO = (
+    "ANSWER FORMAT: reply with ONLY one JSON object, no other text and no thinking out loud, "
+    "in the shape below. Text after // is guidance, not part of the JSON. Fields marked "
+    "(optional) may be left out when they don't apply.\n"
+)
+
+
+def _shape(node: dict[str, Any], indent: str) -> str:
+    """One value of the answer, written the way a person would sketch it."""
+    if "anyOf" in node:
+        options = [o for o in node["anyOf"] if o.get("type") != "null"]
+        nullable = len(options) < len(node["anyOf"])
+        inner = " or ".join(_shape(o, indent) for o in options) or "null"
+        return f"null or {inner}" if nullable else inner
+    if "enum" in node:
+        return "|".join(json.dumps(v) for v in node["enum"])
+    kind = node.get("type")
+    if kind == "object" and "properties" in node:
+        return _object_shape(node, indent)
+    if kind == "array":
+        item = _shape(node.get("items", {}), indent)
+        most = node.get("maxItems")
+        least = node.get("minItems")
+        size = (
+            f" ({least}-{most} items)" if least and most else f" (up to {most})" if most else ""
+        )
+        return f"[{item}, ...]{size}"
+    if kind == "integer":
+        lo, hi = node.get("minimum"), node.get("maximum")
+        return f"integer {lo} to {hi}" if lo is not None and hi is not None else "integer"
+    if kind == "boolean":
+        return "true|false"
+    if kind == "number":
+        return "number"
+    return "string"
+
+
+def _object_shape(node: dict[str, Any], indent: str) -> str:
+    required = set(node.get("required", []))
+    inner = indent + "  "
+    fields = list(node.get("properties", {}).items())
+    lines = []
+    for i, (name, sub) in enumerate(fields):
+        note = sub.get("description", "")
+        if name not in required:
+            note = f"(optional) {note}".strip()
+        comma = "," if i < len(fields) - 1 else ""  # none after the last: keep it JSON-like
+        line = f'{inner}"{name}": {_shape(sub, inner)}{comma}'
+        if note:
+            line += f" // {note}"
+        lines.append(line)
+    return "{\n" + "\n".join(lines) + f"\n{indent}}}"
+
+
+def answer_shape(model: type[BaseModel]) -> str:
+    """A compact description of the JSON answer for the prompt.
+
+    LM Studio's native endpoint (the one that can turn thinking off) has no schema option,
+    so the answer's shape goes in the prompt. A sketch with short notes is a fraction of
+    the size of the JSON schema, and it sits in the system prompt, which stays the same
+    from turn to turn so LM Studio can reuse it from its prompt cache.
+    """
+    root = _expanded(model)
+    root.pop("description", None)
+    return SHAPE_INTRO + _object_shape(root, "")
+
+
+def with_shape(messages: list[dict[str, str]], shape: str) -> list[dict[str, str]]:
+    """The messages with the answer's shape at the end of the system prompt."""
+    out = [dict(m) for m in messages]
+    if out and out[0]["role"] == "system":
+        out[0]["content"] = f"{out[0]['content']}\n\n{shape}"
+    else:
+        out.insert(0, {"role": "system", "content": shape})
+    return out
 
 
 def unwrap(data: Any, json_schema: dict[str, Any]) -> Any:
@@ -343,16 +414,17 @@ class LMStudioService:
         json_schema: dict[str, Any] | None = None,
         schema_name: str = "response",
         on_delta: Any = None,
+        shape: str | None = None,
     ) -> ChatReply:
         """One request: LM Studio's native chat when a reasoning setting is chosen
-        (it's the endpoint that honours it), else the OpenAI-compatible one."""
+        (it's the endpoint that honours it), else the OpenAI-compatible one, which
+        constrains the answer to ``json_schema`` itself."""
         profile = self.profile(role)
         if self._native(role):
             try:
                 return await self.client.native_chat(
                     model=model_id,
-                    messages=messages
-                    + ([_schema_prompt(json_schema)] if json_schema else []),
+                    messages=with_shape(messages, shape) if shape else messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
                     reasoning=profile.reasoning,
@@ -455,6 +527,7 @@ class LMStudioService:
         """
         profile = self.profile(role)
         json_schema = llm_schema(schema)
+        shape = answer_shape(schema)
         convo = list(messages)
         use_format = True
         max_tokens = profile.max_tokens
@@ -467,7 +540,7 @@ class LMStudioService:
                 temp = profile.temperature if temperature is None else temperature
                 temp = max(0.2, temp - 0.2 * (attempt - 1))
                 if self._native(role) or use_format:
-                    # The native endpoint writes the schema into the prompt itself.
+                    # The native endpoint gets the answer's shape in the system prompt.
                     reply = await self._chat(
                         role,
                         model_id,
@@ -477,11 +550,12 @@ class LMStudioService:
                         json_schema,
                         schema.__name__,
                         on_delta=_relay(json_mode=True),
+                        shape=shape,
                     )
                 else:
                     reply = await self.client.chat(
                         model=model_id,
-                        messages=convo + [_schema_prompt(json_schema)],
+                        messages=with_shape(convo, shape),
                         temperature=temp,
                         max_tokens=max_tokens,
                         on_delta=_relay(json_mode=True),
