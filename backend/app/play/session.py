@@ -1276,8 +1276,8 @@ def _class_of(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
 def _companion_levels(
     store: WorldStore, play: dict[str, Any], ally: dict[str, Any]
 ) -> None:
-    """Companions level up on their own as soon as they have the XP."""
-    for gained in lvl.auto_level(ally, _class_of(store, ally)):
+    """Companions level up on their own as soon as they have the XP, and at level 3 take a path."""
+    for gained in lvl.auto_level(ally, _hero_class(store, ally)):
         feats = "".join(
             f" They learn {f['name']}." for f in gained["features"] + gained["powers"]
         )
@@ -1287,6 +1287,40 @@ def _companion_levels(
             {"id": ally["id"], **gained},
             play["turn"],
         )
+    chosen = sub_.companion_pick(store, ally, [store.get_character(play["character_id"]) or {}, *_party(store, play)])
+    if chosen:
+        _announce_path(store, play, ally, chosen)
+
+
+def _announce_path(store: WorldStore, play: dict[str, Any], ally: dict[str, Any], chosen: dict[str, Any]) -> None:
+    """A companion has taken up a subclass: give them its abilities so far and tell the story."""
+    learned = abl.refresh_powers(ally, pw.progression_of(store, ally), pw.ruleset_of(store, ally))
+    gains = "".join(f" They learn {x['name']}." for x in chosen["data"].get("features", []) + learned)
+    store.add_message(
+        "level",
+        f"{ally['name']} takes up the path of the {chosen['name']}.{gains}",
+        {"id": ally["id"], "subclass": ally["subclass"], "powers": [p["name"] for p in learned]},
+        play["turn"],
+    )
+    store.log_event("subclass_chosen", {"id": ally["id"], "subclass": chosen["id"]})
+
+
+async def _companion_paths(llm: LLMService, store: WorldStore, play: dict[str, Any]) -> None:
+    """At a long rest, the DM writes a path for any companion who reached level 3 with none to take."""
+    hero = store.get_character(play["character_id"]) or {}
+    for ally in _party(store, play):
+        if not sub_.due(ally):
+            continue
+        if not ally.get("subclass_pending"):  # companions from before subclasses, or a path appeared since
+            chosen = sub_.companion_pick(store, ally, [hero, *_party(store, play)])
+            if chosen:
+                _announce_path(store, play, ally, chosen)
+                _save_character(store, ally)
+                continue
+        made = await sub_.companion_path(llm, store, ally)
+        if made:
+            _announce_path(store, play, ally, made)
+        _save_character(store, ally)
 
 
 def _hero_class(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
@@ -1370,6 +1404,7 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     store.set_meta("play", play)
     store.log_event("long_rest", {"healed": healed, "day": clock["day"]})
     _world_turns(store, play, character, 1)
+    await _companion_paths(llm, store, play)
     await _camp_scene(llm, store, play, character)
     return await _finish(llm, store, play, character)
 

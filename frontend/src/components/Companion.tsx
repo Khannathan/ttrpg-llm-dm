@@ -51,7 +51,7 @@ export function CompanionCard({
         <a href={`#/world/${worldId}/characters/${c.id}`}>{c.name}</a>
       </h3>
       <p className="muted small">
-        {c.race.name} {c.class.name} · {c.alignment}
+        {c.race.name} {c.class.name}{c.subclass ? ` (${c.subclass.name})` : ""} · {c.alignment}
       </p>
       <div className="hp-line num small">
         {c.hp}/{c.max_hp} HP · AC {c.armor_class}
@@ -129,7 +129,7 @@ export function Recruit({
           <h3>{c.name}</h3>
           <p className="muted">
             {c.pronouns ? `${c.pronouns} · ` : ""}
-            {c.race.name} {c.class.name} · {c.alignment}
+            {c.race.name} {c.class.name}{c.subclass ? ` (${c.subclass.name})` : ""} · {c.alignment}
           </p>
           <blockquote className="pitch">{c.companion.pitch}</blockquote>
           <div className="candidate-cols">
