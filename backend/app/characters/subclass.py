@@ -10,11 +10,15 @@ numbers of any one ability. Spell slots and points are unchanged.
 
 A subclass is an entity of kind "subclass" with ``class_id``. A hero keeps
 ``subclass: {id, name}`` on their sheet, and ``progression_of`` merges its abilities in.
-Companions don't take subclasses for now.
+Companions take one too when they reach level 3: a path that already exists for their
+class if there is one (preferring one nobody in the party follows), otherwise the DM
+drafts one from the companion's own character at the next long rest.
 """
 
 from __future__ import annotations
 
+import logging
+import random
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -22,10 +26,13 @@ from pydantic import BaseModel, Field
 from app.characters.powers import AbilityDraft
 from app.editor import edit
 from app.editor.fields import EditError
+from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.rules import abilities as abl
 from app.storage.world_store import WorldStore
 from app.worldgen.schemas import Para, Short, Trait
+
+log = logging.getLogger(__name__)
 
 SUBCLASS_LEVEL = 3
 ABILITY_COUNT = 3
@@ -153,7 +160,7 @@ async def draft(llm: LLMService, store: WorldStore, class_id: str, idea: str) ->
     }
 
 
-def save(store: WorldStore, class_id: str, form: dict[str, Any]) -> dict[str, Any]:
+def save(store: WorldStore, class_id: str, form: dict[str, Any], made_by: str = "player") -> dict[str, Any]:
     """Check and save a subclass. Raises SubclassError with a message for the player."""
     klass = store.get_entity(class_id)
     if not klass or klass["kind"] != "class":
@@ -181,7 +188,7 @@ def save(store: WorldStore, class_id: str, form: dict[str, Any]) -> dict[str, An
             store,
             "subclass",
             {"name": name, "class_id": class_id, "description": str(form.get("description") or "")[:1500], "features": features},
-            {"abilities": abilities, "created_by": "player"},
+            {"abilities": abilities, "created_by": made_by},
         )
     except EditError as exc:
         raise SubclassError(str(exc)) from exc
@@ -209,3 +216,51 @@ def merged(class_progression: list[dict[str, Any]], store: WorldStore, sheet: di
     sub = store.get_entity(sub_id) if sub_id else None
     extra = (sub or {}).get("data", {}).get("abilities") or []
     return sorted([*class_progression, *extra], key=lambda a: int(a["level"]))
+
+
+# ---- companions -------------------------------------------------------------------------
+
+
+def companion_pick(
+    store: WorldStore, sheet: dict[str, Any], party: list[dict[str, Any]], rng: random.Random | None = None
+) -> dict[str, Any] | None:
+    """A companion who has reached level 3 takes an existing path of their class, if any.
+
+    Paths nobody else in the party follows come first. With none to take, the companion is
+    marked ``subclass_pending`` and the DM writes them one at the next long rest.
+    """
+    if not due(sheet):
+        return None
+    options = subclasses_of(store, sheet["class"]["id"])
+    if not options:
+        sheet["subclass_pending"] = True
+        return None
+    taken = {(p.get("subclass") or {}).get("id") for p in party if p.get("id") != sheet.get("id")}
+    free = [s for s in options if s["id"] not in taken] or options
+    chosen = (rng or random.Random()).choice(free)
+    choose(store, sheet, chosen["id"])
+    sheet.pop("subclass_pending", None)
+    return chosen
+
+
+async def companion_path(llm: LLMService, store: WorldStore, sheet: dict[str, Any]) -> dict[str, Any] | None:
+    """Have the DM write a path for a companion who needs one, from who they are. None on failure."""
+    if not sheet.get("subclass_pending") or not due(sheet):
+        sheet.pop("subclass_pending", None)
+        return None
+    c = sheet.get("companion") or {}
+    idea = (
+        f"A path that suits {sheet['name']}: {(sheet.get('personality') or '')[:200]} "
+        f"Their goal: {(c.get('goal') or '')[:150]}"
+    )
+    try:
+        form = await draft(llm, store, sheet["class"]["id"], idea)
+        if any(s["name"].lower() == form["name"].lower() for s in subclasses_of(store, sheet["class"]["id"])):
+            form["name"] = f"{form['name']} ({sheet['name']})"
+        made = save(store, sheet["class"]["id"], form, made_by="companion")
+    except (LLMError, SubclassError) as exc:
+        log.warning("Couldn't write a subclass for %s, will try at the next rest: %s", sheet.get("name"), exc)
+        return None
+    choose(store, sheet, made["id"])
+    sheet.pop("subclass_pending", None)
+    return made

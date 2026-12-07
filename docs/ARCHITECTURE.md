@@ -155,8 +155,14 @@ context. Code steps follow:
   name}`; `powers.progression_of` merges its abilities into the class's, so level-ups,
   rests and the ability book all see them. Features arrive at once, abilities by level;
   slots and points don't change. Subclasses are editable in the Edit tab, get a codex
-  entry, and show in the ability book (so other heroes can preview them). Companions
-  don't take subclasses yet. API: GET/POST play/subclass, POST play/subclass/draft.
+  entry, and show in the ability book (so other heroes can preview them). API: GET/POST
+  play/subclass, POST play/subclass/draft.
+  Companions take one too (`companion_pick`, `companion_path`): when they reach level 3
+  (or join at 3+) they follow an existing path of their class, preferring one nobody in
+  the party walks, with no model call. If their class has none, they're marked
+  `subclass_pending` and at the next long rest the DM drafts a path from their
+  personality and goal (`created_by: "companion"`); a failed draft just tries again at
+  the following rest.
 - Rolled abilities are rolled by the server and stored under a roll id; a character
   using `method = roll` must use exactly those values, and each roll can be used once.
 - Characters live in the `characters` table with an `owner` (`player` now; `ai` for

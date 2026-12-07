@@ -134,3 +134,62 @@ def test_model_draft_is_pulled_inside_the_curve():
     assert [a["level"] for a in built] == [3, 9]
     assert built[0]["tier"] <= abl.max_tier(3, "full") and built[1]["effect"] == "utility"
     assert all(a["id"].startswith("sub-") for a in built)
+
+
+# ---- companions --------------------------------------------------------------------------
+
+from tests.test_play import recruit  # noqa: E402
+
+
+def _every_class_has_a_path(store):
+    for c in store.list_entities("class"):
+        sub_.save(store, c["id"], {**FORM, "name": f"Path of {c['name']}"})
+
+
+def test_companion_who_joins_at_level_three_takes_an_existing_path(game):  # noqa: F811
+    client, wid, pc, _ = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    _hero(client, wid, pc, 3)
+    store = client.app.state.app.worlds.open(wid)
+    _every_class_has_a_path(store)
+    ally = recruit(client, wid)["companions"][0]
+    assert ally["level"] == 3 and ally["subclass"]["name"] == f"Path of {ally['class']['name']}"
+    assert "Beacon" in [p["name"] for p in ally["powers"]]
+    assert "Steady Flame" in [f["name"] for f in ally["features"]]
+
+
+def test_companion_with_no_path_gets_one_written_at_the_next_rest(game):  # noqa: F811
+    client, wid, pc, _ = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    _hero(client, wid, pc, 3)
+    ally = recruit(client, wid)["companions"][0]
+    assert ally.get("subclass") is None and ally["subclass_pending"] is True
+    state = client.post(f"/api/worlds/{wid}/play/rest").json()
+    ally = state["companions"][0]
+    assert ally["subclass"] and not ally.get("subclass_pending")
+    store = client.app.state.app.worlds.open(wid)
+    made = store.get_entity(ally["subclass"]["id"])
+    assert made["data"]["created_by"] == "companion" and made["data"]["class_id"] == ally["class"]["id"]
+    assert any("takes up the path" in m["text"] for m in state["messages"])
+
+
+def test_companion_reaching_level_three_takes_a_path(game):  # noqa: F811
+    from app.play import session
+
+    client, wid, pc, _ = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    ally = recruit(client, wid)["companions"][0]
+    store = client.app.state.app.worlds.open(wid)
+    _every_class_has_a_path(store)
+    hero = store.get_character(pc["id"])
+    other = next(c for c in store.list_entities("subclass") if c["data"]["class_id"] == ally["class"]["id"])
+    hero["subclass"] = {"id": other["id"], "name": other["name"]}  # the hero already walks the only path
+    store.put_character(hero["name"], {k: v for k, v in hero.items() if k not in ("id", "owner", "name", "created_at")}, owner=hero["owner"], character_id=hero["id"])
+    ally = store.get_character(ally["id"])
+    from app.rules.leveling import XP_TABLE
+
+    ally["xp"] = XP_TABLE[2]
+    play = store.get_meta("play")
+    session._companion_levels(store, play, ally)
+    assert ally["level"] == 3 and ally["subclass"]["id"] == other["id"]  # shared when it's the only one
+    assert "Beacon" in [p["name"] for p in ally["powers"]]

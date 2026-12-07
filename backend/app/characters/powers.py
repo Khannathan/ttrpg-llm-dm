@@ -131,7 +131,6 @@ def ruleset_of(store: WorldStore, sheet: dict[str, Any]) -> str:
 
 async def setup_powers(llm: LLMService, store: WorldStore, sheet: dict[str, Any]) -> list[dict[str, Any]]:
     """Give a sheet its known abilities and resources (generating the class's list if needed)."""
-    progression = await ensure_class_powers(llm, store, sheet["class"]["id"])
-    if not progression:
-        progression = abl.default_progression(sheet.get("class_role") or "martial")
+    await ensure_class_powers(llm, store, sheet["class"]["id"])
+    progression = progression_of(store, sheet)  # the class's list (or the defaults) plus any subclass
     return abl.refresh_powers(sheet, progression, ruleset_of(store, sheet), rest="resources" not in sheet)

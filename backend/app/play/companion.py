@@ -35,6 +35,7 @@ from app.rules.character import (
 )
 from app.characters.powers import setup_powers
 from app.rules.items import starting_kit
+from app.characters.subclass import companion_pick
 from app.rules.leveling import XP_TABLE, auto_level
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
@@ -173,6 +174,7 @@ async def draft_companion(
     if level > 1:  # catch up to the player with average hit points and sensible increases
         sheet["xp"] = XP_TABLE[level - 1]
         auto_level(sheet, klass, level)
+    companion_pick(store, sheet, [player])  # at level 3+ they follow a path (or get one at the next rest)
     data: dict[str, Any] = {
         "pronouns": choices.pronouns,
         "alignment": alignment.value,

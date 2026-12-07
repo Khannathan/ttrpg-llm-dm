@@ -450,7 +450,7 @@ function Begin({
                   <input type="radio" name="hero" checked={pick === c.id} disabled={c.dead} onChange={() => setPick(c.id)} />
                   <span className="pick-name">{c.name}</span>
                   <span className="pick-facts">
-                    {c.dead ? "Fallen" : `Level ${c.level} ${c.race.name} ${c.class.name}`}
+                    {c.dead ? "Fallen" : `Level ${c.level} ${c.race.name} ${c.class.name}${c.subclass ? ` (${c.subclass.name})` : ""}`}
                   </span>
                 </label>
               ))}
