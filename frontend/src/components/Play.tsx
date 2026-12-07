@@ -388,6 +388,7 @@ export function Play({ worldId }: { worldId: string }) {
                 fight={state.combat}
                 busy={!!busy}
                 onMove={(move, opts) => run(move === "end" ? "The foes move…" : "Playing…", () => api.cardMove(worldId, move, opts))}
+                onOrder={(ally, order, target) => run("Giving orders…", () => api.combatOrder(worldId, ally, order, target))}
               />
             )}
             {over ? (

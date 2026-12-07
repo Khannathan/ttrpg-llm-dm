@@ -575,7 +575,12 @@ def _new_card_fight(
     heroes = [cdecks.fighter(_combat_sheet(store, character), "pc", "player")]
     heroes += [cdecks.fighter(_combat_sheet(store, s), f"pc{i + 2}", "player") for i, s in enumerate(fellows)]
     heroes += [cdecks.fighter(_combat_sheet(store, s), f"ally{i + 1}", "ai") for i, s in enumerate(companions)]
-    battle = ceng.start_battle(rng, heroes, specs, difficulty=play.get("difficulty", "normal"))
+    helpers = []
+    friends = rep_.allies(store)
+    if friends and rng.random() < rep_.ALLY_ODDS:
+        name = f"A sworn blade of {friends[0]['faction']}"
+        helpers.append(cdecks.helper(name, int(character.get("level", 1))))
+    battle = ceng.start_battle(rng, heroes, specs, difficulty=play.get("difficulty", "normal"), helpers=helpers)
     return cfight.CardFight(battle)
 
 
@@ -1521,7 +1526,14 @@ def combat_order(store: WorldStore, ally_id: str, order: str, focus_id: str | No
     if play["mode"] != "combat" or not play.get("combat"):
         raise PlayError("You aren't in a fight")
     if cfight.is_cards(play["combat"]):
-        raise PlayError("Companions in card fights play their own hands for now")
+        battle = play["combat"]
+        try:
+            ally = ceng.set_order(battle, ally_id, order, focus_id)
+        except ceng.CardError as exc:
+            raise PlayError(str(exc)) from exc
+        store.set_meta("play", play)
+        store.log_event("order", {"ally": ally["id"], "order": order, "focus": focus_id})
+        return view(store)
     fight = cmb.Combat.from_dict(play["combat"])
     try:
         ally = cmb.set_order(fight, ally_id, order, focus_id)

@@ -83,6 +83,8 @@ def hero(
         "resources": copy.deepcopy(resources or {}),
         "belt": copy.deepcopy(belt or []),
         "ready": False,
+        "order": "free",  # companions: free / focus / hold
+        "focus_id": None,
         "out": "",
     }
 
@@ -105,8 +107,12 @@ def start_battle(
     enemy_specs: list[dict[str, Any]],
     difficulty: str = "normal",
     ambush: str | None = None,
+    helpers: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Size the foes for the party, shuffle every deck, and begin round 1.
+
+    ``helpers`` (someone a friendly faction sent) join after the foes are sized, so they
+    are real help rather than a reason for more foes.
 
     ``ambush``: "party" if the heroes were caught out (the foes act first), "foes" if the
     heroes caught the foes (the foes lose their first move).
@@ -127,6 +133,7 @@ def start_battle(
         foe_.build(spec, f"e{i + 1}", level, damage_scale, difficulty, rng, extra)
         for i, spec in enumerate(specs)
     ]
+    party = party + [h for h in helpers or [] if h["hp"] > 0]
     for h in party:
         h["draw"] = [copy.deepcopy(c) for c in h["deck"]]
         rng.shuffle(h["draw"])
@@ -148,6 +155,8 @@ def start_battle(
         "difficulty": difficulty,
     }
     _log(battle, "start", foes=[f["name"] for f in foes])
+    for h in helpers or []:
+        _log(battle, "reinforcement", actor=h["name"])
     if ambush == "party":
         _log(battle, "ambush", by="foes")
         _set_intents(battle, rng)
@@ -296,6 +305,28 @@ def retarget_taunts(battle: dict[str, Any], h: dict[str, Any]) -> None:
         i = f.get("intent") or {}
         if i.get("target"):
             i["target"] = h["id"]
+
+
+ORDERS = ("free", "focus", "hold")
+
+
+def set_order(
+    battle: dict[str, Any], ally_id: str, order: str, focus_id: str | None = None
+) -> dict[str, Any]:
+    """Tell a companion how to play its hand: its own judgment, only hit one foe, or hold back
+    (guard, ward and heal only)."""
+    if order not in ORDERS:
+        raise CardError("Orders are free, focus or hold")
+    a = get(battle, ally_id)
+    if a["side"] != "party" or a["controlled"] != "ai" or not alive(a):
+        raise CardError("Only a companion still standing takes orders")
+    if order == "focus":
+        f = get(battle, focus_id or "")
+        if f["side"] != "foe" or not alive(f):
+            raise CardError("Pick a foe that's still fighting")
+    a["order"] = order
+    a["focus_id"] = focus_id if order == "focus" else None
+    return a
 
 
 def end_turn(battle: dict[str, Any], rng: random.Random, hero_id: str) -> None:
@@ -661,6 +692,7 @@ def play_card(
         cost=card["cost"],
         spent=spent,
         target=get(battle, target_id)["name"] if target_id else None,
+        target_id=target_id,
     )
     _resolve(battle, rng, h, card, effects, target_id)
     if "fade" in card.get("keywords", []) or card["type"] == "junk":
@@ -923,6 +955,15 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
                 shaken=bool(f.get("shaken")),
             )
         else:
+            if f["controlled"] == "ai":
+                from app.play.cards import policy
+
+                v.update(
+                    order=f.get("order", "free"),
+                    focus_id=f.get("focus_id"),
+                    plan=policy.preview(battle, f["id"]) if alive(f) and battle["status"] == "active" else [],
+                    helper=bool(f.get("helper")),
+                )
             v.update(
                 controlled=f["controlled"],
                 character_id=f.get("character_id"),

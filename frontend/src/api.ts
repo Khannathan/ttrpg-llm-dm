@@ -591,6 +591,11 @@ export interface CardFighter {
   belt?: { item_id: string; name: string; heal: number }[];
   hand?: HandCard[];
   resources?: Resources;
+  // companions and helpers the game plays
+  order?: CompanionOrder;
+  focus_id?: string | null;
+  plan?: { card: string; target: string | null }[];
+  helper?: boolean;
 }
 
 /** A card fight as this player sees it. */

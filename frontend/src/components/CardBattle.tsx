@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { CardFighter, CardFightState, CardMoveKind, GameCard, HandCard } from "../api";
+import type { CardFighter, CardFightState, CardMoveKind, CompanionOrder, GameCard, HandCard } from "../api";
 import { ResourceLine } from "./Powers";
 
 const TYPE_LABEL: Record<GameCard["type"], string> = {
@@ -11,13 +11,36 @@ const TYPE_LABEL: Record<GameCard["type"], string> = {
   junk: "Junk",
 };
 
+/** Names to show: foes that share a name get a number ("Bandit 2"). */
+function labelsOf(fighters: CardFighter[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  const seen: Record<string, number> = {};
+  for (const f of fighters) {
+    const twins = fighters.filter((x) => x.side === f.side && x.name === f.name).length;
+    seen[f.name + f.side] = (seen[f.name + f.side] ?? 0) + 1;
+    out[f.id] = twins > 1 ? `${f.name} ${seen[f.name + f.side]}` : f.name;
+  }
+  return out;
+}
+
 type Move = (move: CardMoveKind, opts?: { uid?: string; target_id?: string | null; index?: number }) => void;
 
 /** A card fight: foes with their intents, the party, and this player's hand. */
-export function CardBattle({ fight, busy, onMove }: { fight: CardFightState; busy: boolean; onMove: Move }) {
+export function CardBattle({
+  fight,
+  busy,
+  onMove,
+  onOrder,
+}: {
+  fight: CardFightState;
+  busy: boolean;
+  onMove: Move;
+  onOrder: (allyId: string, order: CompanionOrder, target?: string) => void;
+}) {
   const me = fight.fighters.find((f) => f.id === fight.me) ?? null;
   const foes = fight.fighters.filter((f) => f.side === "foe");
   const party = fight.fighters.filter((f) => f.side === "party");
+  const labels = labelsOf(fight.fighters);
   const [aiming, setAiming] = useState<HandCard | null>(null);
   // A new hand (or a played card) drops any half-made aim.
   const handKey = (me?.hand ?? []).map((c) => c.uid).join(",");
@@ -49,21 +72,24 @@ export function CardBattle({ fight, busy, onMove }: { fight: CardFightState; bus
         {fight.difficulty !== "normal" && <span className="muted small"> · {fight.difficulty}</span>}
       </h2>
       <section className="cb-side cb-foes" aria-label="Foes">
-        {back.length > 0 && <FoeRow label="Behind the line" foes={back} aiming={aiming} onAim={aimAt} />}
-        <FoeRow label={back.length ? "Front line" : ""} foes={front} aiming={aiming} onAim={aimAt} />
+        {back.length > 0 && <FoeRow label="Behind the line" foes={back} labels={labels} aiming={aiming} onAim={aimAt} />}
+        <FoeRow label={back.length ? "Front line" : ""} foes={front} labels={labels} aiming={aiming} onAim={aimAt} />
       </section>
       <section className="cb-side cb-party" aria-label="Your side">
         <ul className="cb-row">
           {party.map((p) => (
             <li key={p.id}>
-              <Tile f={p} mine={p.id === me?.id} target={!!aiming?.targets.includes(p.id)} onAim={aimAt} />
+              <Tile f={p} labels={labels} mine={p.id === me?.id} target={!!aiming?.targets.includes(p.id)} onAim={aimAt} />
+              {p.controlled === "ai" && p.hp > 0 && !p.out && fight.status === "active" && (
+                <Orders ally={p} labels={labels} foes={foes.filter((f) => f.hp > 0 && !f.out)} disabled={busy || waiting} onOrder={onOrder} />
+              )}
             </li>
           ))}
         </ul>
       </section>
       {aiming && (
         <p className="turn-note mine" aria-live="polite">
-          Pick who {aiming.name} goes to.{" "}
+          Pick who {aiming.name} goes to: click a highlighted foe or friend.{" "}
           <button className="btn small" onClick={() => setAiming(null)}>
             Cancel
           </button>
@@ -151,7 +177,19 @@ export function CardBattle({ fight, busy, onMove }: { fight: CardFightState; bus
   );
 }
 
-function FoeRow({ label, foes, aiming, onAim }: { label: string; foes: CardFighter[]; aiming: HandCard | null; onAim: (id: string) => void }) {
+function FoeRow({
+  label,
+  foes,
+  labels,
+  aiming,
+  onAim,
+}: {
+  label: string;
+  foes: CardFighter[];
+  labels: Record<string, string>;
+  aiming: HandCard | null;
+  onAim: (id: string) => void;
+}) {
   if (!foes.length) return null;
   return (
     <div className="cb-line">
@@ -159,7 +197,7 @@ function FoeRow({ label, foes, aiming, onAim }: { label: string; foes: CardFight
       <ul className="cb-row">
         {foes.map((f) => (
           <li key={f.id}>
-            <Tile f={f} target={!!aiming?.targets.includes(f.id)} onAim={onAim} />
+            <Tile f={f} labels={labels} target={!!aiming?.targets.includes(f.id)} onAim={onAim} />
           </li>
         ))}
       </ul>
@@ -167,13 +205,25 @@ function FoeRow({ label, foes, aiming, onAim }: { label: string; foes: CardFight
   );
 }
 
-function Tile({ f, mine, target, onAim }: { f: CardFighter; mine?: boolean; target: boolean; onAim: (id: string) => void }) {
+function Tile({
+  f,
+  labels,
+  mine,
+  target,
+  onAim,
+}: {
+  f: CardFighter;
+  labels: Record<string, string>;
+  mine?: boolean;
+  target: boolean;
+  onAim: (id: string) => void;
+}) {
   const down = !!f.out || f.hp <= 0;
   const pct = f.max_hp ? Math.max(0, Math.min(100, (f.hp / f.max_hp) * 100)) : 0;
   const body = (
     <>
       <span className="cb-name">
-        {f.name}
+        {labels[f.id] ?? f.name}
         {mine && <span className="muted small"> (you)</span>}
         {f.threat && f.threat !== "standard" && <span className="cb-threat">{f.threat}</span>}
       </span>
@@ -207,7 +257,18 @@ function Tile({ f, mine, target, onAim }: { f: CardFighter; mine?: boolean; targ
       {f.side === "party" && f.controlled === "player" && !down && (
         <span className="muted small">{f.ready ? "turn ended" : `${plural(f.actions ?? 0, "Action")} · ${plural(f.hand_size ?? 0, "card")}`}</span>
       )}
-      {f.side === "party" && f.controlled === "ai" && !down && <span className="muted small">companion</span>}
+      {f.side === "party" && f.controlled === "ai" && !down && (
+        <span className="cb-plan" title="What they'll play once you end your turn, if nothing changes">
+          {f.plan?.length ? (
+            <>
+              <span className="muted">Plans: </span>
+              {f.plan.map((p) => (p.target ? `${p.card} → ${labels[p.target] ?? "?"}` : p.card)).join(", ")}
+            </>
+          ) : (
+            <span className="muted">{f.order === "hold" ? "Holding back: nothing to guard or heal with" : "Nothing worth playing"}</span>
+          )}
+        </span>
+      )}
     </>
   );
   const cls = `cb-tile ${f.side}${down ? " down" : ""}${mine ? " mine" : ""}${target ? " target" : ""}`;
@@ -222,4 +283,43 @@ function Tile({ f, mine, target, onAim }: { f: CardFighter; mine?: boolean; targ
 
 function plural(n: number, word: string) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** Orders for a companion: its own judgment, only hit one foe, or hold back. */
+function Orders({
+  ally,
+  labels,
+  foes,
+  disabled,
+  onOrder,
+}: {
+  ally: CardFighter;
+  labels: Record<string, string>;
+  foes: CardFighter[];
+  disabled: boolean;
+  onOrder: (allyId: string, order: CompanionOrder, target?: string) => void;
+}) {
+  const value = ally.order === "focus" && ally.focus_id ? `focus:${ally.focus_id}` : ally.order ?? "free";
+  return (
+    <label className="cb-orders">
+      <span className="muted small">{ally.helper ? "Ask them to" : "Orders"}</span>
+      <select
+        value={value}
+        disabled={disabled}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v.startsWith("focus:")) onOrder(ally.id, "focus", v.slice(6));
+          else onOrder(ally.id, v as CompanionOrder);
+        }}
+      >
+        <option value="free">Use their own judgment</option>
+        <option value="hold">Hold back: guard and heal only</option>
+        {foes.map((f) => (
+          <option key={f.id} value={`focus:${f.id}`}>
+            Focus {labels[f.id] ?? f.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }

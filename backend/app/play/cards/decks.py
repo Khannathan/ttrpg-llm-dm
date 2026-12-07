@@ -167,6 +167,24 @@ def fighter(
     )
 
 
+HELPER_HP_SHARE = 1.5  # a faction's sworn blade: a sturdy standard foe's HP, half again
+
+
+def helper(name: str, level: int, uid: str = "help1") -> dict[str, Any]:
+    """Someone a friendly faction sent: a soldier with a longsword and a chain shirt, played
+    by the game like a companion."""
+    from app.play.cards import foes as foe_
+    from app.rules import items as itm
+
+    hp = round(foe_.FOE_STATS["standard"]["hp"] * cat.power(level) * HELPER_HP_SHARE)
+    deck = cat.starter_deck(
+        "martial", itm.make_item("longsword"), itm.make_item("chain_shirt"), None, [], level, mod=2
+    )
+    h = eng.hero(name, hp, hp, deck, uid=uid, row="front", controlled="ai", role="martial", level=level)
+    h["helper"] = True
+    return h
+
+
 def convert(sheet: dict[str, Any]) -> bool:
     """Move a hero (or companion) to card fights: HP onto the card scale, keeping the same share
     of health, and an empty deck record. Safe to call again. Returns True if HP changed."""

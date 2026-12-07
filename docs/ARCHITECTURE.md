@@ -716,3 +716,14 @@ The classic combat endpoints refuse card fights. The UI's `CardBattle.tsx` sits 
 column under the story: foe rows with intents, the party, Actions, piles, the hand (click a
 card; cards with several possible targets then ask for one), belt, End turn, Flee and Demand
 surrender (only once foes waver). The turn timer for card fights comes with stage 6.
+
+Stage 4 (companions in card fights): companions (and away players) still play after the
+players end their turns, by `policy.play_turn`. `policy.preview(battle, id)` plays that turn
+on a copy of the fight (companions ahead in line first) and `engine.view` sends it as each
+companion's `plan` [{card, target id}], so players see what their allies will do. Orders
+(`engine.set_order`, the same POST play/combat/order as classic fights): `free`; `focus` a
+foe (single-target cards only aim at it, row cards at its row; the order lapses when it
+falls); `hold` (no damage cards: guard, ward, heal, help). A friendly faction may send
+`decks.helper` (a longsword-and-chain-shirt soldier, 1.5× a standard foe's HP) via
+`start_battle(helpers=...)`, which joins after the foes are sized. Town guards come as foes
+through `_new_fight` as before. The UI numbers same-named fighters ("Bandit 2").
