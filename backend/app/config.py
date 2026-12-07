@@ -54,6 +54,9 @@ class LLMSettings(BaseModel):
         temperature=0.8,
         max_tokens=1536,
     )
+    # How many requests to send LM Studio at once (its "Max Concurrent Predictions", 4 by
+    # default, must be at least this). Separate adventures then get answers side by side.
+    parallel: int = Field(1, ge=1, le=4)
     # Use the built-in fake model instead of LM Studio (for tests and offline demos).
     fake: bool = False
 
@@ -69,6 +72,8 @@ class ServerSettings(BaseModel):
     # Only this PC and Tailscale addresses may connect. Turn on to allow your home network too.
     allow_lan: bool = False
     invite_days: int = Field(7, ge=1, le=90)
+    # In a party, how long the DM waits for everyone's actions before answering them together.
+    action_window_s: int = Field(45, ge=5, le=300)
 
 
 class AppSettings(BaseModel):

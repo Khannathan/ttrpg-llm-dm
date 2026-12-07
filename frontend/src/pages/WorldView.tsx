@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Entity, type Hex, type LoreEntry, type PlayState, type RoutePreview, type WorldDetail, type WorldMap } from "../api";
+import { api, type Entity, type Hex, type LoreEntry, type PartyHero, type PlayState, type RoutePreview, type WorldDetail, type WorldMap } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
 import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
@@ -127,6 +127,7 @@ function MapTab({ worldId, sub }: { worldId: string; sub?: string }) {
   const [showAll, setShowAll] = useState(false);
   const [play, setPlay] = useState<PlayState | null>(null);
   const [route, setRoute] = useState<RoutePreview | null>(null);
+  const [others, setOthers] = useState<PartyHero[]>([]);
 
   useEffect(() => {
     api
@@ -138,6 +139,7 @@ function MapTab({ worldId, sub }: { worldId: string; sub?: string }) {
       .catch((e) => setError(e.message));
     api.lore(worldId).then(setLore).catch(() => {});
     api.play(worldId).then(setPlay).catch(() => {});
+    api.others(worldId).then(setOthers).catch(() => {});
   }, [worldId]);
 
   if (error) return <div className="page error">{error}</div>;
@@ -153,6 +155,7 @@ function MapTab({ worldId, sub }: { worldId: string; sub?: string }) {
           onSelect={setSelected}
           route={route?.path}
           focus={focus}
+          others={others.filter((o) => !play?.adventure || (o.party ?? o.id) !== play.adventure)}
         />
         <label className="map-toggle">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />

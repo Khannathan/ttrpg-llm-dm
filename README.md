@@ -129,8 +129,11 @@ Up to 4 people can be online at once, you included. **Settings → Playing with 
 changes that, and has an experimental switch to lift the limit for testing (every extra
 player makes the DM slower). Only this PC and Tailscale addresses can reach the game,
 even though `host.bat` listens on every network; a setting lets in your home network too.
-While the DM answers one player, the others see "The DM is answering Mira…" and the
-narration as it's written; anything they send waits its turn.
+While the DM answers someone, everyone sees "The DM is answering Mira…". Each adventure
+gets one answer at a time; different adventures can be answered side by side if you raise
+**Settings → DM answers written at once** (press **Measure** first to see if your card is
+faster that way, and set LM Studio's *Max Concurrent Predictions* for the DM model at least
+as high). Requests are served first come, first served, so nobody's turn gets skipped.
 
 Each hero has their own adventure in the shared world: their own story log, position and
 fog of war, quests, companions and standing with every town, faction and NPC. The map,
@@ -142,6 +145,20 @@ running and someone is in the world (it sleeps otherwise). Each new day the worl
 its turn: wars, sieges, prices, news. A long rest is once per game day; two short rests a
 day. Journeys don't move the clock. **Pass time** still skips days, but only when nobody
 else is in the world.
+
+**Parties.** Heroes on the same map tile see each other under **Here with you** in the
+Play sidebar and can **Invite** each other. A party is up to four, players' heroes and AI
+companions together (one player with three companions is fine). A party shares one story:
+the leader's. Everyone sees the same log and the same DM, and travels together; the leader
+picks where to go (anyone may while the leader is away). When more than one of you is
+playing, what each of you says waits for the others (45 seconds, changeable in Settings,
+or press **Don't wait**), then the DM answers everyone in one scene and names who rolls any
+check. **Table talk** sends a word to the party without asking the DM. XP, quest rewards
+and rests count for everyone. **Leave the party** takes your hero back to their own story,
+standing where the party stood, with what the party explored added to your map; when the
+leader leaves, the party breaks up. Other heroes show on your map as small markers on
+tiles you've explored. In a fight, for now the hero who started it takes the turns and the
+others fight alongside, played by the game; everyone taking their own turns comes next.
 
 See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 

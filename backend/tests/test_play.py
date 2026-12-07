@@ -609,12 +609,14 @@ def test_recruit_a_companion(game):
     )
     kinds = [m["kind"] for m in state["messages"][-2:]]
     assert kinds == ["companion_joined", "companion"]
-    # A second can join; then the party is full.
+    # A second can join, and a third; then the party of four is full.
     state = recruit(client, wid)
     assert len(state["companions"]) == 2
     a, b = state["companions"]
     assert b["companion"]["bonds"][a["id"]] == state["companions"][1]["companion"]["bonds"][a["id"]]
     assert a["id"] in b["companion"]["bonds"] and b["id"] in a["companion"]["bonds"]
+    state = recruit(client, wid)
+    assert len(state["companions"]) == 3
     assert client.post(f"/api/worlds/{wid}/play/companion/find").status_code == 400
 
 

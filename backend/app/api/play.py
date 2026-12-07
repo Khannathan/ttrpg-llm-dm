@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -10,21 +11,20 @@ from pydantic import BaseModel, Field
 
 from app.api.access import current_account
 from app.api.characters import may_own
-from app.play import adventures
-from app.storage.world_store import ADVENTURE
 from app.api.lore import _ready
 from app.api.worlds import _state
 from app.llm.client import LLMError
 from app.llm.structured import STREAM_SINK
-from app.play import saves, session
+from app.play import adventures, parties, saves, session
 from app.play import world as wld
 from app.rules.dice import Dice
 from app.rules.leveling import LevelUpChoice
+from app.storage.world_store import ADVENTURE
 
 router = APIRouter(prefix="/api/worlds/{world_id}/play", tags=["play"])
 dice = Dice()
 _locks: dict[str, asyncio.Lock] = {}
-# The narration the DM is writing right now, per world, for the UI to show as it arrives.
+# The narration the DM is writing right now, per adventure, for the UI to show as it arrives.
 _live: dict[str, str] = {}
 
 
@@ -55,69 +55,87 @@ class TravelRequest(BaseModel):
     hex: tuple[int, int]
 
 
-MAX_WAITING = 8  # actions queued for one world before more are turned away
+MAX_WAITING = 8  # actions queued for one adventure before more are turned away
 _waiting: dict[str, int] = {}
 
 
+def _key(world_id: str, adventure: str | None = None) -> str:
+    """Turns are one at a time per adventure (a hero's own, or a party's); different
+    adventures in a world take turns at the model side by side."""
+    return f"{world_id}:{ADVENTURE.get() if adventure is None else adventure}"
+
+
+def world_busy(world_id: str) -> bool:
+    """Is any adventure in this world waiting on the DM right now?"""
+    prefix = f"{world_id}:"
+    return any(k.startswith(prefix) and lock.locked() for k, lock in _locks.items())
+
+
 async def _run(request: Request, world_id: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
-    """One DM call per world at a time. Anyone else who acts meanwhile waits their turn.
+    account = current_account(request)
+    return await _run_as(_state(request).events, world_id, account["name"] if account else "", coro_fn, store, before)
+
+
+async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
+    """One DM call per adventure at a time. Anyone else in it who acts meanwhile waits.
 
     Everyone looking at the world hears who the DM is writing for, sees the narration as
     it arrives, and is told to reload when it's done. With ``before``, the world is
     autosaved first so the host can rewind to this moment.
     """
-    hub = _state(request).events
-    account = current_account(request)
-    who = account["name"] if account else ""
     hero = ADVENTURE.get()
-    lock = _locks.setdefault(world_id, asyncio.Lock())
-    if _waiting.get(world_id, 0) >= MAX_WAITING:
+    key = _key(world_id)
+    lock = _locks.setdefault(key, asyncio.Lock())
+    if _waiting.get(key, 0) >= MAX_WAITING:
         raise HTTPException(409, "Too many actions are waiting for the DM. Try again in a moment.")
-    _waiting[world_id] = _waiting.get(world_id, 0) + 1
+    _waiting[key] = _waiting.get(key, 0) + 1
     if lock.locked():
-        hub.publish(world_id, "queue", {"waiting": _waiting[world_id], "who": who})
+        hub.publish(world_id, "queue", {"waiting": _waiting[key], "who": who, "hero": hero})
     counted = True
     try:
         async with lock:
-            _waiting[world_id] -= 1
+            _waiting[key] -= 1
             counted = False
             if before and store is not None:
                 saves.autosave(store, before)
-            _live[world_id] = ""
-            hub.publish(world_id, "busy", {"who": who, "hero": hero, "label": before, "waiting": _waiting[world_id]})
+            _live[key] = ""
+            hub.publish(world_id, "busy", {"who": who, "hero": hero, "label": before, "waiting": _waiting[key]})
 
             def sink(text: str) -> None:
-                _live[world_id] = text
-                hub.publish(world_id, "live", {"who": who, "hero": ADVENTURE.get(), "text": text})
+                _live[key] = text
+                hub.publish(world_id, "live", {"who": who, "hero": hero, "text": text})
 
             token = STREAM_SINK.set(sink)
             try:
                 return await coro_fn()
             except session.PlayError as exc:
                 raise HTTPException(400, str(exc)) from exc
+            except parties.PartyError as exc:
+                raise HTTPException(400, str(exc)) from exc
             except LLMError as exc:
                 raise HTTPException(502, f"The DM couldn't answer: {exc}") from exc
             finally:
                 STREAM_SINK.reset(token)
-                _live.pop(world_id, None)
-                hub.publish(world_id, "idle", {"who": who, "waiting": _waiting.get(world_id, 0)})
+                _live.pop(key, None)
+                hub.publish(world_id, "idle", {"who": who, "hero": hero, "waiting": _waiting.get(key, 0)})
     finally:
         if counted:  # gave up while waiting (the browser went away)
-            _waiting[world_id] -= 1
-        if _waiting.get(world_id) == 0:
-            _waiting.pop(world_id, None)
+            _waiting[key] -= 1
+        if _waiting.get(key) == 0:
+            _waiting.pop(key, None)
 
 
 @router.get("/live")
 def live(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
     """What the DM has written so far in the answer it's working on, and with ``after``,
     the messages the game has already settled (a roll, combat blows) while it writes."""
-    lock = _locks.get(world_id)
+    key = _key(world_id)
+    lock = _locks.get(key)
     writing = bool(lock and lock.locked())
     messages = []
     if after and writing:
         messages = _ready(request, world_id).list_messages(after_id=after, limit=100)
-    return {"writing": writing, "text": _live.get(world_id, ""), "messages": messages}
+    return {"writing": writing, "text": _live.get(key, ""), "messages": messages}
 
 
 def _clip(text: str, n: int = 70) -> str:
@@ -141,7 +159,7 @@ def _take_up(request: Request, store, character_id: str) -> dict[str, Any]:
     account = current_account(request)
     if account:
         adventures.set_active(store, account["id"], character_id)
-    ADVENTURE.set(character_id)
+    adventures.act_as(store, character_id)
     request.state.hero_id = character_id
     return character
 
@@ -190,16 +208,264 @@ async def start(world_id: str, body: StartRequest, request: Request) -> dict[str
     )
 
 
+# ---- the group action window ------------------------------------------------------
+# In a party with more than one player online, each player's action waits for the others
+# (or for the window to close), and the DM answers them all in one scene.
+
+_gathering: dict[str, dict[str, Any]] = {}  # adventure key -> {deadline, actions, ...}
+
+
+def _online(request: Request) -> set[str]:
+    app = _state(request)
+    return {a["id"] for a in app.accounts.online(app.events.connected())}
+
+
+def _online_players(request: Request, store, adventure: str) -> list[str]:
+    """Players' heroes in this adventure whose player is here right now."""
+    online = _online(request)
+    host = _state(request).accounts.host()["id"]
+    out = []
+    for hero_id in parties.players(store, adventure):
+        hero = store.get_character(hero_id) or {}
+        account = hero.get("account_id") or host
+        # Online, and playing this hero right now (not another of theirs elsewhere).
+        if account in online and adventures.active_hero(store, account) == hero_id:
+            out.append(hero_id)
+    return out
+
+
+def gathering(world_id: str, adventure: str) -> dict[str, Any] | None:
+    g = _gathering.get(_key(world_id, adventure))
+    if not g:
+        return None
+    return {
+        "deadline": g["deadline"],
+        "actions": [{"hero": h, "name": a["name"], "text": a["text"]} for h, a in g["actions"].items()],
+        "waiting_for": g["waiting_for"],
+    }
+
+
+def _publish_gathering(hub, world_id: str, adventure: str) -> None:
+    hub.publish(world_id, "gather", {"hero": adventure, "gathering": gathering(world_id, adventure)})
+
+
+async def _flush(world_id: str, adventure: str) -> dict[str, Any] | None:
+    """Send everything gathered so far to the DM as one turn."""
+    key = _key(world_id, adventure)
+    g = _gathering.pop(key, None)
+    if not g:
+        return None
+    if g.get("timer") and g["timer"] is not asyncio.current_task():
+        g["timer"].cancel()
+    group = [{"hero": h, **a} for h, a in g["actions"].items()]
+    store, llm, hub = g["store"], g["llm"], g["hub"]
+    hub.publish(world_id, "gather", {"hero": adventure, "gathering": None})
+    from app.storage.world_store import HERO
+
+    ADVENTURE.set(adventure)
+    HERO.set(group[0]["hero"])
+    label = "“" + _clip(" / ".join(f"{a['name']}: {a['text']}" for a in group)) + "”"
+    return await _run_as(
+        hub,
+        world_id,
+        ", ".join(a["name"] for a in group),
+        lambda: session.act(llm, dice, store, group[0]["text"], group=group),
+        store,
+        label,
+    )
+
+
+async def _flush_later(world_id: str, adventure: str, delay: float) -> None:
+    await asyncio.sleep(delay)
+    try:
+        await _flush(world_id, adventure)
+    except HTTPException:  # nobody is waiting on this answer; the log shows what happened
+        pass
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("A party turn failed")
+
+
 @router.post("/act")
 async def act(world_id: str, body: ActRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    return await _run(request,
-        world_id,
-        lambda: session.act(llm, dice, store, body.text),
-        store,
-        f"“{_clip(body.text)}”",
+    adventure = ADVENTURE.get()
+    hero_id = getattr(request.state, "hero_id", "") or adventure
+    online = _online_players(request, store, adventure)
+    key = _key(world_id, adventure)
+    if len(online) < 2 and key not in _gathering:
+        return await _run(request,
+            world_id,
+            lambda: session.act(llm, dice, store, body.text),
+            store,
+            f"“{_clip(body.text)}”",
+        )
+    play = store.get_meta("play") or {}
+    if play.get("mode") == "combat":
+        raise HTTPException(400, "You're in a fight: attack, dodge or flee")
+    hero = store.get_character(hero_id) or {}
+    hub = _state(request).events
+    g = _gathering.get(key)
+    if g is None:
+        window = _state(request).settings.get().server.action_window_s
+        g = _gathering[key] = {
+            "deadline": time.time() + window,
+            "actions": {},
+            "store": store,
+            "llm": llm,
+            "hub": hub,
+            "waiting_for": [],
+        }
+        g["timer"] = asyncio.create_task(_flush_later(world_id, adventure, window))
+    g["actions"][hero_id] = {"name": hero.get("name", "Someone"), "text": body.text.strip()}
+    g["waiting_for"] = [
+        (store.get_character(h) or {}).get("name", "")
+        for h in online
+        if h not in g["actions"]
+    ]
+    if not g["waiting_for"]:  # everyone here has spoken: no need to wait
+        result = await _flush(world_id, adventure)
+        return result or session.view(store)
+    _publish_gathering(hub, world_id, adventure)
+    return {**session.view(store), "gathering": gathering(world_id, adventure)}
+
+
+@router.post("/act/now")
+async def act_now(world_id: str, request: Request) -> dict[str, Any]:
+    """Don't wait for the rest of the party: send what's been said so far."""
+    store = _ready(request, world_id)
+    result = await _flush(world_id, ADVENTURE.get())
+    return result or session.view(store)
+
+
+@router.delete("/act")
+def take_back(world_id: str, request: Request) -> dict[str, Any]:
+    """Take back your action before the DM answers."""
+    store = _ready(request, world_id)
+    adventure = ADVENTURE.get()
+    g = _gathering.get(_key(world_id, adventure))
+    hero_id = getattr(request.state, "hero_id", "")
+    if g and hero_id in g["actions"]:
+        g["actions"].pop(hero_id)
+        if not g["actions"]:
+            g["timer"].cancel()
+            _gathering.pop(_key(world_id, adventure), None)
+        _publish_gathering(_state(request).events, world_id, adventure)
+    return {**session.view(store), "gathering": gathering(world_id, adventure)}
+
+
+# ---- parties, table talk, who else is out there --------------------------------------
+
+
+class ChatRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class InviteRequest(BaseModel):
+    character_id: str
+
+
+def _party_call(fn) -> Any:
+    try:
+        return fn()
+    except (parties.PartyError, session.PlayError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _me(request: Request) -> str:
+    hero = getattr(request.state, "hero_id", "")
+    if not hero:
+        raise HTTPException(400, "Pick a hero first")
+    return hero
+
+
+def _may_lead(request: Request, store) -> None:
+    """In a party, the leader picks where it goes (anyone may, while the leader is away)."""
+    adventure = ADVENTURE.get()
+    hero = getattr(request.state, "hero_id", "") or adventure
+    if hero == adventure or adventure not in parties.players(store, adventure)[:1]:
+        return
+    if adventure in _online_players(request, store, adventure):
+        leader = store.get_character(adventure) or {}
+        raise HTTPException(403, f"{leader.get('name', 'Your leader')} leads the party and chooses where it goes")
+
+
+@router.get("/party")
+def party(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    hero = getattr(request.state, "hero_id", "")
+    if not hero:
+        return {"id": None, "members": [], "here": [], "invite": None, "room": parties.MAX_SIZE}
+    roster = parties.roster(store, hero, _online(request), _state(request).accounts.host()["id"])
+    return {**roster, "gathering": gathering(world_id, ADVENTURE.get())}
+
+
+@router.post("/party/invite")
+def party_invite(world_id: str, body: InviteRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    me = _me(request)
+    _party_call(lambda: parties.invite(store, me, body.character_id))
+    them = store.get_character(body.character_id) or {}
+    _state(request).events.publish(
+        world_id, "party", {"invited": body.character_id, "by": (store.get_character(me) or {}).get("name", ""), "to": them.get("name", "")}
     )
+    return party(world_id, request)
+
+
+@router.post("/party/accept")
+def party_accept(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    me = _me(request)
+    if world_busy(world_id):
+        raise HTTPException(409, "Wait for the DM to finish first")
+    _party_call(lambda: parties.accept(store, me))
+    adventures.act_as(store, me)
+    _state(request).events.publish(world_id, "party", {"joined": me})
+    return session.view(store)
+
+
+@router.post("/party/decline")
+def party_decline(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    parties.decline(store, _me(request))
+    return party(world_id, request)
+
+
+@router.post("/party/leave")
+def party_leave(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    me = _me(request)
+    if world_busy(world_id):
+        raise HTTPException(409, "Wait for the DM to finish first")
+    _party_call(lambda: parties.leave(store, me))
+    adventures.act_as(store, me)
+    _state(request).events.publish(world_id, "party", {"left": me})
+    return session.view(store)
+
+
+@router.post("/chat")
+def chat(world_id: str, body: ChatRequest, request: Request) -> dict[str, Any]:
+    """Table talk: a word to the party that the DM doesn't act on (it does hear it)."""
+    store = _ready(request, world_id)
+    me = store.get_character(_me(request)) or {}
+    play = store.get_meta("play") or {}
+    if not play:
+        raise HTTPException(400, "Start an adventure first")
+    message = store.add_message("chat", body.text.strip(), {"hero": me.get("id"), "name": me.get("name", "")}, play.get("turn", 0))
+    return {"message": message}
+
+
+@router.get("/others")
+def others(world_id: str, request: Request) -> list[dict[str, Any]]:
+    """Every hero out in the world, where they stand, for the map."""
+    store = _ready(request, world_id)
+    me = getattr(request.state, "hero_id", "")
+    return [
+        o for o in parties.everyone(store, _online(request), _state(request).accounts.host()["id"])
+        if o["id"] != me
+    ]
 
 
 @router.post("/roll")
@@ -252,6 +518,7 @@ async def travel(
 ) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
+    _may_lead(request, store)
     return await _run(request,
         world_id,
         lambda: session.travel(llm, dice, store, list(body.hex)),

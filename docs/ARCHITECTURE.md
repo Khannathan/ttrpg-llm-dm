@@ -491,3 +491,30 @@ hero stands are spared, as are all quest givers), news into every running advent
 (`play.short_rest_day/short_rests`); travel no longer moves the clock; `pass-time` skips days
 only when no other player is in the world.
 
+
+## Parties and the group DM
+
+`play/parties.py` keeps world meta `parties` (party id = the leader's hero id = the
+adventure the party plays in; `members` leader first; `brought` = companions each member
+brought, which leave with them) and `party_invites` (10 minutes). The request's hero is
+`HERO` and its adventure `ADVENTURE` (`adventures.act_as`): a member's requests run in the
+leader's adventure, and `session._require` returns the acting hero's own sheet. Other
+players' heroes in the adventure are "fellows": they're in the DM context (`GROUP_NOTE`,
+`fellow_brief`), fight as AI-run allies (`play["combat_hero"]` takes the turns until stage
+5), and share XP, quest rewards and rests. A party is at most `MAX_SIZE` 4, companions
+included (`companion_room`). Invites and joins need the same tile and no fight. Leaving
+copies the party's hex and fog into the hero's own adventure.
+
+Group turns live in `api/play.py`: with two or more players online *and* playing a hero
+of the party (`_online_players`), `POST play/act` gathers actions per adventure
+(`_gathering`) until everyone has spoken, the window (`server.action_window_s`) runs out,
+or someone posts `play/act/now`; `DELETE play/act` takes yours back. `session.act(group=)`
+then sends one DM turn with every action; `CheckRequest.roller` names who rolls
+(`pending_check.hero`). Events: `gather`, `party`. `POST play/chat` adds a `chat` message
+(the DM sees it as TABLE TALK). `GET play/party` (roster, who's here, invite, gathering),
+`GET play/others` (every hero's hex for the map).
+
+Turn locks are per adventure (`_key` = world:adventure; `world_busy` for saves and the
+ticker). `llm/gate.py` `GpuGate` admits up to `llm.parallel` generations at once on the same
+model, strictly first come first served; another model waits for the card to empty.
+`POST /api/llm/bench` (host) times 1, 2 and 4 narrations at once and recommends one.

@@ -1,7 +1,7 @@
 // The world map: SVG hexes with pan (drag/arrow keys), zoom (wheel/buttons/+ -),
 // click-to-inspect, fog of war, region borders, coastlines, roads and places.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Hex, WorldMap } from "../api";
+import type { Hex, PartyHero, WorldMap } from "../api";
 import { HEX_H, HEX_SIZE, HEX_W, hexCenter, hexCorners, hexPoints, key, mapPixelSize, neighborAcrossEdge } from "../hex";
 
 export const TERRAIN_COLORS: Record<string, string> = {
@@ -49,6 +49,23 @@ interface Props {
   route?: [number, number][];
   /** Open the map centred here instead of on the party. */
   focus?: [number, number] | null;
+  /** Other heroes out in the world (shown where you've explored). */
+  others?: PartyHero[];
+}
+
+/** Other players' heroes, grouped by tile, on tiles you've seen. */
+function otherMarks(others: PartyHero[], revealed: [number, number][], showAll: boolean) {
+  const seen = new Set(revealed.map(([c, r]) => key(c, r)));
+  const byHex = new Map<string, { hex: [number, number]; names: string[]; online: boolean }>();
+  for (const o of others) {
+    if (!o.hex || !(showAll || seen.has(key(o.hex[0], o.hex[1])))) continue;
+    const k = key(o.hex[0], o.hex[1]);
+    const mark = byHex.get(k) ?? { hex: o.hex, names: [], online: false };
+    mark.names.push(o.name);
+    mark.online = mark.online || o.online;
+    byHex.set(k, mark);
+  }
+  return [...byHex.values()];
 }
 
 /** A pennant on a pole: filled brass for quests under way, a pale outline for ones on offer. */
@@ -279,7 +296,7 @@ const MapLayers = memo(function MapLayers({
   );
 });
 
-export function HexMap({ map, showAll, selected, onSelect, route, focus }: Props) {
+export function HexMap({ map, showAll, selected, onSelect, route, focus, others }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View | null>(null);
@@ -448,6 +465,20 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus }: Props
           {selected && (
             <polygon points={hexPoints(selected[0], selected[1], HEX_SIZE - 1.5)} fill="none" stroke="#c9a646" strokeWidth={3} />
           )}
+          {otherMarks(others ?? [], map.revealed, showAll).map(({ hex, names, online }) => {
+            const [cx, cy] = hexCenter(...hex);
+            return (
+              <g key={`o${hex.join(",")}`} className="other-heroes" pointerEvents="none">
+                <title>{names.join(", ")}</title>
+                <circle cx={cx - HEX_SIZE * 0.35} cy={cy + HEX_SIZE * 0.3} r={HEX_SIZE * 0.22} fill={online ? "#6fb59b" : "#4b5d57"} stroke="#ece6d6" strokeWidth={1.2} />
+                {names.length > 1 && (
+                  <text x={cx - HEX_SIZE * 0.35} y={cy + HEX_SIZE * 0.3} textAnchor="middle" dominantBaseline="central" fontSize={HEX_SIZE * 0.28} fill="#22302e" fontWeight={700}>
+                    {names.length}
+                  </text>
+                )}
+              </g>
+            );
+          })}
           {map.party && (
             <g pointerEvents="none">
               <circle className="party-ring" cx={hexCenter(...map.party.hex)[0]} cy={hexCenter(...map.party.hex)[1]} r={HEX_SIZE * 0.9} />

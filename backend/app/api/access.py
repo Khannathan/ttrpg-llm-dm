@@ -78,7 +78,7 @@ def rule_for(method: str, path: str) -> str:
     """How much a request needs: nothing, a login, or the host."""
     if not path.startswith("/api/") or path in _OPEN_PATHS:
         return OPEN
-    if path.startswith("/api/settings"):
+    if path.startswith("/api/settings") or path == "/api/llm/bench":
         return HOST
     if path == "/api/worlds" and method == "POST":
         return HOST

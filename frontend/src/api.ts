@@ -447,9 +447,43 @@ export interface PendingCheck {
   reason: string;
   mode: "normal" | "advantage" | "disadvantage";
   modifier: number;
+  hero?: string;
+  name?: string;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news";
+export interface PartyHero {
+  id: string;
+  name: string;
+  level: number;
+  hp: number | null;
+  max_hp: number | null;
+  account_id: string;
+  online: boolean;
+  class: string;
+  race: string;
+  hex?: [number, number] | null;
+  party?: string | null;
+}
+
+export interface Gathering {
+  deadline: number;
+  actions: { hero: string; name: string; text: string }[];
+  waiting_for: string[];
+}
+
+export interface PartyRoster {
+  id: string | null;
+  me?: string;
+  leader?: string;
+  members: PartyHero[];
+  here: PartyHero[];
+  invite: { party: string; from: string; from_name: string; at: number } | null;
+  room: number;
+  max_size?: number;
+  gathering?: Gathering | null;
+}
+
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat";
 
 export interface PlayMessage {
   id: number;
@@ -529,6 +563,9 @@ export interface WorldClock {
 
 export interface PlayState {
   active: boolean;
+  adventure?: string;
+  players?: { id: string; name: string; level: number; hp: number; max_hp: number; armor_class: number }[];
+  gathering?: Gathering | null;
   play: {
     character_id: string;
     turn: number;
@@ -580,6 +617,7 @@ export interface ServerSettings {
   local_is_host: boolean;
   allow_lan: boolean;
   invite_days: number;
+  action_window_s: number;
 }
 
 export interface AppSettings {
@@ -592,6 +630,7 @@ export interface AppSettings {
     max_retries: number;
     worldgen: ModelProfile;
     dm: ModelProfile;
+    parallel: number;
     fake: boolean;
   };
 }
@@ -834,6 +873,22 @@ export const api = {
     }),
   act: (worldId: string, text: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/act`, { method: "POST", body: JSON.stringify({ text }) }),
+  actNow: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/act/now`, { method: "POST" }),
+  takeBack: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/act`, { method: "DELETE" }),
+  party: (worldId: string) => call<PartyRoster>(`/api/worlds/${worldId}/play/party`),
+  partyInvite: (worldId: string, characterId: string) =>
+    call<PartyRoster>(`/api/worlds/${worldId}/play/party/invite`, { method: "POST", body: JSON.stringify({ character_id: characterId }) }),
+  partyAccept: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/party/accept`, { method: "POST" }),
+  partyDecline: (worldId: string) => call<PartyRoster>(`/api/worlds/${worldId}/play/party/decline`, { method: "POST" }),
+  partyLeave: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/party/leave`, { method: "POST" }),
+  chat: (worldId: string, text: string) =>
+    call<{ message: PlayMessage }>(`/api/worlds/${worldId}/play/chat`, { method: "POST", body: JSON.stringify({ text }) }),
+  others: (worldId: string) => call<PartyHero[]>(`/api/worlds/${worldId}/play/others`),
+  llmBench: (slots: number) =>
+    call<{ rounds: { slots: number; seconds: number; words: number; words_per_s: number }[]; recommended?: number; error?: string }>(
+      `/api/llm/bench?slots=${slots}`,
+      { method: "POST" },
+    ),
   questMarker: (worldId: string, questId: string, placeId: string | null) =>
     call<PlayState>(`/api/worlds/${worldId}/play/quests/${encodeURIComponent(questId)}/marker`, {
       method: "POST",
@@ -982,8 +1037,12 @@ export const accounts = {
 
 /** What other players' actions sent: see app/events.py. */
 export interface WorldEvent {
-  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock";
+  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock" | "gather" | "party";
   clock?: WorldClock;
+  gathering?: Gathering | null;
+  invited?: string;
+  joined?: string;
+  left?: string;
   new_day?: boolean;
   at: number;
   who?: string;
@@ -1000,7 +1059,7 @@ export interface WorldEvent {
 export function listen(worldId: string, onEvent: (e: WorldEvent) => void): () => void {
   if (typeof EventSource === "undefined") return () => {};
   const source = new EventSource(`/api/worlds/${worldId}/events`);
-  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue", "clock"];
+  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue", "clock", "gather", "party"];
   const handler = (m: MessageEvent) => {
     try {
       onEvent(JSON.parse(m.data));

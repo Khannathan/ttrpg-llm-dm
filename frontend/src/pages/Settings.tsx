@@ -166,6 +166,7 @@ export function Settings() {
             <input type="checkbox" checked={llm.manage_models} onChange={(e) => setLlm({ manage_models: e.target.checked })} /> Load and unload
             models automatically, so only one uses video memory at a time
           </label>
+          <ParallelField value={llm.parallel ?? 1} onChange={(n) => setLlm({ parallel: n })} />
           <label className="choice-line">
             <input type="checkbox" checked={llm.fake} onChange={(e) => setLlm({ fake: e.target.checked })} /> Use the built-in test model
             instead of LM Studio (worlds will be nonsense)
@@ -191,6 +192,17 @@ export function Settings() {
             players. Every extra player makes the DM slower for everyone.
           </label>
           <div className="field">
+            <label htmlFor="action-window">In a party, the DM waits this long for everyone's actions (seconds)</label>
+            <input
+              id="action-window"
+              type="number"
+              min={5}
+              max={300}
+              value={server.action_window_s ?? 45}
+              onChange={(e) => setServer({ action_window_s: Math.max(5, Math.min(300, Number(e.target.value) || 45)) })}
+            />
+          </div>
+          <div className="field">
             <label htmlFor="invite-days">Invite codes last (days)</label>
             <input
               id="invite-days"
@@ -214,6 +226,59 @@ export function Settings() {
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** How many DM requests go to LM Studio at once, with a button to measure what's fastest. */
+function ParallelField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [bench, setBench] = useState<Awaited<ReturnType<typeof api.llmBench>> | null>(null);
+  const [running, setRunning] = useState(false);
+  const measure = async () => {
+    setRunning(true);
+    setBench(null);
+    try {
+      setBench(await api.llmBench(4));
+    } catch (e) {
+      setBench({ rounds: [], error: (e as Error).message });
+    } finally {
+      setRunning(false);
+    }
+  };
+  return (
+    <div className="field">
+      <label htmlFor="parallel">DM answers written at once</label>
+      <span className="hint">
+        With friends in different places, the DM can write for several of them side by side. LM Studio's "Max Concurrent Predictions"
+        for the DM model must be at least this. Measure it first: some cards get faster overall, some don't.
+      </span>
+      <select id="parallel" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {[1, 2, 3, 4].map((n) => (
+          <option key={n} value={n}>
+            {n === 1 ? "1 (one at a time)" : n}
+          </option>
+        ))}
+      </select>{" "}
+      <button type="button" className="btn" onClick={measure} disabled={running}>
+        {running ? "Measuring (about a minute)…" : "Measure"}
+      </button>
+      {bench?.error && <span className="hint error">{bench.error}</span>}
+      {bench && bench.rounds.length > 0 && (
+        <span className="hint">
+          {bench.rounds.map((r) => `${r.slots} at once: ${r.words_per_s} words/s in ${r.seconds}s`).join(" · ")}
+          {bench.recommended && (
+            <>
+              {" "}
+              · Best: {bench.recommended}{" "}
+              {bench.recommended !== value && (
+                <button type="button" className="btn btn-small" onClick={() => onChange(bench.recommended!)}>
+                  Use {bench.recommended}
+                </button>
+              )}
+            </>
+          )}
+        </span>
+      )}
     </div>
   );
 }
