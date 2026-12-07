@@ -1198,6 +1198,8 @@ def describe_log_entry(e: dict[str, Any]) -> str:
             for r in sorted(e["rolls"], key=lambda r: -r["roll"]["total"])
         )
         return f"Initiative: {order}."
+    if e["type"] == "timeout":
+        return f"{e['actor']} hesitates too long and takes cover."
     if e["type"] == "auto":
         return f"{e['actor']}'s player is away: the game takes their turn."
     if e["type"] == "attack":

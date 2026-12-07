@@ -159,9 +159,9 @@ standing where the party stood, with what the party explored added to your map; 
 leader leaves, the party breaks up. Other heroes show on your map as small markers on
 tiles you've explored. **Fighting together:** every player takes their own hero's turns, in initiative order,
 and the foes are sized for the whole party at its average level. With friends in the
-fight each turn has a timer (60 seconds, in Settings); when it runs out, or when a player
-is away, the game plays their hero for them (it never flees and drinks a potion when badly
-hurt). The DM sums up each round in a line or two. After a win the gold is split evenly,
+fight each turn has a timer (60 seconds, in Settings); when it runs out, the hero takes cover
+(the Dodge action). A hero whose player is away is played by the game until they're back
+(it never flees and drinks a potion when badly hurt). The DM sums up each round in a line or two. After a win the gold is split evenly,
 and each item goes to **need or pass**: those who need it roll a d100 and the highest
 takes it; if nobody needs it, the party leader carries it to sell.
 

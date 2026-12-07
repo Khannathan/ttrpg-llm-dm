@@ -525,8 +525,8 @@ model, strictly first come first served; another model waits for the card to emp
 budget uses the whole party at its average level. `session._my_turn` makes each hero act
 only on their own turn. `Combatant.auto` marks a hero the game plays while their player is
 away (`advance_to_player` runs `_ally_turn` for them and logs an "auto" line);
-`session.combat_auto(away=)` updates who is away and plays on, and with `away=None` plays
-the current hero's turn when time is up (`combat.auto_turn`). `api/play._fight_upkeep` runs
+`session.combat_auto(away=)` updates who is away and plays on, and with `away=None` makes
+the current hero Dodge when their time is up (a "timeout" log line). `api/play._fight_upkeep` runs
 after every play request (and group flush): it plays away heroes and arms the turn timer
 (`server.turn_timer_s`, copied into `Combat.turn_seconds`; `turn_started` is set as each
 turn begins). With two or more players in the fight, `_round_line` asks the DM for a

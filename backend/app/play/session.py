@@ -919,9 +919,13 @@ async def _end_combat(
         lost = int(character.get("gold", 0)) // 2
         character["gold"] = int(character.get("gold", 0)) - lost
         character["hp"] = 1
-        for ally in (*_party(store, play), *_fellows(store, character)):
+        for ally in _party(store, play):
             ally["hp"] = 1
             _save_character(store, ally)
+        for fellow in _fellows(store, character):  # each player loses half their own purse
+            fellow["gold"] = int(fellow.get("gold", 0)) - int(fellow.get("gold", 0)) // 2
+            fellow["hp"] = 1
+            _save_character(store, fellow)
         result = f"Defeat. You are left for dead with 1 HP{f' and robbed of {lost} gold' if lost else ''}."
         task = (
             f"The player was beaten by {foes} and left for dead, robbed of {lost} gold. Narrate them coming to "
@@ -1172,8 +1176,9 @@ async def combat_auto(llm: LLMService, dice: Dice, store: WorldStore, away: set[
         return None
     before = len(fight.log)
     round_before = fight.round
-    if timed_out:
-        cmb.auto_turn(dice, fight)
+    if timed_out:  # out of time: the hero takes the Defend action (dodge)
+        fight.log.append({"type": "timeout", "actor": current.name})
+        cmb.player_action(dice, fight, "dodge")
     else:
         cmb.advance_to_player(dice, fight)  # runs the away heroes' turns
     play["turn"] += 1
