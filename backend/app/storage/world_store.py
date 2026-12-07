@@ -36,6 +36,9 @@ SCHEMA_VERSION = 1
 # world itself. Several players share a world, and each hero has their own adventure:
 # these meta keys and the message log are kept per hero. Set by the server per request.
 ADVENTURE: ContextVar[str] = ContextVar("adventure", default="")
+# The hero acting in this request. Usually the adventure's own hero; in a party of players
+# the adventure is the party leader's, and HERO is whichever member is acting.
+HERO: ContextVar[str] = ContextVar("hero", default="")
 SCOPED_META = frozenset({"play", "party", "summary", "quests", "reputation", "revealed"})
 # A new adventure starts from the world's own copy of these (the start hex, its fog).
 INHERITED_META = frozenset({"party", "revealed"})

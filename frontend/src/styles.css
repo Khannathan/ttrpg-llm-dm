@@ -3055,3 +3055,93 @@ button.combatant[aria-pressed="true"] {
 .others-turn p {
   margin: 0.4rem 0 0;
 }
+
+/* parties */
+.party-panel {
+  margin: 0.8rem 0 1rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel);
+}
+.party-panel .side-head {
+  font-size: var(--t-sm);
+  margin: 0.2rem 0 0.4rem;
+  color: var(--brass);
+}
+.party-list {
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+}
+.party-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0;
+}
+.party-list .party-name {
+  font-weight: 700;
+}
+.btn-small {
+  padding: 0.2rem 0.6rem;
+  font-size: var(--t-sm);
+}
+.party-list .btn-small {
+  margin-left: auto;
+}
+.party-panel .dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  display: inline-block;
+}
+.party-panel .dot.on {
+  background: #6fb59b;
+}
+.party-panel .dot.off {
+  background: var(--line);
+}
+.party-invite {
+  border-left: 3px solid var(--brass);
+  padding-left: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+.party-invite .row,
+.gathering .row {
+  display: flex;
+  gap: 0.5rem;
+}
+.gathering {
+  margin: 0 0 0.8rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px dashed var(--brass);
+  border-radius: 3px;
+}
+.gathering ul {
+  margin: 0 0 0.3rem;
+  padding-left: 1.1rem;
+}
+.msg-chat {
+  border-left: 3px dotted var(--ink-dim);
+  padding: 0.1rem 0 0.1rem 1rem;
+  font-style: italic;
+}
+.msg-chat .speaker {
+  display: block;
+  font-style: normal;
+  color: var(--ink-dim);
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+.msg-chat p {
+  margin: 0;
+}
+.talk-toggle {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin-top: 0.4rem;
+  color: var(--ink-dim);
+}

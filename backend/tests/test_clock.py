@@ -70,7 +70,7 @@ def test_a_world_busy_with_the_dm_catches_up_later(game):
     t0 = time.time()
     app.visits[wid] = t0
     app.ticker.tick(now=t0)
-    lock = _locks.setdefault(wid, asyncio.Lock())
+    lock = _locks.setdefault(f"{wid}:{pc}", asyncio.Lock())
 
     async def hold():
         await lock.acquire()

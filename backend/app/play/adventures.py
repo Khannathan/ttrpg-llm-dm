@@ -15,7 +15,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Any, Iterator
 
-from app.storage.world_store import ADVENTURE, SCOPED_META, WorldStore, scoped_key
+from app.play import parties
+from app.storage.world_store import ADVENTURE, HERO, SCOPED_META, WorldStore, scoped_key
 from app.worldgen.hexmap import REVEAL_RADIUS, reveal_around
 
 ACTIVE = "active_heroes"  # account id -> hero id
@@ -39,6 +40,7 @@ def forget_hero(store: WorldStore, character_id: str) -> None:
     """A deleted hero takes their adventure with them."""
     heroes = {a: h for a, h in (store.get_world_meta(ACTIVE) or {}).items() if h != character_id}
     store.set_world_meta(ACTIVE, heroes)
+    parties.forget(store, character_id)
     store.forget_adventure(character_id)
 
 
@@ -75,19 +77,28 @@ def _reset_world_start(store: WorldStore) -> None:
 
 
 def enter(store: WorldStore, account_id: str, host_id: str) -> str:
-    """Make this request about the account's active hero. Returns the hero id ("" for none)."""
+    """Make this request about the account's active hero: their own adventure, or their
+    party's. Returns the hero id ("" for none)."""
     split_legacy(store, host_id)
     hero = active_hero(store, account_id) or ""
     if hero and not store.get_character(hero):
         set_active(store, account_id, None)
         hero = ""
-    ADVENTURE.set(hero)
+    act_as(store, hero)
     return hero
+
+
+def act_as(store: WorldStore, hero_id: str) -> str:
+    """This request acts as this hero, in whatever adventure they're in. Returns that adventure."""
+    adventure = parties.adventure_of(store, hero_id) if hero_id else ""
+    HERO.set(hero_id)
+    ADVENTURE.set(adventure)
+    return adventure
 
 
 @contextmanager
 def playing(hero_id: str) -> Iterator[None]:
-    """Run some code inside one hero's adventure."""
+    """Run some code inside one adventure (a hero's own, or a party's by its leader's id)."""
     token = ADVENTURE.set(hero_id)
     try:
         yield

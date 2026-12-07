@@ -25,6 +25,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import LLMSettings, ModelProfile, data_dir
 from app.llm.client import ChatReply, LLMError, LMStudioClient, ReasoningUnsupported
+from app.llm.gate import GpuGate
 from app.llm.models import ModelManager
 
 log = logging.getLogger(__name__)
@@ -307,8 +308,9 @@ class LMStudioService:
         self.replies = reply_log or ReplyLog()
         # Roles whose reasoning setting LM Studio refused; they fall back to "auto".
         self._native_refused: set[str] = set()
-        # One GPU: run one generation at a time.
-        self._gpu = asyncio.Lock()
+        # One GPU: up to ``parallel`` generations at once on the loaded model, first come first served.
+        self._gpu = GpuGate(settings.parallel)
+        self._loading = asyncio.Lock()
 
     def profile(self, role: Role) -> ModelProfile:
         return self.settings.worldgen if role == "worldgen" else self.settings.dm
@@ -385,8 +387,9 @@ class LMStudioService:
         if self._gpu.locked():
             return "busy"
         profile = self.profile(role)
-        async with self._gpu:
-            model_id = await self.models.ensure_loaded(profile)
+        async with self._gpu.use(profile.model):
+            async with self._loading:
+                model_id = await self.models.ensure_loaded(profile)
             if not self.models.manage or self.models._supported is False:
                 # No load endpoint: a one-token request makes LM Studio load it (JIT).
                 await self.client.chat(
@@ -405,8 +408,9 @@ class LMStudioService:
         temperature: float | None = None,
     ) -> str:
         profile = self.profile(role)
-        async with self._gpu:
-            model_id = await self.models.ensure_loaded(profile)
+        async with self._gpu.use(profile.model):
+            async with self._loading:
+                model_id = await self.models.ensure_loaded(profile)
             reply = await self._chat(
                 role,
                 model_id,
@@ -455,8 +459,9 @@ class LMStudioService:
         use_format = True
         max_tokens = profile.max_tokens
         problems: list[str] = []
-        async with self._gpu:
-            model_id = await self.models.ensure_loaded(profile)
+        async with self._gpu.use(profile.model):
+            async with self._loading:
+                model_id = await self.models.ensure_loaded(profile)
             for attempt in range(1, self.settings.max_retries + 1):
                 # Cool the model down a little on each retry.
                 temp = profile.temperature if temperature is None else temperature

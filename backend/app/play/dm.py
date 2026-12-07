@@ -108,6 +108,9 @@ class CheckRequest(BaseModel):
     mode: LooseEnum(RollMode) = Field(
         description="advantage if circumstances help, disadvantage if they hinder"
     )
+    roller: Short = Field(
+        "", description="With several player heroes: the name of the hero who makes the attempt; else empty"
+    )
 
 
 class EnemySpec(BaseModel):
@@ -229,7 +232,7 @@ class CompanionReaction(BaseModel):
     toward_other: ClampedInt(
         -3,
         3,
-        "With two companions: how this scene changed their view of the other one (-3 furious, +3 warmer); else 0",
+        "With other companions: how this scene changed their view of the next one listed (-3 furious, +3 warmer); else 0",
     ) = 0
 
 
@@ -237,7 +240,7 @@ class PartyTurn(DMTurn):
     """A DM turn when companions travel with the player."""
 
     companions: list[CompanionReaction] = Field(
-        max_length=2,
+        max_length=3,
         description="One reaction per companion, judged by their likes, dislikes, alignment and goal",
     )
 
@@ -272,7 +275,7 @@ class Outcome(BaseModel):
 
 
 class PartyOutcome(Outcome):
-    companions: list[CompanionReaction] = Field(max_length=2)
+    companions: list[CompanionReaction] = Field(max_length=3)
 
 
 class Scene(BaseModel):
@@ -303,7 +306,7 @@ class Aftermath(BaseModel):
 
 
 class PartyAftermath(Aftermath):
-    companions: list[CompanionReaction] = Field(max_length=2)
+    companions: list[CompanionReaction] = Field(max_length=3)
 
 
 class CampScene(BaseModel):
@@ -313,7 +316,7 @@ class CampScene(BaseModel):
         description="1-2 short paragraphs, second person: the camp, and what the companion says. "
         "End with them waiting for the player's answer."
     )
-    companions: list[CompanionReaction] = Field(max_length=2)
+    companions: list[CompanionReaction] = Field(max_length=3)
 
 
 class ShopSpecials(BaseModel):
@@ -500,10 +503,39 @@ def gear_brief(c: dict[str, Any]) -> str:
 
 
 def _message_line(m: dict[str, Any]) -> str:
-    who = {"player": "PLAYER", "dm": "DM", "roll": "ROLL", "combat": "COMBAT"}.get(
+    who = {"player": "PLAYER", "dm": "DM", "roll": "ROLL", "combat": "COMBAT", "chat": "TABLE TALK"}.get(
         m["kind"], "GAME"
     )
+    name = (m.get("data") or {}).get("name")
+    if name and m["kind"] in ("player", "chat"):
+        who = f"{who} ({name})"
     return f"{who}: {m['text'][:MESSAGE_CHARS]}"
+
+
+def fellow_heroes(store: WorldStore, character: dict[str, Any]) -> list[dict[str, Any]]:
+    """Other players' heroes in this adventure's party (the acting hero left out)."""
+    from app.play.parties import players
+    from app.storage.world_store import ADVENTURE
+
+    out = []
+    for hero_id in players(store, ADVENTURE.get()):
+        if hero_id != character.get("id"):
+            hero = store.get_character(hero_id)
+            if hero:
+                out.append(hero)
+    return out
+
+
+GROUP_NOTE = (
+    "GROUP GAME: several players are at this table, each playing their own hero, all in this scene. "
+    "Write to them together (\"you\" is all of them; use names to tell them apart), answer every hero's "
+    "action, and never decide what any hero says or does beyond their own words. When a check is needed, "
+    "put the name of the hero who attempts it in check.roller."
+)
+
+
+def fellow_brief(c: dict[str, Any]) -> str:
+    return character_brief(c).replace("PLAYER CHARACTER:", "ANOTHER PLAYER'S HERO:", 1)
 
 
 def build_messages(
@@ -519,6 +551,7 @@ def build_messages(
     from app.play import clock as clk
 
     now = clk.read(store)
+    fellows = fellow_heroes(store, character)
     hooks = (store.get_meta("opening") or {}).get("hooks", [])
     hook_text = "; ".join(h["title"] for h in hooks)
     context = "\n\n".join(
@@ -527,7 +560,9 @@ def build_messages(
             f"DAY {now['day']}, {now['part']} ({now['time']})."
             + (f" Open leads: {hook_text}" if hook_text else ""),
             location_brief(store, hex_),
+            GROUP_NOTE if fellows else "",
             character_brief(character),
+            *[fellow_brief(f) for f in fellows],
             quest_brief(store),
             *[companion_text(c, companions) for c in companions or []],
             f"STORY SO FAR:\n{summary['text']}" if summary.get("text") else "",

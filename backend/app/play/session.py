@@ -23,6 +23,7 @@ from app.play import quests as qst
 from app.play import reputation as rep_
 from app.play import shop
 from app.play import world as wld
+from app.play import parties as pty
 from app.play.dm import (
     DMTurn,
     check_label,
@@ -40,7 +41,7 @@ from app.rules import abilities as abl
 from app.rules import items as itm
 from app.rules import leveling as lvl
 from app.rules.dice import Dice
-from app.storage.world_store import WorldStore
+from app.storage.world_store import ADVENTURE, WorldStore
 from app.worldgen.pipeline import NameMatcher
 
 log = logging.getLogger(__name__)
@@ -64,10 +65,29 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
         raise PlayError("Start an adventure first")
     if play.get("over"):
         raise PlayError("This story has ended. Rewind from Saves, or begin again with another hero.")
-    character = store.get_character(play["character_id"])
+    hero_id = pty.acting_hero(store, ADVENTURE.get()) or play["character_id"]
+    lead = play.get("combat_hero") or play["character_id"]
+    if play.get("mode") == "combat" and hero_id != lead:
+        leader = store.get_character(lead) or {}
+        raise PlayError(
+            f"{leader.get('name', 'Another hero')} leads this fight. Your hero fights alongside, "
+            "played by the game, until it's over."
+        )
+    character = store.get_character(hero_id)
     if not character:
         raise PlayError("The character for this adventure was deleted")
     return play, character
+
+
+def _fellows(store: WorldStore, character: dict[str, Any]) -> list[dict[str, Any]]:
+    """Other players' heroes in this party (each keeps their own sheet)."""
+    out = []
+    for hero_id in pty.players(store, ADVENTURE.get()):
+        if hero_id != character["id"]:
+            hero = store.get_character(hero_id)
+            if hero and not hero.get("dead"):
+                out.append(hero)
+    return out
 
 
 def _party(store: WorldStore, play: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -109,10 +129,17 @@ def _combat_sheet(store: WorldStore, character: dict[str, Any]) -> dict[str, Any
 
 def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
     play = get_play(store)
-    character = store.get_character(play["character_id"]) if play else None
+    adventure = ADVENTURE.get()
+    hero_id = (pty.acting_hero(store, adventure) or play["character_id"]) if play else None
+    character = store.get_character(hero_id) if hero_id else None
     combat = play.get("combat") if play else None
     return {
         "active": bool(play),
+        "adventure": adventure,
+        "players": [
+            {k: h.get(k) for k in ("id", "name", "level", "hp", "max_hp", "armor_class")}
+            for h in (_fellows(store, character) if character else [])
+        ],
         "play": play and {k: v for k, v in play.items() if k != "combat"},
         "character": character,
         "combat": combat_view(combat) if combat else None,
@@ -239,6 +266,8 @@ async def start(
         raise PlayError("No such character")
     if character.get("dead"):
         raise PlayError(f"{character['name']} is dead. Their story is over.")
+    if pty.party_of(store, character_id):
+        raise PlayError("Leave your party before starting a new story")
     if get_play(store) and not restart:
         raise PlayError("An adventure is already under way in this world")
     if "powers" not in character:  # heroes made before spells and abilities existed
@@ -315,13 +344,16 @@ def _apply_turn(
     play["pending_check"] = None
     if allow_check and turn.needs_check:
         skill = turn.check.skill.value
+        roller = _roller(store, character, getattr(turn.check, "roller", ""))
         play["pending_check"] = {
             "skill": skill,
             "label": check_label(skill),
             "dc": turn.check.dc,
             "reason": turn.check.reason,
             "mode": turn.check.mode.value,
-            "modifier": check_modifier(character, skill),
+            "modifier": check_modifier(roller, skill),
+            "hero": roller["id"],
+            "name": roller["name"],
         }
         data["check"] = play["pending_check"]
     store.add_message("dm", turn.narration, data, play["turn"])
@@ -347,6 +379,16 @@ def _apply_turn(
     return None
 
 
+def _roller(store: WorldStore, character: dict[str, Any], name: str) -> dict[str, Any]:
+    """Which hero the DM asked to roll (the acting hero if it named no one we know)."""
+    fellows = _fellows(store, character)
+    if not fellows or not (name or "").strip():
+        return character
+    heroes = [character, *fellows]
+    hero_id = NameMatcher({h["name"]: h["id"] for h in heroes}).match(name)
+    return next((h for h in heroes if h["id"] == hero_id), character)
+
+
 def _meet(
     store: WorldStore, play: dict[str, Any], character: dict[str, Any], people: list[Any]
 ) -> None:
@@ -364,8 +406,14 @@ def _quest_progress(
         return
     party = _party(store, play)
     closed = qst.apply_updates(store, updates, character, party, play["turn"])
-    if not any(q["status"] == "completed" for q in closed):
+    done = [q for q in closed if q["status"] == "completed"]
+    if not done:
         return
+    for fellow in _fellows(store, character):  # the whole party is paid
+        for q in done:
+            fellow["xp"] = int(fellow.get("xp", 0)) + int(q["reward"]["xp"])
+            fellow["gold"] = int(fellow.get("gold", 0)) + int(q["reward"]["gold"])
+        _save_character(store, fellow)
     for ally in party:
         _companion_levels(store, play, ally)
         _save_character(store, ally)
@@ -387,7 +435,7 @@ def _new_fight(
     dice: Dice,
 ) -> cmb.Combat:
     """Roll initiative for the party and the foes; the code sets how many foes there are."""
-    allies = [_combat_sheet(store, c) for c in _party(store, play)]
+    allies = [_combat_sheet(store, c) for c in (*_fellows(store, character), *_party(store, play))]
     fight = cmb.start_combat(
         dice,
         _combat_sheet(store, character),
@@ -458,6 +506,7 @@ def _open_fight(
     fight: cmb.Combat,
 ) -> None:
     play["mode"] = "combat"
+    play["combat_hero"] = character["id"]
     play["suggestions"] = []
     names = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
     store.add_message(
@@ -742,6 +791,10 @@ async def _end_combat(
             ally["hp"] = max(1, ally["hp"])
             _companion_levels(store, play, ally)
             _save_character(store, ally)
+        for fellow in _fellows(store, character):  # every hero in the party earns it
+            fellow["xp"] = int(fellow.get("xp", 0)) + xp
+            fellow["hp"] = max(1, fellow["hp"])
+            _save_character(store, fellow)
         dice = dice or Dice()
         gold = sum(
             dice.roll(LOOT_GOLD[c.threat]).total
@@ -784,7 +837,7 @@ async def _end_combat(
         lost = int(character.get("gold", 0)) // 2
         character["gold"] = int(character.get("gold", 0)) - lost
         character["hp"] = 1
-        for ally in _party(store, play):
+        for ally in (*_party(store, play), *_fellows(store, character)):
             ally["hp"] = 1
             _save_character(store, ally)
         result = f"Defeat. You are left for dead with 1 HP{f' and robbed of {lost} gold' if lost else ''}."
@@ -793,7 +846,7 @@ async def _end_combat(
             "later, hurt but alive, and what they find around them."
         )
     else:
-        for ally in _party(store, play):
+        for ally in (*_party(store, play), *_fellows(store, character)):
             ally["hp"] = max(1, ally["hp"])
             _save_character(store, ally)
         result = "You escape."
@@ -803,6 +856,7 @@ async def _end_combat(
     )
     play["mode"] = "explore"
     play["combat"] = None
+    play["combat_hero"] = None
     _save_character(store, character)
     store.set_meta("play", play)
     store.log_event(
@@ -861,25 +915,43 @@ async def _ensure_powers(
 
 
 async def act(
-    llm: LLMService, dice: Dice, store: WorldStore, text: str, power_note: str = ""
+    llm: LLMService,
+    dice: Dice,
+    store: WorldStore,
+    text: str,
+    power_note: str = "",
+    group: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    """One DM turn. With ``group`` (several players' actions gathered in one window, each
+    {hero, name, text}), the DM answers them all in one scene."""
     play, character = _require(store)
     if play["mode"] == "combat":
         raise PlayError("You're in a fight: attack, dodge or flee")
     await _ensure_powers(llm, store, play, character)
     text = text.strip()
-    task = (
-        f'The player says: "{text}"\n'
-        + power_note
-        + "Respond as the DM. If the outcome is uncertain, set needs_check and stop before the result."
-    )
+    if group and len(group) > 1:
+        said = "\n".join(f'- {g["name"]}: "{g["text"].strip()}"' for g in group)
+        task = (
+            f"The players act together this turn:\n{said}\n"
+            + power_note
+            + "Respond as the DM to all of them in one scene. If an outcome is uncertain, set needs_check for the "
+            "most important attempt (name who makes it in check.roller) and stop before its result."
+        )
+    else:
+        group = [{"hero": character["id"], "name": character["name"], "text": text}]
+        task = (
+            f'The player says: "{text}"\n'
+            + power_note
+            + "Respond as the DM. If the outcome is uncertain, set needs_check and stop before the result."
+        )
     if play.get("pending_check"):
         task += f" (They chose not to attempt: {play['pending_check']['reason']}.)"
     turn = await dm_turn(
         llm, store, character, _party_hex(store), task, _party(store, play)
     )
     play["turn"] += 1
-    store.add_message("player", text, {}, play["turn"])
+    for g in group:
+        store.add_message("player", g["text"].strip(), {"hero": g["hero"], "name": g["name"]}, play["turn"])
     fight = _apply_turn(
         store, play, character, turn, dice, allow_check=True, allow_combat=True
     )
@@ -895,7 +967,8 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
     check = play.get("pending_check")
     if not check:
         raise PlayError("There's no check to roll")
-    mod = check_modifier(character, check["skill"])
+    roller = store.get_character(check.get("hero") or "") or character
+    mod = check_modifier(roller, check["skill"])
     roll = dice.d20(
         mod,
         advantage=check["mode"] == "advantage",
@@ -905,7 +978,8 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
     success = roll.total >= check["dc"]
     mode = f" with {check['mode']}" if check["mode"] != "normal" else ""
     verdict = "Success" if success else "Failure"
-    text = f"{check['label']} check{mode} (DC {check['dc']}) to {check['reason']}: {roll.detail}. {verdict}."
+    whose = f"{roller['name']}'s " if roller["id"] != character["id"] or _fellows(store, character) else ""
+    text = f"{whose}{check['label']} check{mode} (DC {check['dc']}) to {check['reason']}: {roll.detail}. {verdict}."
     play["turn"] += 1
     store.add_message(
         "roll",
@@ -927,7 +1001,7 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
         else ""
     )
     task = (
-        f"The player attempted to {check['reason']} and rolled {check['label']}: {roll.total} against DC {check['dc']}"
+        f"{roller['name'] if whose else 'The player'} attempted to {check['reason']} and rolled {check['label']}: {roll.total} against DC {check['dc']}"
         f"{flavour}. The attempt is a {'SUCCESS' if success else 'FAILURE'}. Narrate exactly that outcome. "
         "Do not ask for another check now."
     )
@@ -1408,7 +1482,7 @@ def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
     if not short_rests_left(store):
         raise PlayError("You've already taken two short rests today; a long rest will set you right")
     parts = []
-    for sheet in (character, *_party(store, play)):
+    for sheet in (character, *_fellows(store, character), *_party(store, play)):
         pw.upgrade_pool(store, sheet)
         roll = dice.roll(f"1d{int(sheet.get('hit_die') or 8)}")
         con = int(((sheet.get("abilities") or {}).get("CON") or {}).get("mod", 0))
@@ -1449,7 +1523,7 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     healed = character["max_hp"] - character["hp"]
     character["hp"] = character["max_hp"]
     _rest_powers(store, character)
-    for ally in _party(store, play):
+    for ally in (*_fellows(store, character), *_party(store, play)):
         ally["hp"] = ally["max_hp"]
         _rest_powers(store, ally)
         _save_character(store, ally)
@@ -1737,8 +1811,8 @@ def _count(item: dict[str, Any]) -> str:
 async def find_companion(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     """Look for someone in this settlement willing to join you."""
     play, character = _trading(store)
-    if len(_party(store, play)) >= comp.MAX_COMPANIONS:
-        raise PlayError("Your party is full")
+    if pty.companion_room(store, ADVENTURE.get()) < 1:
+        raise PlayError(f"Your party is full: {pty.MAX_SIZE} at most, companions included")
     settlement = shop.settlement_here(store)
     if not settlement:
         raise PlayError("Look for companions in a settlement")
@@ -1766,8 +1840,8 @@ def recruit(store: WorldStore) -> dict[str, Any]:
     candidate = store.get_character(cid) if cid else None
     if not candidate:
         raise PlayError("There's no one waiting to join you")
-    if len(_party(store, play)) >= comp.MAX_COMPANIONS:
-        raise PlayError("Your party is full")
+    if pty.companion_room(store, ADVENTURE.get()) < 1:
+        raise PlayError(f"Your party is full: {pty.MAX_SIZE} at most, companions included")
     candidate["companion"]["status"] = "active"
     candidate["companion"]["joined_day"] = (store.get_meta("clock") or {}).get("day", 1)
     candidate["hp"] = candidate["max_hp"]
@@ -1779,6 +1853,12 @@ def recruit(store: WorldStore) -> dict[str, Any]:
     qst.add_personal(store, candidate, int(character.get("level", 1)))
     play["companions"] = [*play.get("companions", []), cid]
     play["candidate_id"] = None
+    party = pty.party_of(store, character["id"])
+    if party and character["id"] != party["id"]:  # they leave with whoever recruited them
+        parties = dict(store.get_world_meta(pty.PARTIES) or {})
+        brought = parties[party["id"]].setdefault("brought", {})
+        brought[character["id"]] = [*brought.get(character["id"], []), cid]
+        store.set_world_meta(pty.PARTIES, parties)
     play["turn"] += 1
     store.add_message(
         "companion_joined",

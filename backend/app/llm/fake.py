@@ -36,7 +36,7 @@ _SPARSE_OPTIONALS = {"quest_offer": 0.2}
 
 # Fields filled without touching the random stream, so adding them doesn't reshuffle every
 # fake world the tests rely on. "" lets the role's default pool name show.
-_FIXED = {"resource_name": ""}
+_FIXED = {"resource_name": "", "roller": ""}
 
 _NAME_HINTS = ("name", "giver", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
 

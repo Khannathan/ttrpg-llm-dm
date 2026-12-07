@@ -12,6 +12,7 @@ import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { NewsView } from "./News";
 import { useIsHost, useMe } from "../account";
+import { GatheringBar, PartyPanel, usePartyRoster } from "./Party";
 
 function signed(n: number) {
   return n >= 0 ? `+${n}` : `${n}`;
@@ -46,6 +47,9 @@ export function Play({ worldId }: { worldId: string }) {
   const myId = useMe()?.account?.id;
   // Another player's turn with the DM: who, and the narration as it arrives.
   const [others, setOthers] = useState<{ who: string; text: string; waiting: number } | null>(null);
+  const [gathering, setGathering] = useState<PlayState["gathering"]>(null);
+  const roster = usePartyRoster(worldId, state?.adventure ?? null);
+  useEffect(() => setGathering(roster.roster?.gathering ?? null), [roster.roster]);
   const busyRef = useRef<string | null>(null);
   busyRef.current = busy;
   const refreshSaves = () =>
@@ -84,7 +88,7 @@ export function Play({ worldId }: { worldId: string }) {
   // theirs: only show the words if it's this hero's own adventure), and reload when
   // someone changes this adventure or the heroes in it.
   const heroRef = useRef<string | null>(null);
-  heroRef.current = state?.character?.id ?? null;
+  heroRef.current = state?.adventure ?? state?.character?.id ?? null;
   useEffect(() => {
     return listen(worldId, (e) => {
       const mine = busyRef.current !== null;
@@ -93,6 +97,7 @@ export function Play({ worldId }: { worldId: string }) {
       else if (e.kind === "live" && !mine)
         setOthers((o) => ({ who: e.who ?? o?.who ?? "Someone", text: same ? e.text ?? "" : "", waiting: o?.waiting ?? 0 }));
       else if (e.kind === "idle") setOthers(null);
+      else if (e.kind === "gather" && same) setGathering(e.gathering ?? null);
       else if (e.kind === "clock" && e.clock) {
         const c = e.clock;
         // A new day can bring news and a fresh long rest: reload; otherwise just move the hands.
@@ -176,8 +181,12 @@ export function Play({ worldId }: { worldId: string }) {
     setNotice(null);
     setRecap(false);
     try {
-      setState(await fn());
+      const next = await fn();
+      setState(next);
+      if ("gathering" in next) setGathering(next.gathering ?? null);
+      else setGathering(null);
       refreshSaves();
+      roster.refresh();
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -333,6 +342,14 @@ export function Play({ worldId }: { worldId: string }) {
                 {others.waiting > 0 && <span className="muted"> {others.waiting} more waiting.</span>}
               </div>
             )}
+            {gathering && !busy && (
+              <GatheringBar
+                g={gathering}
+                me={state.character.id}
+                onNow={() => run("The DM is writing…", () => api.actNow(worldId))}
+                onTakeBack={() => run("Taking it back…", () => api.takeBack(worldId))}
+              />
+            )}
             {over ? (
               <StoryOver name={state.character.name} onRewind={isHost ? () => setPanel("saves") : undefined} onBegin={() => setChoosing(true)} />
             ) : (
@@ -341,6 +358,20 @@ export function Play({ worldId }: { worldId: string }) {
                 busy={busy}
                 error={error}
                 onSay={(text) => run("The DM is writing…", () => api.act(worldId, text), text)}
+                onChat={
+                  state.players?.length
+                    ? async (text) => {
+                        try {
+                          const { message } = await api.chat(worldId, text);
+                          setState((s) => (s ? { ...s, messages: [...s.messages, message] } : s));
+                          return true;
+                        } catch (e) {
+                          setError((e as Error).message);
+                          return false;
+                        }
+                      }
+                    : undefined
+                }
                 onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
               />
             )}
@@ -358,6 +389,18 @@ export function Play({ worldId }: { worldId: string }) {
           wanted={state.wanted ?? []}
         />
         <p className="muted small play-mode">{modeLine(state.play.difficulty, state.play.permadeath)}</p>
+        <PartyPanel
+          worldId={worldId}
+          roster={roster.roster}
+          busy={!!busy || !!state.combat}
+          onState={(s) => {
+            setState(s);
+            setGathering(null);
+            roster.refresh();
+          }}
+          onRoster={roster.set}
+          onError={setError}
+        />
         {!!state.leveling?.pending && !state.combat && !over && (
           <button
             className="btn btn-primary level-cta"
@@ -413,7 +456,7 @@ export function Play({ worldId }: { worldId: string }) {
               Visit the shop
             </button>
           )}
-          {state.character.location?.settlement_id && !state.combat && !over && state.companions.length < 2 && (
+          {state.character.location?.settlement_id && !state.combat && !over && (roster.roster?.room ?? 4 - state.companions.length - 1) > 0 && (
             <button className="btn" aria-pressed={panel === "recruit"} onClick={() => setPanel(panel === "recruit" ? "story" : "recruit")}>
               {state.candidate ? `Talk to ${state.candidate.name}` : "Look for a companion"}
             </button>
@@ -755,10 +798,23 @@ function Message({
           <Paragraphs text={m.text} />
         </div>
       );
+    case "chat":
+      return (
+        <div className="msg msg-chat">
+          <span className="speaker">{m.data.name}, to the party</span>
+          <p>{m.text}</p>
+        </div>
+      );
+    case "party":
+      return (
+        <p className="msg-mark msg-party">
+          <span>{m.text}</span>
+        </p>
+      );
     case "player":
       return (
         <div className="msg msg-player">
-          <span className="speaker">{name}</span>
+          <span className="speaker">{m.data.name ?? name}</span>
           <p>{m.text}</p>
           {onRewind && (
             <button className="rewind-here" onClick={onRewind} title="Go back to just before you did this">
@@ -980,15 +1036,18 @@ function Composer({
   busy,
   error,
   onSay,
+  onChat,
   onRoll,
 }: {
   state: PlayState;
   busy: string | null;
   error: string | null;
   onSay: (text: string) => Promise<boolean>;
+  onChat?: (text: string) => Promise<boolean>;
   onRoll: () => void;
 }) {
   const [text, setText] = useState("");
+  const [talk, setTalk] = useState(false); // table talk: to the party, not the DM
   const input = useRef<HTMLTextAreaElement>(null);
   const play = state.play!;
   const check = play.pending_check;
@@ -999,7 +1058,7 @@ function Composer({
     const said = text.trim();
     if (!said || busy) return;
     setText("");
-    const ok = await onSay(said);
+    const ok = talk && onChat ? await onChat(said) : await onSay(said);
     if (!ok) setText(said); // keep what they wrote if the DM couldn't answer
     input.current?.focus();
   };
@@ -1026,11 +1085,12 @@ function Composer({
         <div className="check-call">
           <div>
             <strong>
+              {check.name && check.hero !== state.character?.id ? `${check.name}'s ` : ""}
               {check.label} check, DC {check.dc}
             </strong>
             <span className="muted">
               {" "}
-              to {check.reason} · your bonus {signed(check.modifier)}
+              to {check.reason} · {check.name && check.hero !== state.character?.id ? "their" : "your"} bonus {signed(check.modifier)}
               {check.mode !== "normal" && ` · ${check.mode}`}
             </span>
           </div>
@@ -1058,15 +1118,26 @@ function Composer({
           ref={input}
           rows={2}
           value={text}
-          placeholder={check ? "Or do something else instead…" : "What do you do? Speak in quotes to talk to someone."}
+          placeholder={
+            talk
+              ? "A word to the party. The DM hears it but won't answer."
+              : check
+                ? "Or do something else instead…"
+                : "What do you do? Speak in quotes to talk to someone."
+          }
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
           disabled={!!busy}
         />
         <button className="btn btn-primary" disabled={!!busy || !text.trim()}>
-          Send
+          {talk ? "Say" : "Send"}
         </button>
       </div>
+      {onChat && (
+        <label className="talk-toggle small">
+          <input type="checkbox" checked={talk} onChange={(e) => setTalk(e.target.checked)} /> Table talk: speak to the party, not the DM
+        </label>
+      )}
     </form>
   );
 }

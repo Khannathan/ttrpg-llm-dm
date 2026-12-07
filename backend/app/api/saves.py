@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.api.lore import _ready
-from app.api.play import _locks
+from app.api.play import world_busy
 from app.play import saves, session
 
 router = APIRouter(prefix="/api/worlds/{world_id}/saves", tags=["saves"])
@@ -45,11 +44,9 @@ def make_save(world_id: str, body: SaveRequest, request: Request) -> dict[str, A
 async def load(world_id: str, save_id: str, request: Request) -> dict[str, Any]:
     """Load a save (or rewind to an autosave). Returns the restored game."""
     store = _ready(request, world_id)
-    lock = _locks.setdefault(world_id, asyncio.Lock())
-    if lock.locked():
+    if world_busy(world_id):
         raise HTTPException(409, "Wait for the DM to finish first")
-    async with lock:
-        entry = _call(lambda: saves.load(store, save_id))
+    entry = _call(lambda: saves.load(store, save_id))
     return {
         "loaded": entry,
         "state": session.view(store),

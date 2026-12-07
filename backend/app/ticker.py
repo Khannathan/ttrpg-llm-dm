@@ -59,7 +59,7 @@ class Ticker:
         return now - self.app.visits.get(world_id, 0.0) < VISIT_WINDOW_S
 
     def tick(self, now: float | None = None) -> None:
-        from app.api.play import _locks
+        from app.api.play import world_busy
 
         now = now or time.time()
         for world_id in list(self.app.visits):
@@ -68,8 +68,7 @@ class Ticker:
                 continue
             step = min(MAX_STEP_S, now - self.last.get(world_id, now)) + self.owed.pop(world_id, 0.0)
             self.last[world_id] = now
-            lock = _locks.get(world_id)
-            if lock is not None and lock.locked():
+            if world_busy(world_id):
                 self.owed[world_id] = min(step, 10 * MAX_STEP_S)
                 continue
             self.run(world_id, step, now)

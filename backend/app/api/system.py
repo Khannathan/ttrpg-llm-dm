@@ -86,3 +86,47 @@ async def llm_warm(request: Request, role: Literal["dm", "worldgen"] = "dm") -> 
     except LLMError as exc:
         return {"status": "error", "error": str(exc), "seconds": round(time.monotonic() - started, 1)}
     return {"status": status, "seconds": round(time.monotonic() - started, 1)}
+
+
+BENCH_PROMPT = [
+    {"role": "system", "content": "You are the narrator of a fantasy adventure."},
+    {"role": "user", "content": "In about 120 words, describe a traveller arriving at a river town at dusk."},
+]
+
+
+@router.post("/llm/bench")
+async def llm_bench(request: Request, slots: int = 4) -> dict[str, Any]:
+    """How fast the DM model answers 1, 2 and up to ``slots`` requests at once.
+
+    Each round sends that many short narrations together and times them. More at once is
+    worth it when the total output per second grows clearly; LM Studio's own "Max Concurrent
+    Predictions" for the model must be at least the number chosen.
+    """
+    import asyncio
+
+    from app.llm import make_llm_service
+
+    settings = _state(request).settings.get().llm
+    slots = max(1, min(4, slots))
+    rounds = []
+    for n in sorted({1, 2, slots} if slots > 1 else {1}):
+        trial = settings.model_copy(deep=True)
+        trial.parallel = n
+        trial.dm.max_tokens = 220
+        service = make_llm_service(trial)
+        try:
+            await service.generate_text("dm", BENCH_PROMPT)  # loads the model; not timed
+            started = time.monotonic()
+            texts = await asyncio.gather(*(service.generate_text("dm", BENCH_PROMPT) for _ in range(n)))
+            seconds = max(0.01, time.monotonic() - started)
+        except LLMError as exc:
+            return {"error": str(exc), "rounds": rounds}
+        finally:
+            await service.aclose()
+        words = sum(len(t.split()) for t in texts)
+        rounds.append({"slots": n, "seconds": round(seconds, 1), "words": words, "words_per_s": round(words / seconds, 1)})
+    best = rounds[0]
+    for r in rounds[1:]:
+        if r["words_per_s"] >= best["words_per_s"] * 1.15:
+            best = r
+    return {"rounds": rounds, "recommended": best["slots"]}
