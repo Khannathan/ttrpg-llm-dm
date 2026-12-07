@@ -1498,7 +1498,7 @@ async def _round_line(
     round_before: int,
 ) -> None:
     """With several players in a fight, the DM sums up each round in a sentence or two."""
-    players = [c for c in fight.combatants if c.side == "party" and c.controlled == "player" and c.alive]
+    players = [c for c in fight.combatants if c.side == "party" and c.controlled == "player"]
     if fight.round <= round_before or len(players) < 2:
         return
     lines = [m["text"] for m in store.list_messages(limit=40) if m["kind"] == "combat"][-12:]
