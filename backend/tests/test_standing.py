@@ -63,12 +63,14 @@ def test_sworn_allies_send_help(game, monkeypatch):
         )
     )
     state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I walk on"}).json()
+    told = " ".join(m["text"] for m in state["messages"]) + str(state["combat"])
+    assert f"A sworn blade of {faction['name']} arrives to fight at your side" in told
     fight = state["combat"]
-    helper = next(c for c in fight["combatants"] if c["name"].startswith("A sworn blade"))
-    assert helper["side"] == "party" and helper["controlled"] == "ai"
-    assert faction["name"] in helper["name"]
-    told = " ".join(m["text"] for m in state["messages"]) + str(fight)
-    assert "arrives to fight at your side" in told or "reinforcement" in told
+    if fight:  # the help arrives before anyone strikes, and may win the fight outright
+        helper = next(c for c in fight["combatants"] if c["name"].startswith("A sworn blade"))
+        assert helper["side"] == "party" and helper["controlled"] == "ai"
+    else:
+        assert "Victory" in told or "victory" in told
     view = client.get(f"/api/worlds/{wid}/play").json()
     assert view["titles"][0]["faction"] == faction["name"]
 

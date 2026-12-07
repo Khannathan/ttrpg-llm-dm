@@ -445,6 +445,7 @@ def _new_fight(
         allies,
         difficulty=play.get("difficulty", "normal"),
         players=players,
+        advance=False,  # help that's coming arrives before anyone strikes
     )
     friends = rep_.allies(store)
     rng = getattr(dice, "rng", None) or random.Random()
@@ -453,7 +454,7 @@ def _new_fight(
         cmb.add_reinforcement(
             dice, fight, f"A sworn blade of {sender['faction']}", int(character.get("level", 1))
         )
-        cmb.advance_to_player(dice, fight)
+    cmb.advance_to_player(dice, fight)
     return fight
 
 
