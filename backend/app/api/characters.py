@@ -7,11 +7,15 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 from app.api.lore import _ready
 from app.api.worlds import _open, _state
 from app.characters.backstory import BackstoryDraft, BackstoryRequest, draft_backstory
+from app.characters.homebrew import ClassIdea, draft_class, save_class
+from app.characters.powers import setup_powers
 from app.domain import Alignment
+from app.editor.fields import EditError
 from app.llm.client import LLMError
 from app.rules.character import (
     ABILITIES,
@@ -26,7 +30,6 @@ from app.rules.character import (
 )
 from app.rules.dice import Dice
 from app.rules.items import starting_kit
-from app.characters.powers import setup_powers
 from app.rules.leveling import status
 
 router = APIRouter(prefix="/api", tags=["characters"])
@@ -79,6 +82,32 @@ async def backstory(
         raise HTTPException(400, "Pick a people and a class first") from exc
     except LLMError as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+class ClassForm(BaseModel):
+    form: dict[str, Any]
+
+
+@router.post("/worlds/{world_id}/classes/draft")
+async def draft_player_class(world_id: str, idea: ClassIdea, request: Request) -> dict[str, Any]:
+    """The DM model drafts a class from the player's idea, for them to change. Nothing is saved."""
+    store = _ready(request, world_id)
+    try:
+        return {"form": await draft_class(_state(request).llm, store, idea)}
+    except LLMError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.post("/worlds/{world_id}/classes", status_code=201)
+def create_player_class(world_id: str, body: ClassForm, request: Request) -> dict[str, Any]:
+    """Save the player's own class. Its numbers come from the role's template, like any class."""
+    store = _ready(request, world_id)
+    try:
+        klass = save_class(store, body.form)
+    except EditError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    store.log_event("class_created", {"class_id": klass["id"], "name": klass["name"]})
+    return klass
 
 
 @router.post("/worlds/{world_id}/characters", status_code=201)
