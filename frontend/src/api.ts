@@ -335,6 +335,7 @@ export interface Character {
   xp: number;
   race: { id: string; name: string };
   class: { id: string; name: string };
+  subclass?: { id: string; name: string } | null;
   abilities: Record<string, { base: number; bonus: number; increase?: number; score: number; mod: number }>;
   proficiency_bonus: number;
   hit_die: number;
@@ -393,6 +394,28 @@ export interface Leveling {
   xp_next: number | null;
   pending: number;
   max_level: number;
+  subclass_due?: boolean;
+}
+
+/** A subclass as the chooser shows it, or as the player writes it (abilities without numbers). */
+export interface SubclassForm {
+  id?: string;
+  name: string;
+  description: string;
+  features: { name: string; description: string }[];
+  abilities: BookAbility[];
+  mine?: boolean;
+}
+
+export interface SubclassOptions {
+  due: boolean;
+  level: number;
+  class: { id: string; name: string };
+  current: { id: string; name: string } | null;
+  max_tier: Record<string, number>;
+  effects: Power["effect"][];
+  conditions: string[];
+  subclasses: SubclassForm[];
 }
 
 export interface LevelPreview {
@@ -646,6 +669,8 @@ export interface BookAbility {
 export interface AbilityBook {
   class: { id: string; name: string; role: string; key_ability: string };
   generated: boolean;
+  subclass_level?: number;
+  subclasses?: SubclassForm[];
   ruleset: string;
   hero_level: number | null;
   abilities: BookAbility[];
@@ -848,6 +873,11 @@ export const api = {
     call<{ writing: boolean; text: string; messages: PlayMessage[] }>(`/api/worlds/${worldId}/play/live?after=${after}`),
   warm: (role: "dm" | "worldgen" = "dm") =>
     call<{ status: "ready" | "busy" | "error"; seconds: number; error?: string }>(`/api/llm/warm?role=${role}`, { method: "POST" }),
+  subclassOptions: (worldId: string) => call<SubclassOptions>(`/api/worlds/${worldId}/play/subclass`),
+  draftSubclass: (worldId: string, concept: string) =>
+    call<SubclassForm>(`/api/worlds/${worldId}/play/subclass/draft`, { method: "POST", body: JSON.stringify({ concept }) }),
+  chooseSubclass: (worldId: string, pick: { subclass_id: string } | { form: SubclassForm }) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/subclass`, { method: "POST", body: JSON.stringify(pick) }),
   levelPreview: (worldId: string) => call<LevelPreview>(`/api/worlds/${worldId}/play/level-up`),
   levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),

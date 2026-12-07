@@ -27,6 +27,7 @@ const KIND_LABEL: Record<string, string> = {
   npc: "People",
   race: "Peoples",
   class: "Classes",
+  subclass: "Subclasses",
   deity: "Gods",
 };
 const ONE: Record<string, string> = {
@@ -37,6 +38,7 @@ const ONE: Record<string, string> = {
   npc: "person",
   race: "people",
   class: "class",
+  subclass: "subclass",
   deity: "god",
 };
 const PLACED = new Set(["settlement", "poi"]);

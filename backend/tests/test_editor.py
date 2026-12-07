@@ -16,7 +16,7 @@ def _lore(store, eid):
 def test_schema_lists_every_kind(game):
     client, wid, pc, dm = game
     s = client.get("/api/editor/schema").json()
-    assert set(s["kinds"]) == {"region", "settlement", "poi", "faction", "npc", "race", "class", "deity"}
+    assert set(s["kinds"]) == {"region", "settlement", "poi", "faction", "npc", "race", "class", "subclass", "deity"}
     town = {f["key"]: f for f in s["fields"]["settlement"]}
     assert town["region_id"]["type"] == "ref" and town["kind"]["options"]
 

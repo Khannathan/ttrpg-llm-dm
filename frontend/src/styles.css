@@ -2932,6 +2932,26 @@ button.combatant[aria-pressed="true"] {
   padding-left: 1.1rem;
 }
 
+/* ---- subclasses ---- */
+.subclass-view .feature-row {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.subclass-view .quest-card .btn {
+  margin-top: 0.6rem;
+}
+.book-subclasses {
+  margin-top: 0.8rem;
+}
+.book-subclasses h4 {
+  margin: 0 0 0.3rem;
+  font-family: var(--serif);
+  font-size: var(--t-md);
+  font-weight: 400;
+}
+
 /* The class picker's detail panel: the class's spells and abilities below its features. */
 .pick-book {
   margin-top: 1rem;

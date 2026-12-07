@@ -145,6 +145,18 @@ context. Code steps follow:
   12 at most) and the code still sets every number. Saving logs an editor edit (so it
   can be undone) and refreshes every hero and companion of the class; it's refused
   mid-fight.
+- **Subclasses** (`app/characters/subclass.py`): at level 3 (`SUBCLASS_LEVEL`) the Play
+  sidebar offers "Choose your subclass". The hero follows a path another hero of the class
+  already made, or describes an idea and the DM model drafts one (`SubclassDraft`: name,
+  description, two features, three abilities); the player edits it and takes it up. Kind
+  `subclass` entities carry `class_id`, features and `abilities` built on the class's
+  balance curve (levels 3-10, tier caps, stun from tier 2; strict for the player's
+  edits, clamped for the model's draft) with `sub-` ids. A hero keeps `subclass: {id,
+  name}`; `powers.progression_of` merges its abilities into the class's, so level-ups,
+  rests and the ability book all see them. Features arrive at once, abilities by level;
+  slots and points don't change. Subclasses are editable in the Edit tab, get a codex
+  entry, and show in the ability book (so other heroes can preview them). Companions
+  don't take subclasses yet. API: GET/POST play/subclass, POST play/subclass/draft.
 - Rolled abilities are rolled by the server and stored under a roll id; a character
   using `method = roll` must use exactly those values, and each roll can be used once.
 - Characters live in the `characters` table with an `owner` (`player` now; `ai` for

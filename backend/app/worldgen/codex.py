@@ -22,7 +22,7 @@ def _list(items: list[str]) -> str:
 
 
 CATEGORY = {
-    "deity": "deity", "race": "race", "class": "class", "region": "region", "faction": "faction",
+    "deity": "deity", "race": "race", "class": "class", "subclass": "class", "region": "region", "faction": "faction",
     "settlement": "settlement", "poi": "location", "npc": "npc",
 }  # fmt: skip
 
@@ -56,6 +56,14 @@ def render(store: WorldStore, e: dict[str, Any], names: dict[str, str] | None = 
             f"{d.get('description', '')}\n\n**Role:** {d.get('role', '')} · **Hit die:** d{d.get('hit_die', 8)} · "
             f"**Armor:** {d.get('armor_training', '')}  \n**Primary:** {', '.join(d.get('primary_abilities', []))} · "
             f"**Saves:** {', '.join(d.get('saving_throws', []))}{magic}\n\n**Features**\n{feats}"
+        )
+    elif kind == "subclass":
+        feats = _list([f"**{t['name']}.** {t['description']}" for t in d.get("features", [])])
+        powers = _list([f"**{a['name']}** (level {a['level']}). {a.get('description', '')}" for a in d.get("abilities", [])])
+        body = (
+            f"*A path of the {name(d.get('class_id')) or d.get('class', '')}, chosen at level 3.*\n\n"
+            f"{d.get('description', '')}\n\n**Features**\n{feats}"
+            + (f"\n\n**Abilities**\n{powers}" if powers else "")
         )
     elif kind == "region":
         towns = [t["name"] for t in store.list_entities("settlement") if t["data"].get("region_id") == e["id"]]

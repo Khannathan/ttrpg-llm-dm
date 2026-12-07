@@ -38,7 +38,7 @@ function CharacterList({ worldId }: { worldId: string }) {
                     {pc.name}
                   </a>
                   <span className="tagline">
-                    Level {pc.level} {pc.race.name} {pc.class.name}, {pc.alignment}
+                    Level {pc.level} {pc.race.name} {pc.class.name}{pc.subclass ? ` (${pc.subclass.name})` : ""}, {pc.alignment}
                     {pc.companion &&
                       (pc.companion.status === "active" ? " · your companion" : pc.companion.status === "candidate" ? " · might join you" : " · former companion")}
                   </span>
@@ -74,7 +74,7 @@ function CharacterSheet({ worldId, id }: { worldId: string; id: string }) {
           <div>
             <h1>{pc.name}</h1>
             <p className="lede">
-              Level {pc.level} {pc.race.name} {pc.class.name} · {pc.alignment}
+              Level {pc.level} {pc.race.name} {pc.class.name}{pc.subclass ? ` (${pc.subclass.name})` : ""} · {pc.alignment}
               {pc.pronouns ? ` · ${pc.pronouns}` : ""}
             </p>
           </div>
