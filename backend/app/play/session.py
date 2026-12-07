@@ -27,6 +27,7 @@ from app.play import world as wld
 from app.play import parties as pty
 from app.play import narrate as nar
 from app.play import board as brd
+from app.play.cards import building as cbuild
 from app.play.cards import decks as cdecks
 from app.play.cards import engine as ceng
 from app.play.cards import fight as cfight
@@ -166,6 +167,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "titles": rep_.titles(store) if play else [],
         "wanted": rep_.wanted_by(store) if play else [],
         "news_count": len(wld.news(store)) if play else 0,
+        "combat_style": cstyle.combat_style(store),
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
@@ -1986,6 +1988,69 @@ def short_rests_left(store: WorldStore) -> int:
     if play.get("short_rest_day") != clk.read(store)["day"]:
         return SHORT_RESTS_PER_DAY
     return max(0, SHORT_RESTS_PER_DAY - int(play.get("short_rests", 0)))
+
+
+def deck_info(store: WorldStore) -> dict[str, Any]:
+    """The playing hero's cards and what they may do with them here: choose, upgrade at camp,
+    or visit a trainer."""
+    from app.skills import jobs
+
+    play, character = _require(store)
+    day = clk.read(store)["day"]
+    town = shop.settlement_here(store)
+    camp = play.get("long_rest_day") == day
+    level = int(character.get("level", 1))
+    return {
+        **cdecks.deck_view(character),
+        "where": cbuild.places(town, bool(town and jobs.has_guild(town)), camp, play["mode"] == "combat"),
+        "camp_upgrade_left": camp and not cbuild.camp_upgrade_used(character, day),
+        "prices": {"upgrade": cbuild.upgrade_price(level), "remove": cbuild.remove_price(level)},
+        "gold": int(character.get("gold", 0)),
+        "style": cstyle.combat_style(store),
+    }
+
+
+def deck_change(
+    store: WorldStore, action: str, card_id: str | None = None, left_out: list[str] | None = None
+) -> dict[str, Any]:
+    """Change the playing hero's deck: ``choose`` (which cards stay out), ``camp`` (today's
+    free upgrade), ``upgrade`` or ``remove`` (at a trainer, for gold)."""
+    info = deck_info(store)
+    where = info["where"]
+    play, character = _require(store)
+    if not where["edit"]:
+        raise PlayError(where["why"])
+    try:
+        if action == "choose":
+            cbuild.set_left_out(character, left_out or [])
+            note = "You rework your deck."
+        elif action == "camp":
+            if not where["camp"]:
+                raise PlayError("Camp upgrades come with a long rest")
+            c = cbuild.camp_upgrade(character, card_id or "", clk.read(store)["day"])
+            note = f"By the campfire you sharpen {c['name']}."
+        elif action in ("upgrade", "remove"):
+            if not where["trainer"]:
+                raise PlayError("Trainers work at the craft guild of a town or city")
+            price = info["prices"][action]
+            if int(character.get("gold", 0)) < price:
+                raise PlayError(f"That costs {price} gold")
+            c = cbuild.upgrade(character, card_id or "") if action == "upgrade" else cbuild.remove(character, card_id or "")
+            character["gold"] = int(character.get("gold", 0)) - price
+            note = (
+                f"The trainer drills you until {c['name']} comes naturally ({price} gold)."
+                if action == "upgrade"
+                else f"The trainer helps you unlearn {c['name']} ({price} gold)."
+            )
+        else:
+            raise PlayError("Unknown deck change")
+    except cbuild.DeckError as exc:
+        raise PlayError(str(exc)) from exc
+    _save_character(store, character)
+    if action != "choose":
+        store.add_message("power", note, {"deck": action}, play["turn"])
+    store.log_event("deck", {"action": action, "card": card_id})
+    return deck_info(store)
 
 
 def long_rest_ready(store: WorldStore) -> bool:

@@ -701,6 +701,7 @@ export interface PlayState {
   titles?: Title[];
   wanted?: Wanted[];
   news_count?: number;
+  combat_style?: "classic" | "cards";
   messages: PlayMessage[];
 }
 
@@ -793,6 +794,17 @@ export interface DeckView {
   hand: number;
   row: "front" | "back";
 }
+
+/** The playing hero's deck and where they may change it (card fights). */
+export interface DeckInfo extends DeckView {
+  where: { edit: boolean; camp: boolean; trainer: boolean; town: string | null; why: string };
+  camp_upgrade_left: boolean;
+  prices: { upgrade: number; remove: number };
+  gold: number;
+  style: "classic" | "cards";
+}
+
+export type DeckAction = "choose" | "camp" | "upgrade" | "remove";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response;
@@ -1053,6 +1065,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action, target_id: targetId ?? null, ability_id: abilityId ?? null }),
     }),
+  playDeck: (worldId: string) => call<DeckInfo>(`/api/worlds/${worldId}/play/deck`),
+  changeDeck: (worldId: string, action: DeckAction, opts: { card_id?: string; left_out?: string[] } = {}) =>
+    call<DeckInfo>(`/api/worlds/${worldId}/play/deck`, { method: "POST", body: JSON.stringify({ action, ...opts }) }),
   cardMove: (worldId: string, move: CardMoveKind, opts: { uid?: string; target_id?: string | null; index?: number } = {}) =>
     call<PlayState>(`/api/worlds/${worldId}/play/cards`, { method: "POST", body: JSON.stringify({ move, ...opts }) }),
   combatOrder: (worldId: string, allyId: string, order: CompanionOrder, targetId?: string) =>

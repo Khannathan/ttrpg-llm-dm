@@ -727,3 +727,15 @@ falls); `hold` (no damage cards: guard, ward, heal, help). A friendly faction ma
 `decks.helper` (a longsword-and-chain-shirt soldier, 1.5× a standard foe's HP) via
 `start_battle(helpers=...)`, which joins after the foes are sized. Town guards come as foes
 through `_new_fight` as before. The UI numbers same-named fighters ("Bandit 2").
+
+Stage 5 (changing a deck; how heroes *gain* cards is still open): `play/cards/building.py`.
+`sheet["deck"]` also holds `upgraded` and `removed` card ids and `camp_day`; `decks.given`
+and `collection` apply them (upgrades via `catalog.upgrade`, removals skip the card for good).
+Choosing cards (`left_out`) works in a town or at camp (the day of the party's long rest,
+`play.long_rest_day`); one free camp upgrade a day; trainers at craft guilds
+(`jobs.has_guild`) upgrade for 20+10×level gold or drop a card for 30+15×level. The active
+deck stays 12-25 cards. `GET/POST /api/worlds/{w}/play/deck` (`session.deck_info`,
+`deck_change`); `DeckBuilder.tsx` is the "Your deck" panel in Play (cards worlds only).
+`view()` sends `combat_style`. Deferred to the cards-and-balance pass with the open card
+question: card picks, the LLM-drafted class card pool, Charms on loot, companions picking
+cards, card budget checks in the ability book.

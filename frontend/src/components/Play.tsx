@@ -13,6 +13,7 @@ import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
 import { NewsView } from "./News";
 import { CardBattle } from "./CardBattle";
+import { DeckBuilder } from "./DeckBuilder";
 import { useIsHost, useMe } from "../account";
 import { GatheringBar, PartyPanel, usePartyRoster } from "./Party";
 import { TradeWindow, useTrade } from "./Trade";
@@ -38,7 +39,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -252,7 +253,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck" }[panel]}>
         {trading.trade && (
           <TradeWindow
             worldId={worldId}
@@ -315,6 +316,11 @@ export function Play({ worldId }: { worldId: string }) {
               onTakeJob={(j) => run("Taking the job…", () => api.takeJob(worldId, j.id))}
               onClose={() => setPanel("story")}
             />
+          </div>
+        )}
+        {panel === "deck" && (
+          <div className="story-log">
+            <DeckBuilder worldId={worldId} onClose={() => setPanel("story")} onChanged={() => api.play(worldId).then(setState).catch(() => undefined)} />
           </div>
         )}
         {panel === "skills" && (
@@ -479,6 +485,11 @@ export function Play({ worldId }: { worldId: string }) {
           <button className="btn" aria-pressed={panel === "skills"} onClick={() => setPanel(panel === "skills" ? "story" : "skills")}>
             Skills
           </button>
+          {state.combat_style === "cards" && !state.combat && !over && (
+            <button className="btn" aria-pressed={panel === "deck"} onClick={() => setPanel(panel === "deck" ? "story" : "deck")}>
+              Your deck
+            </button>
+          )}
           {(quests.length > 0 || !over) && (
             <button
               className={`btn${offerWaiting ? " btn-attention" : ""}`}
