@@ -69,6 +69,10 @@ def _after_change(store: WorldStore, entity: dict[str, Any], renamed: bool) -> N
             data = sync_names(store, dict(dep["data"]), dep["kind"])
             store.put_entity(dep["kind"], dep["name"], data, entity_id=dep["id"])
             refresh_lore(store, store.get_entity(dep["id"]))
+    if entity["kind"] == "class":  # an undo may have put back older abilities or another role
+        from app.characters.book import sync_characters
+
+        sync_characters(store, entity["id"])
     if entity["kind"] == "settlement" and entity["data"].get("region_id"):
         region = store.get_entity(entity["data"]["region_id"])
         if region:

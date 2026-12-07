@@ -1,6 +1,7 @@
 // The world editor: change anything in the world with fields, paint the map, ask the world
 // builder for a new version of one piece, fix broken links, and export or import worlds.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AbilityBook } from "./AbilityBook";
 import {
   api,
   editor,
@@ -369,6 +370,12 @@ function EntityForm({
           </button>
         )}
       </div>
+      {entity && kind === "class" && (
+        <section className="edit-history">
+          <h3>Spells and abilities</h3>
+          <AbilityBook worldId={worldId} classId={entity.id} />
+        </section>
+      )}
       {entity && history.length > 0 && (
         <section className="edit-history">
           <h3>History</h3>
