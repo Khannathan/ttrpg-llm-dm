@@ -149,6 +149,8 @@ def describe(e: dict[str, Any]) -> str | None:
         return f"{e['actor']} is stunned and loses its move."
     if t == "shaken":
         return f"{e['actor']} wavers."
+    if t == "timeout":
+        return f"Time's up: the game plays the rest of {', '.join(e['heroes'])}'s turn."
     if t == "reinforcement":
         return f"{e['actor']} joins the fight on your side!"
     if t == "flee":

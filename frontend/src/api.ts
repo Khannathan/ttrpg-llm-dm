@@ -609,6 +609,8 @@ export interface CardFightState {
   xp: number;
   me: string | null;
   fighters: CardFighter[];
+  phase_started?: number;
+  turn_seconds?: number;
 }
 
 export type CardMoveKind = "play" | "end" | "flee" | "surrender" | "belt";

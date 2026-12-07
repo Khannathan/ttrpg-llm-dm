@@ -49,6 +49,8 @@ export function CardBattle({
   const waiting = !me || !!me.ready || fight.status !== "active";
   const canAct = !busy && !waiting;
   const othersToGo = party.filter((p) => p.controlled === "player" && p.id !== me?.id && !p.ready && !p.out && p.hp > 0);
+  const friends = party.filter((p) => p.controlled === "player").length > 1;
+  const choosing = party.filter((p) => p.controlled === "player" && !p.ready && !p.out && p.hp > 0);
   const shaken = fight.shaken || foes.some((f) => f.shaken && !f.out && f.hp > 0);
 
   const pick = (c: HandCard) => {
@@ -87,6 +89,12 @@ export function CardBattle({
           ))}
         </ul>
       </section>
+      {friends && fight.status === "active" && (
+        <p className={`turn-note${me && !me.ready ? " mine" : ""}`} aria-live="polite">
+          {choosing.length ? `Still choosing: ${choosing.map((p) => labels[p.id]).join(", ")}.` : "Everyone is ready."}
+          {fight.phase_started && fight.turn_seconds ? <RoundClock since={fight.phase_started} seconds={fight.turn_seconds} /> : null}
+        </p>
+      )}
       {aiming && (
         <p className="turn-note mine" aria-live="polite">
           Pick who {aiming.name} goes to: click a highlighted foe or friend.{" "}
@@ -97,9 +105,7 @@ export function CardBattle({
       )}
       {me && fight.status === "active" && me.ready && (
         <p className="turn-note" aria-live="polite">
-          {othersToGo.length
-            ? `Turn ended. Waiting for ${othersToGo.map((p) => p.name).join(", ")}…`
-            : "Turn ended. The foes are moving…"}
+          {othersToGo.length ? "Turn ended. The foes move once everyone is ready." : "Turn ended. The foes are moving…"}
         </p>
       )}
       {me && (
@@ -322,4 +328,15 @@ function Orders({
       </select>
     </label>
   );
+}
+
+/** Seconds left in the round when friends play together; then the game plays for whoever is late. */
+function RoundClock({ since, seconds }: { since: number; seconds: number }) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Math.max(0, Math.round(since + seconds - now));
+  return <span className="muted"> {left ? `${left}s left in the round.` : "Time's up: the game plays the rest."}</span>;
 }

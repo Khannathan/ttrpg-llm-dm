@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import random
+import time
 import uuid
 from typing import Any
 
@@ -222,6 +223,7 @@ def xp_total(battle: dict[str, Any]) -> int:
 def _start_round(battle: dict[str, Any], rng: random.Random) -> None:
     battle["round"] += 1
     battle["setups"] = []
+    battle["phase_started"] = time.time()  # for the round timer when friends play together
     _set_intents(battle, rng)
     for h in party(battle):
         _start_turn(battle, h, rng)
@@ -336,11 +338,27 @@ def end_turn(battle: dict[str, Any], rng: random.Random, hero_id: str) -> None:
     h = get(battle, hero_id)
     if h["side"] != "party" or not alive(h):
         raise CardError("That hero can't act")
+    if h["ready"]:
+        raise CardError("You've ended your turn; waiting for the others")
     h["ready"] = True
     _log(battle, "ready", actor=h["name"])
     if all(p["ready"] for p in player_heroes(battle) if not p.get("auto")):
         finish_hero_phase(battle, rng)
         advance(battle, rng)
+
+
+def time_out(battle: dict[str, Any], rng: random.Random) -> list[str]:
+    """The round timer ran out: the game plays the hand of every hero still choosing, then
+    the foes act. Returns the names of the heroes it played for."""
+    if battle["status"] != "active":
+        return []
+    late = [h["name"] for h in player_heroes(battle) if not h["ready"] and not h.get("auto")]
+    if not late:
+        return []
+    _log(battle, "timeout", heroes=late)
+    finish_hero_phase(battle, rng)
+    advance(battle, rng)
+    return late
 
 
 def finish_hero_phase(battle: dict[str, Any], rng: random.Random) -> None:
