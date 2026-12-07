@@ -249,7 +249,8 @@ async def start(
     start_meta = store.get_meta("start") or {}
     if start_meta.get("hex"):
         store.set_meta("party", {"hex": start_meta["hex"]})
-    store.set_meta("clock", {"day": 1})
+    if store.get_meta("clock") is None:  # the world's clock: one hero starting doesn't reset it
+        store.set_meta("clock", {"day": 1})
     opening = store.get_meta("opening") or {}
     hooks = [hook_action(h) for h in opening.get("hooks", [])][:3]
     store.add_message(

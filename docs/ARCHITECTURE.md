@@ -462,3 +462,18 @@ Later: image generation and multiplayer.
 - Play requests for one world queue behind a lock (`api/play.py _run`) instead of being
   refused, up to 8 waiting. World databases use WAL so reads don't block on a write.
 - `host.bat` binds 0.0.0.0 and sets `TTRPG_SHARE_URL` to the Tailscale address for join links.
+
+## One adventure per hero
+
+A world is shared; each hero's adventure is their own (`app/play/adventures.py`).
+`world_store.ADVENTURE` is a context variable holding the hero being played. While it is
+set, the meta keys in `SCOPED_META` (`play`, `party`, `summary`, `quests`, `reputation`,
+`revealed`) read and write `key@<hero id>`, and the message log is filtered by its
+`adventure` column; `party` and `revealed` fall back to the world's own copy (the start
+hex and its fog) for a hero who hasn't moved yet. Everything else (clock, news, shops,
+entities, codex) stays the world's. The access middleware sets `ADVENTURE` from the
+account's active hero (`active_heroes` meta) on every world request, so the play code is
+unchanged. `POST play/start` and `POST play/switch` change the active hero; background jobs
+clear it. Worlds from before this had one unscoped adventure: `split_legacy` gives it to its
+hero the first time the world is opened, and resets the world's start.
+

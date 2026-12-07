@@ -9,6 +9,8 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Awaitable, Callable
 
+from app.storage.world_store import ADVENTURE
+
 log = logging.getLogger(__name__)
 
 
@@ -57,6 +59,7 @@ class JobManager:
         self.jobs[job.id] = job
 
         async def runner() -> None:
+            ADVENTURE.set("")  # world building is the world's, never one hero's
             job.status = "running"
             try:
                 await work(job)

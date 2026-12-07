@@ -1,3 +1,4 @@
+from conftest import as_hero
 """Subclasses: chosen at level 3, drafted by the DM or picked from the world, on the balance curve."""
 
 import pytest
@@ -178,6 +179,7 @@ def test_companion_reaching_level_three_takes_a_path(game):  # noqa: F811
 
     client, wid, pc, _ = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    as_hero(pc["id"])
     ally = recruit(client, wid)["companions"][0]
     store = client.app.state.app.worlds.open(wid)
     _every_class_has_a_path(store)

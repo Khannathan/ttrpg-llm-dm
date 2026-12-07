@@ -33,6 +33,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [busy, setBusy] = useState<string | null>(null); // what we're waiting on
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
+  const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
   const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,14 +80,20 @@ export function Play({ worldId }: { worldId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId]);
 
-  // Other players: show their turn with the DM, and reload when they change the adventure.
+  // Other players share the DM. While it answers one of them, say so (their story stays
+  // theirs: only show the words if it's this hero's own adventure), and reload when
+  // someone changes this adventure or the heroes in it.
+  const heroRef = useRef<string | null>(null);
+  heroRef.current = state?.character?.id ?? null;
   useEffect(() => {
     return listen(worldId, (e) => {
       const mine = busyRef.current !== null;
+      const same = !!e.hero && e.hero === heroRef.current;
       if (e.kind === "busy" && !mine) setOthers({ who: e.who ?? "Someone", text: "", waiting: e.waiting ?? 0 });
-      else if (e.kind === "live" && !mine) setOthers((o) => ({ who: e.who ?? o?.who ?? "Someone", text: e.text ?? "", waiting: o?.waiting ?? 0 }));
+      else if (e.kind === "live" && !mine)
+        setOthers((o) => ({ who: e.who ?? o?.who ?? "Someone", text: same ? e.text ?? "" : "", waiting: o?.waiting ?? 0 }));
       else if (e.kind === "idle") setOthers(null);
-      else if (e.kind === "changed" && e.by !== myId && !mine && (e.area === "play" || e.area === "characters" || e.area === "saves"))
+      else if (e.kind === "changed" && e.by !== myId && !mine && (same || e.area === "characters"))
         api
           .play(worldId)
           .then(setState)
@@ -175,16 +182,25 @@ export function Play({ worldId }: { worldId: string }) {
     run(action === "accept" ? "Taking it on…" : action === "decline" ? "Declining…" : "Abandoning…", () => api.questAction(worldId, q.id, action));
 
   if (!state) return error ? <div className="page error">{error}</div> : <div className="page muted">Opening the adventure…</div>;
-  if (!state.active || !state.play || !state.character || beginAgain) {
-    const restart = !!state.active;
+  if (!state.active || !state.play || !state.character || beginAgain || choosing) {
     return (
       <Begin
         worldId={worldId}
-        restart={restart}
+        currentId={state.active ? state.character?.id ?? null : null}
+        restart={beginAgain}
         busy={!!busy}
-        onCancel={restart ? () => setBeginAgain(false) : undefined}
-        onStart={async (id, difficulty, permadeath) => {
-          if (await run("Setting the scene…", () => api.startPlay(worldId, id, restart, difficulty, permadeath))) setBeginAgain(false);
+        onCancel={state.active && state.play && state.character ? () => (setBeginAgain(false), setChoosing(false)) : undefined}
+        onStart={async (id, difficulty, permadeath, restart) => {
+          if (await run("Setting the scene…", () => api.startPlay(worldId, id, restart, difficulty, permadeath))) {
+            setBeginAgain(false);
+            setChoosing(false);
+          }
+        }}
+        onContinue={async (id) => {
+          if (await run("Picking up the story…", () => api.switchHero(worldId, id))) {
+            setBeginAgain(false);
+            setChoosing(false);
+          }
         }}
         error={error}
       />
@@ -302,12 +318,13 @@ export function Play({ worldId }: { worldId: string }) {
             {others && !busy && (
               <div className="notice others-turn" aria-live="polite">
                 <strong>The DM is answering {others.who}…</strong>
+                {!others.text && <span className="muted"> Anything you do now waits its turn.</span>}
                 {others.text && <Paragraphs text={others.text} />}
                 {others.waiting > 0 && <span className="muted"> {others.waiting} more waiting.</span>}
               </div>
             )}
             {over ? (
-              <StoryOver name={state.character.name} onRewind={isHost ? () => setPanel("saves") : undefined} onBegin={() => setBeginAgain(true)} />
+              <StoryOver name={state.character.name} onRewind={isHost ? () => setPanel("saves") : undefined} onBegin={() => setChoosing(true)} />
             ) : (
               <Composer
                 state={state}
@@ -373,6 +390,9 @@ export function Play({ worldId }: { worldId: string }) {
           )}
           <button className="btn" aria-pressed={panel === "standing"} onClick={() => setPanel(panel === "standing" ? "story" : "standing")}>
             Your standing
+          </button>
+          <button className="btn" disabled={!!busy || state.play.mode === "combat"} onClick={() => setChoosing(true)}>
+            Play another hero
           </button>
           <button className="btn" aria-pressed={panel === "news"} onClick={() => setPanel(panel === "news" ? "story" : "news")}>
             {state.character.location?.settlement_id ? "News and pass time" : "News of the world"}
@@ -450,16 +470,20 @@ function modeLine(difficulty: Difficulty | undefined, permadeath: boolean | unde
 
 function Begin({
   worldId,
+  currentId,
   restart,
   busy,
   onStart,
+  onContinue,
   onCancel,
   error,
 }: {
   worldId: string;
+  currentId: string | null;
   restart: boolean;
   busy: boolean;
-  onStart: (id: string, difficulty: Difficulty, permadeath: boolean) => void;
+  onStart: (id: string, difficulty: Difficulty, permadeath: boolean, restart: boolean) => void;
+  onContinue: (id: string) => void;
   onCancel?: () => void;
   error: string | null;
 }) {
@@ -469,22 +493,29 @@ function Begin({
   const [permadeath, setPermadeath] = useState(false);
   useEffect(() => {
     api.characters(worldId).then((cs) => {
-      const players = cs.filter((c) => c.owner === "player");
-      setList(players);
-      const living = players.filter((c) => !c.dead);
-      if (living.length) setPick(living[living.length - 1].id);
+      // Your own heroes; each has their own story in this shared world.
+      const mine = cs.filter((c) => c.owner === "player" && c.mine !== false);
+      setList(mine);
+      const living = mine.filter((c) => !c.dead);
+      const current = living.find((c) => c.id === currentId);
+      if (restart && current) setPick(current.id);
+      else if (living.length) setPick((living.find((c) => c.id !== currentId) ?? living[living.length - 1]).id);
     });
-  }, [worldId]);
+  }, [worldId, currentId, restart]);
 
   if (!list) return <div className="page muted">Gathering your heroes…</div>;
   const living = list.filter((c) => !c.dead);
+  const chosen = list.find((c) => c.id === pick) ?? null;
+  const underWay = !!chosen?.adventure && !chosen.adventure.over;
+  const startingOver = restart && chosen?.id === currentId;
+  const carryOn = underWay && !startingOver;
   return (
     <div className="page">
       <div className="measure">
-        <h1>{restart ? "Begin a new story" : "Who sets out?"}</h1>
+        <h1>{startingOver ? "Begin a new story" : "Who sets out?"}</h1>
         {living.length === 0 ? (
           <>
-            <p className="lede">{list.length ? "Every hero in this world has fallen. Make a new one." : "You'll need a hero first."}</p>
+            <p className="lede">{list.length ? "Every hero of yours in this world has fallen. Make a new one." : "You'll need a hero first."}</p>
             <p className="begin-row">
               <a className="btn btn-primary" href={`#/world/${worldId}/characters/new`}>
                 Create a character
@@ -499,9 +530,9 @@ function Begin({
         ) : (
           <>
             <p className="lede">
-              {restart
-                ? "This starts over from the world's opening scene. The story so far stays in your saves."
-                : "Pick your hero. The DM opens with the scene written when this world was made."}
+              {startingOver
+                ? "This starts your hero over from the world's opening scene. The world itself, and everyone else's stories, carry on."
+                : "Pick your hero. Each of your heroes has their own story here, and picks up where they left off."}
             </p>
             <div className="pick-list" role="radiogroup" aria-label="Character">
               {list.map((c) => (
@@ -510,34 +541,47 @@ function Begin({
                   <span className="pick-name">{c.name}</span>
                   <span className="pick-facts">
                     {c.dead ? "Fallen" : `Level ${c.level} ${c.race.name} ${c.class.name}${c.subclass ? ` (${c.subclass.name})` : ""}`}
+                    {!c.dead && (c.id === currentId ? " · playing now" : c.adventure && !c.adventure.over ? " · story under way" : " · not set out yet")}
                   </span>
                 </label>
               ))}
             </div>
-            <fieldset className="begin-settings">
-              <legend>How hard should fights be?</legend>
-              <div className="pick-list" role="radiogroup" aria-label="Difficulty">
-                {DIFFICULTIES.map((d) => (
-                  <label key={d.key} className="pick" data-selected={difficulty === d.key || undefined}>
-                    <input type="radio" name="difficulty" checked={difficulty === d.key} onChange={() => setDifficulty(d.key)} />
-                    <span className="pick-name">{d.name}</span>
-                    <span className="pick-facts">{d.text}</span>
-                  </label>
-                ))}
-              </div>
-              <label className="check-row">
-                <input type="checkbox" checked={permadeath} onChange={(e) => setPermadeath(e.target.checked)} />
-                <span>
-                  <strong>One life.</strong> If your hero falls in battle, they die and this story ends. Saves can still take you back.
-                  Without it, a lost fight leaves you beaten, robbed and alive.
-                </span>
-              </label>
-            </fieldset>
+            {!carryOn && (
+              <fieldset className="begin-settings">
+                <legend>How hard should fights be?</legend>
+                <div className="pick-list" role="radiogroup" aria-label="Difficulty">
+                  {DIFFICULTIES.map((d) => (
+                    <label key={d.key} className="pick" data-selected={difficulty === d.key || undefined}>
+                      <input type="radio" name="difficulty" checked={difficulty === d.key} onChange={() => setDifficulty(d.key)} />
+                      <span className="pick-name">{d.name}</span>
+                      <span className="pick-facts">{d.text}</span>
+                    </label>
+                  ))}
+                </div>
+                <label className="check-row">
+                  <input type="checkbox" checked={permadeath} onChange={(e) => setPermadeath(e.target.checked)} />
+                  <span>
+                    <strong>One life.</strong> If your hero falls in battle, they die and this story ends. Without it, a lost fight leaves
+                    you beaten, robbed and alive.
+                  </span>
+                </label>
+              </fieldset>
+            )}
             {error && <div className="error">{error}</div>}
             <p className="begin-row">
-              <button className="btn btn-primary" disabled={!pick || busy} onClick={() => pick && onStart(pick, difficulty, permadeath)}>
-                Begin the adventure
-              </button>
+              {carryOn ? (
+                <button className="btn btn-primary" disabled={!chosen || busy} onClick={() => chosen && onContinue(chosen.id)}>
+                  {`Continue ${chosen?.name}'s story`}
+                </button>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  disabled={!chosen || busy}
+                  onClick={() => chosen && onStart(chosen.id, difficulty, permadeath, !!chosen.adventure)}
+                >
+                  {startingOver ? "Start over" : "Begin the adventure"}
+                </button>
+              )}
               {onCancel && (
                 <button className="btn" onClick={onCancel}>
                   Back to the story

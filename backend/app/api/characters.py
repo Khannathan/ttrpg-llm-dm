@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app.api.access import current_account
+from app.play import adventures
 from app.api.lore import _ready
 from app.api.worlds import _open, _state
 from app.characters.backstory import BackstoryDraft, BackstoryRequest, draft_backstory
@@ -167,10 +168,11 @@ async def create_character(
 
 @router.get("/worlds/{world_id}/characters")
 def list_characters(world_id: str, request: Request) -> list[dict[str, Any]]:
-    return _with_players(request, _open(request, world_id).list_characters())
+    store = _open(request, world_id)
+    return _with_players(request, store.list_characters(), store)
 
 
-def _with_players(request: Request, characters: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _with_players(request: Request, characters: list[dict[str, Any]], store=None) -> list[dict[str, Any]]:
     """Name who plays each hero. Heroes made before accounts belong to the host."""
     accounts = _state(request).accounts
     host = accounts.host()
@@ -182,17 +184,30 @@ def _with_players(request: Request, characters: list[dict[str, Any]]) -> list[di
             owner_id = c.get("account_id") or host["id"]
             c = {**c, "account_id": owner_id, "player_name": names.get(owner_id, host["name"]),
                  "mine": bool(account and account["id"] == owner_id)}
+            if store is not None:
+                c["adventure"] = adventures.summary(store, c["id"])
         out.append(c)
     return out
 
 
+def owner_of(request: Request, character: dict[str, Any]) -> str:
+    return character.get("account_id") or _state(request).accounts.host()["id"]
+
+
+def may_own(request: Request, character: dict[str, Any]) -> bool:
+    """Is this the signed-in player's own hero? Older heroes belong to the host."""
+    account = current_account(request)
+    if account is None:
+        return True
+    return owner_of(request, character) == account["id"]
+
+
 def may_play(request: Request, character: dict[str, Any]) -> bool:
-    """Whose hero is this? The host may act for anyone's; a player only for their own."""
+    """May this player delete or change the hero? Their own, or any for the host."""
     account = current_account(request)
     if account is None or account["role"] == "host":
         return True
-    host_id = _state(request).accounts.host()["id"]
-    return (character.get("account_id") or host_id) == account["id"]
+    return may_own(request, character)
 
 
 @router.get("/worlds/{world_id}/characters/{character_id}")
@@ -212,4 +227,5 @@ def delete_character(world_id: str, character_id: str, request: Request) -> None
     if not may_play(request, character):
         raise HTTPException(403, "That hero belongs to another player")
     store.delete_character(character_id)
+    adventures.forget_hero(store, character_id)
     store.log_event("character_deleted", {"character_id": character_id})

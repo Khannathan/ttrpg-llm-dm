@@ -8,8 +8,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.api.access import current_account, is_host
-from app.api.characters import may_play
+from app.api.access import current_account
+from app.api.characters import may_own
+from app.play import adventures
+from app.storage.world_store import ADVENTURE
 from app.api.lore import _ready
 from app.api.worlds import _state
 from app.llm.client import LLMError
@@ -67,6 +69,7 @@ async def _run(request: Request, world_id: str, coro_fn, store=None, before: str
     hub = _state(request).events
     account = current_account(request)
     who = account["name"] if account else ""
+    hero = ADVENTURE.get()
     lock = _locks.setdefault(world_id, asyncio.Lock())
     if _waiting.get(world_id, 0) >= MAX_WAITING:
         raise HTTPException(409, "Too many actions are waiting for the DM. Try again in a moment.")
@@ -81,11 +84,11 @@ async def _run(request: Request, world_id: str, coro_fn, store=None, before: str
             if before and store is not None:
                 saves.autosave(store, before)
             _live[world_id] = ""
-            hub.publish(world_id, "busy", {"who": who, "label": before, "waiting": _waiting[world_id]})
+            hub.publish(world_id, "busy", {"who": who, "hero": hero, "label": before, "waiting": _waiting[world_id]})
 
             def sink(text: str) -> None:
                 _live[world_id] = text
-                hub.publish(world_id, "live", {"who": who, "text": text})
+                hub.publish(world_id, "live", {"who": who, "hero": ADVENTURE.get(), "text": text})
 
             token = STREAM_SINK.set(sink)
             try:
@@ -128,18 +131,40 @@ def get_play(world_id: str, request: Request, after: int = 0) -> dict[str, Any]:
     return session.view(store, after_id=after)
 
 
+def _take_up(request: Request, store, character_id: str) -> dict[str, Any]:
+    """Make this hero the one this player is playing, and this request about their adventure."""
+    character = store.get_character(character_id)
+    if not character:
+        raise HTTPException(404, "No such character")
+    if not may_own(request, character):
+        raise HTTPException(403, "That hero belongs to another player")
+    account = current_account(request)
+    if account:
+        adventures.set_active(store, account["id"], character_id)
+    ADVENTURE.set(character_id)
+    request.state.hero_id = character_id
+    return character
+
+
+class SwitchRequest(BaseModel):
+    character_id: str
+
+
+@router.post("/switch")
+def switch(world_id: str, body: SwitchRequest, request: Request) -> dict[str, Any]:
+    """Play another of your heroes: their own adventure, where they left it."""
+    store = _ready(request, world_id)
+    _take_up(request, store, body.character_id)
+    return session.view(store)
+
+
 @router.post("/start")
 async def start(world_id: str, body: StartRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
     llm = _state(request).llm
-    character = store.get_character(body.character_id)
-    if character and not may_play(request, character):
-        raise HTTPException(403, "That hero belongs to another player")
-    current = session.get_play(store)
-    if current and not is_host(request):
-        hero = store.get_character(current.get("character_id", "")) or {}
-        if not may_play(request, hero):
-            raise HTTPException(403, "Only the host or the hero's player can start the adventure over")
+    character = _take_up(request, store, body.character_id)
+    if character.get("owner") != "player":
+        raise HTTPException(400, "Pick one of your heroes")
     if body.restart:
         saves.autosave(store, "Before starting over")
     return await _run(request,

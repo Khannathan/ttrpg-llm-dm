@@ -132,8 +132,11 @@ even though `host.bat` listens on every network; a setting lets in your home net
 While the DM answers one player, the others see "The DM is answering Mira…" and the
 narration as it's written; anything they send waits its turn.
 
-For now everyone in a world shares one adventure (the next stage gives each player their
-own). See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
+Each hero has their own adventure in the shared world: their own story log, position and
+fog of war, quests, companions and standing with every town, faction and NPC. The map,
+codex, NPCs, shops and the world's clock and news are everyone's. **Play another hero**
+in the Play sidebar switches between your heroes; each picks up where they left off.
+See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 
 ## World settings
 

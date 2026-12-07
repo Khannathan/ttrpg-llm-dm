@@ -1,3 +1,4 @@
+from conftest import as_hero
 import random
 import time
 
@@ -381,6 +382,7 @@ def test_the_dm_reveals_codex_entries(game):
 def test_older_events_fold_into_a_summary(game):
     client, wid, pc, dm = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    as_hero(pc["id"])
     for i in range(12):
         client.post(f"/api/worlds/{wid}/play/act", json={"text": f"I do thing {i}"})
     from app.main import app

@@ -1,6 +1,8 @@
 """What standing earns or costs: titles, allies, bounties, shut gates, guards, fines,
 quests withheld, the back room of a friendly shop, and haggling."""
 
+from conftest import as_hero
+
 from app.play import reputation as rep
 from app.play import session
 from app.play import shop as shp
@@ -21,6 +23,7 @@ def _set(store, entity_id, affinity):
 
 def _start(client, wid, pc):
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    as_hero(pc["id"])
     return _store(client, wid)
 
 
