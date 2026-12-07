@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import random
 import time
 from typing import Any
 
@@ -31,6 +32,7 @@ class Ticker:
         self.owed: dict[str, float] = {}  # real seconds a busy world still has to catch up
         self.announced: dict[str, float] = {}
         self._task: asyncio.Task | None = None
+        self.rng = random.Random()  # the world's daily turns (tests seed it)
 
     def start(self) -> None:
         if TICK_S > 0 and self._task is None:
@@ -80,7 +82,7 @@ class Ticker:
             return 0
         days = clock.advance(store, real_seconds)
         if days:
-            clock.new_days(store, days)
+            clock.new_days(store, days, self.rng)
         if days or now - self.announced.get(world_id, 0.0) >= ANNOUNCE_EVERY_S:
             self.announced[world_id] = now
             self.app.events.publish(world_id, "clock", {"clock": clock.read(store), "new_day": bool(days)})

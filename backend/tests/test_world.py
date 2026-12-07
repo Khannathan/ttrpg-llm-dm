@@ -171,6 +171,7 @@ def test_the_clock_ticks_the_world(game):
     store = _start(client, wid, pc)
     _configure(store, world_pace="fast")
     ticker = client.app.state.app.ticker
+    ticker.rng = random.Random(4)  # a week with news in it, every run
     for _ in range(6):  # six real hours, as the background clock would run them
         ticker.run(wid, clock.REAL_SECONDS_PER_DAY)
     state = client.get(f"/api/worlds/{wid}/play").json()
