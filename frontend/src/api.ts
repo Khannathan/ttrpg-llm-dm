@@ -102,6 +102,21 @@ export interface WorldMap {
   regions: Record<string, { id: string; name: string; biome: string }>;
   party: { hex: [number, number] } | null;
   revealed: [number, number][];
+  quests?: QuestMarker[];
+}
+
+/** Where a quest points: a town, place or region, named by the DM, the giver's home, or the player. */
+export interface QuestMarkerPlace {
+  place_id: string;
+  place: string;
+  hex: [number, number];
+  source: "dm" | "giver" | "player";
+}
+
+export interface QuestMarker extends QuestMarkerPlace {
+  quest_id: string;
+  title: string;
+  status: "offered" | "active";
 }
 
 export interface Entity {
@@ -465,6 +480,7 @@ export interface Quest {
   status: "offered" | "active" | "completed" | "failed" | "abandoned";
   day_offered: number;
   day_closed: number | null;
+  marker?: QuestMarkerPlace | null;
 }
 
 export type CompanionOrder = "free" | "focus" | "hold";
@@ -762,6 +778,11 @@ export const api = {
     }),
   act: (worldId: string, text: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/act`, { method: "POST", body: JSON.stringify({ text }) }),
+  questMarker: (worldId: string, questId: string, placeId: string | null) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/quests/${encodeURIComponent(questId)}/marker`, {
+      method: "POST",
+      body: JSON.stringify({ place_id: placeId }),
+    }),
   questAction: (worldId: string, questId: string, action: "accept" | "decline" | "abandon") =>
     call<PlayState>(`/api/worlds/${worldId}/play/quests/${encodeURIComponent(questId)}`, {
       method: "POST",

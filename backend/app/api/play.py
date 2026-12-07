@@ -349,6 +349,16 @@ def quest(world_id: str, quest_id: str, body: QuestRequest, request: Request) ->
     return _sync(lambda: session.quest_action(store, quest_id, body.action))
 
 
+class MarkerRequest(BaseModel):
+    place_id: str | None = None
+
+
+@router.post("/quests/{quest_id}/marker")
+def quest_marker(world_id: str, quest_id: str, body: MarkerRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.quest_marker(store, quest_id, body.place_id))
+
+
 class OrderRequest(BaseModel):
     ally_id: str
     order: Literal["free", "focus", "hold"]

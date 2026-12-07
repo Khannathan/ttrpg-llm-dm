@@ -137,6 +137,7 @@ class QuestOffer(BaseModel):
     size: LooseEnum(QuestSize) = Field(
         description="small: an errand; medium: a day or two of danger; large: a major undertaking"
     )
+    where: Short = Field("", description="The town, place or region where the work is done, by name; empty if unsure")
 
 
 class QuestOutcome(str, Enum):
