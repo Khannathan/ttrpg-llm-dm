@@ -65,7 +65,7 @@ async def draft_class(llm: LLMService, store: WorldStore, idea: ClassIdea) -> di
             "content": (
                 "You design character classes for a tabletop roleplaying game. Turn the player's idea into a class "
                 "that fits the world below: give it a fitting name, a short description rooted in the world, a role, "
-                "the ability it relies on most, and 2-3 signature features. Features describe what the character can "
+                "the ability it relies on most, a one- or two-word name for the reserve its combat techniques draw on (like Grit, Ki or Fury; empty for a pure spellcaster), and 2-3 signature features. Features describe what the character can "
                 "do in the story; keep them grounded, not world-breaking. "
                 f"Content rating: {settings.get('content_rating', 'teen')}. "
                 "Reply with a single JSON object matching the schema."
@@ -80,7 +80,7 @@ async def draft_class(llm: LLMService, store: WorldStore, idea: ClassIdea) -> di
     out = result.model_dump(mode="json")
     if not out.get("uses_magic"):
         out["magic_source"] = ""
-    return {k: out.get(k) for k in ("name", "description", "role", "key_ability", "uses_magic", "magic_source", "features")}
+    return {k: out.get(k) for k in ("name", "description", "role", "key_ability", "uses_magic", "magic_source", "resource_name", "features")}
 
 
 def save_class(store: WorldStore, form: dict[str, Any]) -> dict[str, Any]:

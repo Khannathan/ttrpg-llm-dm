@@ -87,13 +87,50 @@ def test_costs_follow_the_ruleset(ruleset):
     assert abl.can_use(burst, s["resources"])[0]
 
 
-def test_techniques_recharge_each_fight():
+def test_techniques_spend_the_class_pool():
     s = caster(level=3, role="martial")
+    pool = s["resources"]["pool"]
+    assert pool == {"name": "Grit", "points": 4, "max": 4}
+    blow = next(p for p in s["powers"] if p["kind"] == "technique" and p["tier"] == 1)
+    assert "Costs 1 Grit." in blow["summary"]
+    for _ in range(4):
+        assert abl.spend(blow, s["resources"]) == "1 Grit"
+    ok, why = abl.can_use(blow, s["resources"])
+    assert not ok and "Grit" in why
+    # The pool carries into a fight (it doesn't reset per fight), and a short rest refills it.
+    member = cmb._party_member(s, "pc", "player")
+    assert not abl.can_use(blow, member.resources)[0]
+    assert abl.short_rest(s["resources"]) == 4
+    assert abl.can_use(blow, s["resources"])[0]
+
+
+def test_pool_sizes_and_names():
+    assert [abl.pool_max(lv, "full") for lv in (1, 5, 10)] == [2, 6, 11]
+    assert [abl.pool_max(lv, "half") for lv in (1, 4, 10)] == [2, 3, 6]
+    assert abl.pool_max(5, None) == 0
+    assert caster(level=3, role="hybrid")["resources"]["pool"]["name"] == "Focus"
+    assert "pool" not in caster(level=3)["resources"]  # pure casters have slots only
+    s = caster(level=2, role="skirmisher")
+    s["pool_name"] = "Nerve"
+    abl.refresh_powers(s, abl.default_progression("skirmisher"), "5e_like")
+    assert s["resources"]["pool"]["name"] == "Nerve"
+    assert "Costs 1 Nerve." in next(p for p in s["powers"] if p["tier"] == 1)["summary"]
+
+
+def test_pool_grows_on_level_up_and_keeps_spent_points():
+    s = caster(level=3, role="martial")
+    s["resources"]["pool"]["points"] = 1
+    s["level"] = 4
+    abl.refresh_powers(s, abl.default_progression("martial"), "5e_like")
+    assert s["resources"]["pool"] == {"name": "Grit", "points": 2, "max": 5}
+
+
+def test_old_saves_without_a_pool_fall_back_to_once_per_fight():
+    s = caster(level=3, role="martial")
+    del s["resources"]["pool"]
     blow = next(p for p in s["powers"] if p["kind"] == "technique" and p["tier"] == 1)
     abl.spend(blow, s["resources"])
     assert not abl.can_use(blow, s["resources"])[0]
-    member = cmb._party_member(s, "pc", "player")
-    assert abl.can_use(blow, member.resources)[0]  # a new fight starts fresh
 
 
 def test_leveling_adds_slots_and_new_spells():

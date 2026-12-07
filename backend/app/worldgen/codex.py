@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.rules import abilities as abl
 from app.storage.world_store import WorldStore
 
 
@@ -52,6 +53,9 @@ def render(store: WorldStore, e: dict[str, Any], names: dict[str, str] | None = 
     elif kind == "class":
         feats = _list([f"**{t['name']}.** {t['description']}" for t in d.get("features", [])])
         magic = f"  \n**Power source:** {d['magic_source']}" if d.get("uses_magic") and d.get("magic_source") else ""
+        if d.get("role", "martial") in abl.POOL_ROLES:
+            pool = d.get("resource_name") or abl.POOL_NAMES[d.get("role", "martial")]
+            magic += f"  \n**Techniques draw on:** {pool} (refilled by a short or long rest)"
         body = (
             f"{d.get('description', '')}\n\n**Role:** {d.get('role', '')} · **Hit die:** d{d.get('hit_die', 8)} · "
             f"**Armor:** {d.get('armor_training', '')}  \n**Primary:** {', '.join(d.get('primary_abilities', []))} · "

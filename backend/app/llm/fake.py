@@ -34,6 +34,10 @@ _SPARSE_LISTS = {"items_found": 0.15, "loot": 0.6, "reputation": 0.35, "new_peop
 # Optional objects the fake DM should usually leave out.
 _SPARSE_OPTIONALS = {"quest_offer": 0.2}
 
+# Fields filled without touching the random stream, so adding them doesn't reshuffle every
+# fake world the tests rely on. "" lets the role's default pool name show.
+_FIXED = {"resource_name": ""}
+
 _NAME_HINTS = ("name", "giver", "leader", "race", "region", "settlement", "faction", "home", "rival", "ruling")
 
 
@@ -82,6 +86,8 @@ class FakeLLMService:
         return " ".join(self.rng.choice(_WORDS) for _ in range(n)).capitalize() + "."
 
     def _fill(self, node: dict[str, Any], key: str) -> Any:
+        if key in _FIXED:
+            return _FIXED[key]
         if "anyOf" in node:
             if key in _SPARSE_OPTIONALS and self.rng.random() > _SPARSE_OPTIONALS[key]:
                 return None
