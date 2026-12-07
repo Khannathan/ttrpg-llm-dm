@@ -3145,3 +3145,35 @@ button.combatant[aria-pressed="true"] {
   margin-top: 0.4rem;
   color: var(--ink-dim);
 }
+.turn-note {
+  margin: 0 0 0.6rem;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--ink-dim);
+}
+.turn-note.mine {
+  color: var(--brass);
+}
+.loot-shares {
+  margin: 0.8rem 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--brass-dim);
+  border-radius: 3px;
+}
+.loot-shares ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.loot-shares li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.25rem 0;
+}
+.loot-shares .row {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import random
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
@@ -81,6 +82,7 @@ class Combatant:
     order: str = "free"  # companions: "free", "focus" (on focus_id) or "hold"
     focus_id: str | None = None
     guarding: str | None = None  # a fighter shielding a wounded friend until their next turn
+    auto: bool = False  # a player's hero the game is playing for now (their player is away)
 
     @property
     def alive(self) -> bool:
@@ -101,6 +103,8 @@ class Combat:
     log: list[dict[str, Any]] = field(default_factory=list)
     start_enemies: int = 0
     leader_down: bool = False
+    turn_started: float = 0.0  # when the current turn began (for the turn timer)
+    turn_seconds: int = 60  # with friends, how long a turn waits before the game plays it
 
     # ---- (de)serialisation -------------------------------------------------
 
@@ -119,6 +123,8 @@ class Combat:
             log=d.get("log", []),
             start_enemies=d.get("start_enemies", 0),
             leader_down=d.get("leader_down", False),
+            turn_started=d.get("turn_started", 0.0),
+            turn_seconds=d.get("turn_seconds", 60),
         )
 
     # ---- helpers -----------------------------------------------------------
@@ -265,7 +271,7 @@ def _party_member(sheet: dict[str, Any], cid: str, controlled: str) -> Combatant
         ranged=prof["ranged"],
         character_id=sheet["id"],
         controlled=controlled,
-        potions=sum(int(i.get("qty", 1)) for i in potions) if controlled == "ai" else 0,
+        potions=sum(int(i.get("qty", 1)) for i in potions),
         potion_heal=potions[0]["heal"] if potions else "2d4+2",
         powers=[
             {**p, "n": abl.numbers(p, sheet)}
@@ -335,11 +341,15 @@ def start_combat(
     enemy_specs: list[dict[str, Any]],
     allies: list[dict[str, Any]] | None = None,
     difficulty: str = "normal",
+    players: list[dict[str, Any]] | None = None,
 ) -> Combat:
-    """Start a fight: the player's hero, any companions (run by code), and the foes."""
+    """Start a fight: the player's hero, other players' heroes in the party (each played by
+    their own player), any companions (run by code), and the foes. The foes are sized for
+    the whole party, at its average level."""
     allies = [a for a in (allies or []) if a.get("hp", 0) > 0]
-    level = int(character.get("level", 1))
-    party = [character, *allies]
+    players = [p for p in (players or []) if p.get("hp", 0) > 0]
+    party = [character, *players, *allies]
+    level = max(1, round(sum(int(m.get("level", 1)) for m in party) / len(party)))
     health = sum(m["hp"] for m in party) / max(1, sum(m["max_hp"] for m in party))
     enemies = fit_budget(
         enemy_specs,
@@ -351,6 +361,7 @@ def start_combat(
     rng = getattr(dice, "rng", None) or random.Random()
     scale = 1 + HP_PER_LEVEL * (level - 1)
     combatants = [_party_member(character, "pc", "player")]
+    combatants += [_party_member(p, f"pc{i + 2}", "player") for i, p in enumerate(players)]
     combatants += [_party_member(a, f"ally{i + 1}", "ai") for i, a in enumerate(allies)]
     names: dict[str, int] = {}
     for spec in enemies:
@@ -1048,6 +1059,7 @@ def advance_to_player(dice: Dice, combat: Combat) -> None:
         actor = combat.current
         if not actor.started:
             actor.started = True
+            combat.turn_started = time.time()
             able = _begin_turn(dice, combat, actor)
             if _check_end(combat):
                 return
@@ -1055,11 +1067,13 @@ def advance_to_player(dice: Dice, combat: Combat) -> None:
                 _end_turn(combat, actor)
                 _next_turn(combat)
                 continue
-        if actor.side == "party" and actor.controlled == "player":
+        if actor.side == "party" and actor.controlled == "player" and not actor.auto:
             return
         if actor.side == "enemy":
             _enemy_turn(dice, combat, actor)
         else:
+            if actor.auto:
+                combat.log.append({"type": "auto", "actor": actor.name})
             _ally_turn(dice, combat, actor)
         _end_turn(combat, actor)
         if _check_end(combat):
@@ -1073,6 +1087,24 @@ def _finish_player_turn(dice: Dice, combat: Combat, actor: Combatant) -> None:
         return
     _next_turn(combat)
     advance_to_player(dice, combat)
+
+
+def auto_turn(dice: Dice, combat: Combat) -> Combatant:
+    """The game takes the current hero's turn (their player is away, or took too long)."""
+    if combat.status != "active":
+        raise ValueError("The fight is over")
+    actor = combat.current
+    if actor.side != "party" or actor.controlled != "player":
+        raise ValueError("It isn't a hero's turn")
+    combat.log.append({"type": "auto", "actor": actor.name})
+    _ally_turn(dice, combat, actor)
+    _finish_player_turn(dice, combat, actor)
+    return actor
+
+
+def player_heroes(combat: Combat) -> list[Combatant]:
+    """The heroes in this fight that players control."""
+    return [c for c in combat.combatants if c.side == "party" and c.controlled == "player"]
 
 
 def player_action(
@@ -1144,6 +1176,7 @@ def use_item(dice: Dice, combat: Combat, item_name: str, heal: str) -> int:
     roll = dice.roll(heal)
     healed = min(roll.total, actor.max_hp - actor.hp)
     actor.hp += healed
+    actor.potions = max(0, actor.potions - 1)
     combat.log.append(
         {
             "type": "item",
@@ -1165,6 +1198,8 @@ def describe_log_entry(e: dict[str, Any]) -> str:
             for r in sorted(e["rolls"], key=lambda r: -r["roll"]["total"])
         )
         return f"Initiative: {order}."
+    if e["type"] == "auto":
+        return f"{e['actor']}'s player is away: the game takes their turn."
     if e["type"] == "attack":
         r = e["roll"]
         head = f"{e['attacker']} attacks {e['target']} with {e['attack_name']}: {r['detail']} vs AC {e['target_ac']}"

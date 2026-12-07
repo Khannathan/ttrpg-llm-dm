@@ -389,6 +389,7 @@ export function Play({ worldId }: { worldId: string }) {
           wanted={state.wanted ?? []}
         />
         <p className="muted small play-mode">{modeLine(state.play.difficulty, state.play.permadeath)}</p>
+        <LootShares state={state} worldId={worldId} onState={setState} />
         <PartyPanel
           worldId={worldId}
           roster={roster.roster}
@@ -465,6 +466,7 @@ export function Play({ worldId }: { worldId: string }) {
         {over ? null : state.combat ? (
           <CombatPanel
             fight={state.combat}
+            heroId={state.character.id}
             busy={!!busy}
             potion={(state.character.inventory ?? []).find((i) => i.kind === "consumable") ?? null}
             onAction={(action, target, ability) => run("Resolving…", () => api.combatAction(worldId, action, target, ability))}
@@ -1212,6 +1214,7 @@ function CharacterPanel({
 
 function CombatPanel({
   fight,
+  heroId,
   busy,
   potion,
   onAction,
@@ -1220,6 +1223,7 @@ function CombatPanel({
 }: {
   onOrder: (allyId: string, order: CompanionOrder, target?: string) => void;
   fight: CombatState;
+  heroId: string;
   busy: boolean;
   potion: Item | null;
   onAction: (action: CombatActionKind, target?: string, ability?: string) => void;
@@ -1232,8 +1236,11 @@ function CombatPanel({
   useEffect(() => {
     if (!enemies.some((e) => e.id === target)) setTarget(enemies[0]?.id ?? null);
   }, [enemies, target]);
-  const myTurn = fight.current === "pc";
-  const me = byId["pc"];
+  // Each player plays their own hero; the others' turns are theirs.
+  const me = fight.combatants.find((c) => c.character_id === heroId && c.controlled === "player") ?? byId["pc"];
+  const myTurn = !!me && fight.current === me.id;
+  const now = byId[fight.current ?? ""];
+  const friends = fight.combatants.filter((c) => c.side === "party" && c.controlled === "player").length > 1;
   const foe = target ? byId[target] : undefined;
   const allies = fight.combatants.filter((c) => c.side === "party" && c.alive);
   // Heals and wards go to whoever needs them most.
@@ -1243,6 +1250,17 @@ function CombatPanel({
   return (
     <div className="combat-panel">
       <h2>Round {fight.round}</h2>
+      {friends && now && !myTurn && (
+        <p className="turn-note" aria-live="polite">
+          {now.side === "enemy" ? "The foes are moving…" : `${now.name}'s turn${now.auto ? " (played by the game while they're away)" : ""}.`}
+          {now.side === "party" && now.controlled === "player" && fight.turn_started ? <TurnClock since={fight.turn_started} seconds={fight.turn_seconds ?? 60} /> : null}
+        </p>
+      )}
+      {friends && myTurn && fight.turn_started ? (
+        <p className="turn-note mine" aria-live="polite">
+          Your turn. <TurnClock since={fight.turn_started} seconds={fight.turn_seconds ?? 60} />
+        </p>
+      ) : null}
       <ol className="initiative" aria-label="Turn order">
         {fight.order.map((id) => {
           const c = byId[id];
@@ -1373,5 +1391,53 @@ function CombatantRow({ c }: { c: CombatState["combatants"][number] }) {
       <span className="c-hp num">{state}</span>
       <HpBar hp={c.out ? 0 : c.hp} max={c.max_hp} label={`${c.name} hit points`} />
     </>
+  );
+}
+
+/** Seconds left before the game takes the turn. */
+function TurnClock({ since, seconds }: { since: number; seconds: number }) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Math.max(0, Math.round(since + seconds - now));
+  return <span className="muted"> {left ? `${left}s left.` : "Time's up: the game plays it."}</span>;
+}
+
+/** Spoils the party shares: need or pass on each. */
+function LootShares({ state, worldId, onState }: { state: PlayState; worldId: string; onState: (s: PlayState) => void }) {
+  const shares = state.play?.loot ?? [];
+  const me = state.character?.id ?? "";
+  if (!shares.length) return null;
+  const claim = (id: string, choice: "need" | "pass") =>
+    api
+      .claimLoot(worldId, id, choice)
+      .then(onState)
+      .catch(() => {});
+  return (
+    <section className="loot-shares" aria-label="Spoils to share">
+      <h3 className="side-head">Spoils to share</h3>
+      <p className="muted small">Say need or pass. Those who need it roll; the highest takes it.</p>
+      <ul>
+        {shares.map((l) => (
+          <li key={l.id}>
+            <span className="party-name">{l.item.name}</span>
+            {l.claims[me] ? (
+              <span className="muted small"> You said {l.claims[me]}.</span>
+            ) : (
+              <span className="row">
+                <button className="btn btn-small" onClick={() => claim(l.id, "need")}>
+                  Need
+                </button>
+                <button className="btn btn-small" onClick={() => claim(l.id, "pass")}>
+                  Pass
+                </button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

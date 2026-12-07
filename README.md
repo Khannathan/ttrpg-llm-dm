@@ -157,8 +157,13 @@ check. **Table talk** sends a word to the party without asking the DM. XP, quest
 and rests count for everyone. **Leave the party** takes your hero back to their own story,
 standing where the party stood, with what the party explored added to your map; when the
 leader leaves, the party breaks up. Other heroes show on your map as small markers on
-tiles you've explored. In a fight, for now the hero who started it takes the turns and the
-others fight alongside, played by the game; everyone taking their own turns comes next.
+tiles you've explored. **Fighting together:** every player takes their own hero's turns, in initiative order,
+and the foes are sized for the whole party at its average level. With friends in the
+fight each turn has a timer (60 seconds, in Settings); when it runs out, or when a player
+is away, the game plays their hero for them (it never flees and drinks a potion when badly
+hurt). The DM sums up each round in a line or two. After a win the gold is split evenly,
+and each item goes to **need or pass**: those who need it roll a d100 and the highest
+takes it; if nobody needs it, the party leader carries it to sell.
 
 See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 
