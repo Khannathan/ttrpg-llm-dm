@@ -2905,6 +2905,31 @@ button.combatant[aria-pressed="true"] {
   padding: 0.7rem 0;
   background: var(--table);
   border-top: 1px solid var(--line);
+/* ---- quest markers ---- */
+.quest-where {
+  margin: 0.5rem 0 0.2rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
+}
+.quest-where select {
+  min-width: 14rem;
+}
+.quest-where p {
+  margin: 0 0 0.3rem;
+}
+.quest-here {
+  margin: 0.8rem 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--brass);
+  background: var(--panel);
+}
+.quest-here h3 {
+  margin: 0 0 0.3rem;
+  font-size: var(--t-md);
+}
+.quest-here ul {
+  margin: 0;
+  padding-left: 1.1rem;
 }
 
 /* The class picker's detail panel: the class's spells and abilities below its features. */

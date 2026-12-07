@@ -126,6 +126,7 @@ def offer(store: WorldStore, o: QuestOffer, level: int, turn: int) -> dict[str, 
         "size": size if size in XP_PER_LEVEL else "small",
         "reward": reward(size, level),
         "status": "offered",
+        "marker": locate(store, getattr(o, "where", "") or "") or giver_marker(store, giver),
         "day_offered": _day(store),
         "day_closed": None,
         "updated": time.time(),
@@ -334,6 +335,83 @@ def _complete(
 # ---- the DM's brief ------------------------------------------------------------------
 
 
+# ---- markers on the map ---------------------------------------------------------------
+
+PLACE_KINDS = ("settlement", "poi", "region")
+
+
+def _region_hex(store: WorldStore, region_id: str) -> list[int] | None:
+    """The region's hex nearest its middle (a region has no single spot of its own)."""
+    cells = [(h["col"], h["row"]) for h in store.load_map()["hexes"] if h.get("region_id") == region_id]
+    if not cells:
+        return None
+    mc = sum(c for c, _ in cells) / len(cells)
+    mr = sum(r for _, r in cells) / len(cells)
+    c, r = min(cells, key=lambda x: (x[0] - mc) ** 2 + (x[1] - mr) ** 2)
+    return [c, r]
+
+
+def place_marker(store: WorldStore, place: dict[str, Any] | None, source: str) -> dict[str, Any] | None:
+    if not place:
+        return None
+    d = place["data"]
+    if place["kind"] == "npc":
+        return place_marker(store, store.get_entity(d.get("settlement_id") or ""), source)
+    if place["kind"] == "faction":
+        return place_marker(store, store.get_entity(d.get("home_region_id") or ""), source)
+    hex_ = d.get("hex") if place["kind"] in ("settlement", "poi") else _region_hex(store, place["id"])
+    if not hex_:
+        return None
+    return {"place_id": place["id"], "place": place["name"], "hex": list(hex_), "source": source}
+
+
+def locate(store: WorldStore, name: str) -> dict[str, Any] | None:
+    """Where the DM said the work is, if it names a town, place or region of the world."""
+    if not name.strip():
+        return None
+    return place_marker(store, _match(store, name, PLACE_KINDS), "dm")
+
+
+def giver_marker(store: WorldStore, giver: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Failing that, where the person who asked can be found."""
+    return place_marker(store, giver, "giver")
+
+
+def markers(store: WorldStore) -> list[dict[str, Any]]:
+    """Quest markers for the map: quests on offer or under way that point somewhere."""
+    out = []
+    for q in all_quests(store):
+        if q["status"] not in ("offered", "active"):
+            continue
+        m = q.get("marker")
+        if m is None and "marker" not in q:  # quests from before markers: point at the giver
+            m = giver_marker(store, store.get_entity(q.get("giver_id") or "") if q.get("giver_id") else None)
+        if m:
+            out.append({"quest_id": q["id"], "title": q["title"], "status": q["status"], **m})
+    return out
+
+
+def set_marker(store: WorldStore, quest_id: str, place_id: str | None) -> dict[str, Any]:
+    """The player pins a quest to a place, or clears its marker (place_id None)."""
+    quests = all_quests(store)
+    q = _find(quests, quest_id)
+    if q["status"] not in ("offered", "active"):
+        raise ValueError("Only quests on offer or under way have markers")
+    if place_id:
+        place = store.get_entity(place_id)
+        if not place or place["kind"] not in PLACE_KINDS:
+            raise ValueError("Pick a town, place or region")
+        m = place_marker(store, place, "player")
+        if not m:
+            raise ValueError(f"{place['name']} isn't on the map")
+        q["marker"] = m
+    else:
+        q["marker"] = None
+    q["updated"] = time.time()
+    _save(store, quests)
+    return q
+
+
 def brief(store: WorldStore) -> str:
     live = active(store)
     if not live:
@@ -341,5 +419,6 @@ def brief(store: WorldStore) -> str:
     lines = []
     for q in live:
         steps = "; ".join(f"{i}. {s['text']}{' (done)' if s['done'] else ''}" for i, s in enumerate(q["objectives"], 1))
-        lines.append(f"- {q['title']} (for {q['giver']}): {steps}")
+        where = f" at {q['marker']['place']}" if q.get("marker") else ""
+        lines.append(f"- {q['title']} (for {q['giver']}{where}): {steps}")
     return "ACTIVE QUESTS:\n" + "\n".join(lines)

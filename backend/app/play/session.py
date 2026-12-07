@@ -1779,6 +1779,16 @@ def pay_fine(store: WorldStore, entity_id: str) -> dict[str, Any]:
 # ---- quests ------------------------------------------------------------------------
 
 
+def quest_marker(store: WorldStore, quest_id: str, place_id: str | None) -> dict[str, Any]:
+    """Pin a quest to a place on the map, or clear its marker. No model call."""
+    _require(store)
+    try:
+        qst.set_marker(store, quest_id, place_id)
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    return view(store)
+
+
 def quest_action(store: WorldStore, quest_id: str, action: str) -> dict[str, Any]:
     """Accept, decline or abandon a quest. No model call: the DM hears of it next turn."""
     play, _ = _require(store)
