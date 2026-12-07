@@ -2931,3 +2931,20 @@ button.combatant[aria-pressed="true"] {
   margin: 0;
   padding-left: 1.1rem;
 }
+
+/* The class picker's detail panel: the class's spells and abilities below its features. */
+.pick-book {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+.pick-book h4 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: var(--t-md);
+  font-weight: 400;
+}
+.pick-detail {
+  max-height: calc(100vh - 9rem);
+  overflow-y: auto;
+}
