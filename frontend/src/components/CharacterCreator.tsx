@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type AbilityMethod, type CharacterChoices, type CharacterOptions, type ClassForm, type DiceRoll, type Entity } from "../api";
 import { Markdown } from "../md";
+import { AbilityBook } from "./AbilityBook";
 import { go } from "../router";
 import { ABILITY_NAMES, finalScores, modifier, pointBuySpent, raceBonuses, signed } from "../rules";
 
@@ -138,6 +139,12 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
               items={opts.classes}
               selected={c.class_id}
               onSelect={(id) => set("class_id", id)}
+              detail={(k) => (
+                <section className="pick-book">
+                  <h4>Spells and abilities, level 1 to 10</h4>
+                  <AbilityBook key={k.id} worldId={worldId} classId={k.id} canEdit={false} />
+                </section>
+              )}
               extra={
                 <button type="button" className="pick pick-make" onClick={() => setMaking(true)}>
                   <span className="pick-name">Create your own class</span>
@@ -221,6 +228,7 @@ function ChoiceList({
   onSelect,
   facts,
   extra,
+  detail,
 }: {
   title: string;
   lede: string;
@@ -229,6 +237,7 @@ function ChoiceList({
   onSelect: (id: string) => void;
   facts: (e: Entity) => string[];
   extra?: ReactNode;
+  detail?: (e: Entity) => ReactNode;
 }) {
   const current = items.find((i) => i.id === selected);
   return (
@@ -258,6 +267,7 @@ function ChoiceList({
             {Array.isArray(current.data.features) && (
               <Markdown text={(current.data.features as { name: string; description: string }[]).map((t) => `- **${t.name}.** ${t.description}`).join("\n")} />
             )}
+            {detail?.(current)}
           </>
         ) : (
           <p className="muted">Pick one to read about it.</p>
