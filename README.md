@@ -165,6 +165,21 @@ fight each turn has a timer (60 seconds, in Settings); when it runs out, the her
 and each item goes to **need or pass**: those who need it roll a d100 and the highest
 takes it; if nobody needs it, the party leader carries it to sell.
 
+**Skills.** Twelve trades, trained by doing and separate from spells and abilities:
+Mining, Woodcutting, Fishing, Herbalism and Hunting (gathering); Smithing, Cooking, Crafting,
+Alchemy and Woodworking (making, coming next); Agility and Thieving. Each goes to level 99
+on a classic MMO curve. Open **Skills** in the Play sidebar to see what can be trained on
+your tile (the map shows it too, under **To train here**), pick a task and how long (up to
+30 minutes), and the game keeps at it while you play: a try every few seconds, better odds
+as you level, richer spots in more dangerous regions. Training stops when the time is up,
+your pack (28 stacks) is full, you travel, a fight starts, or you leave the game; there's
+no training while logged out. Thieving pays in gold, but getting caught costs standing in
+that town. Agility makes rough country quicker to cross. Every settlement has a **bank**,
+one vault per player shared by all your heroes in that world. Skills never change fight
+numbers; what you gather will become gear, food and potions. Each world names its own ores,
+woods, fish, herbs and beasts; worlds made earlier can get theirs from the host's **Name
+this world's materials** button.
+
 See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 
 ## World settings
@@ -182,6 +197,8 @@ See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 | `npcs_per_settlement` | 1–4 |
 | `notes` | Anything the world must include or avoid |
 | `seed` | Fixes the map layout |
+| `skills` | `standard` (the twelve) or `generated` (the AI renames the twelve to fit the world) |
+| `skill_pace` | Multiplies skill XP (1 = about 64 hours of training to reach 99) |
 
 ## If the model's replies fail
 

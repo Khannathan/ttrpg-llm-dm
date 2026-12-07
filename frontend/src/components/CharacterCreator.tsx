@@ -707,7 +707,7 @@ function DetailsStep({
 
       <fieldset className="field plain">
         <legend>
-          Skills ({c.skills.length} of {opts.skill_choices})
+          Checks you're trained in ({c.skills.length} of {opts.skill_choices})
         </legend>
         <div className="choices">
           {Object.entries(opts.skills).map(([s, ab]) => (
@@ -773,7 +773,7 @@ function Review({ opts, c, race, klass }: { opts: CharacterOptions; c: Character
         <dd>{hp}</dd>
         <dt>Armor class</dt>
         <dd>{10 + modifier(finals.DEX)} (unarmored)</dd>
-        <dt>Skills</dt>
+        <dt>Trained checks</dt>
         <dd>{c.skills.join(", ")}</dd>
       </dl>
       {c.backstory && <Markdown text={c.backstory} />}

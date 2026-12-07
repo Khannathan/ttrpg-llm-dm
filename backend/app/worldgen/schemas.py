@@ -406,3 +406,47 @@ class Opening(BaseModel):
     legends: list[Legend] = Field(
         min_length=1, max_length=4, description="Myths and tales common folk tell"
     )
+
+
+# ---- skills -------------------------------------------------------------------------
+
+
+def _six(description: str):
+    return Field(min_length=6, max_length=6, description=description)
+
+
+class MaterialList(BaseModel):
+    """The world's materials for its skills, six tiers each, from common to legendary."""
+
+    metals: list[Short] = _six("Six metals or ores, commonest first, e.g. 'Copper' ... 'Starsteel'")
+    woods: list[Short] = _six("Six woods, commonest first, e.g. 'Pine' ... 'Moonbark'")
+    fish: list[Short] = _six("Six fish or catches, commonest first")
+    herbs: list[Short] = _six("Six herbs or plants used in medicine and magic, commonest first")
+    beasts: list[Short] = _six("Six game animals hunted for hides, commonest first, ending with something dangerous")
+
+
+class SkillSlot(str, Enum):
+    mining = "mining"
+    woodcutting = "woodcutting"
+    fishing = "fishing"
+    herbalism = "herbalism"
+    hunting = "hunting"
+    smithing = "smithing"
+    cooking = "cooking"
+    crafting = "crafting"
+    alchemy = "alchemy"
+    woodworking = "woodworking"
+    agility = "agility"
+    thieving = "thieving"
+
+
+class WorldSkill(BaseModel):
+    slot: SkillSlot = Field(description="Which standard skill this one takes the place of")
+    name: Short = Field(description="Its name in this world, one or two words, e.g. 'Sand-sifting'")
+    text: Text(240) = Field(description="One sentence: what you do and where")
+
+
+class SkillNames(BaseModel):
+    """The world's own names for its twelve skills."""
+
+    skills: list[WorldSkill] = Field(min_length=12, max_length=12, description="One per standard skill, in the same order")

@@ -74,7 +74,7 @@ class Threat(str, Enum):
     boss = "boss"
 
 
-ItemBase = Enum("ItemBase", {b: b for b in BASES}, type=str)  # type: ignore[misc]
+ItemBase = Enum("ItemBase", {b: b for b in BASES if BASES[b]["kind"] != "material"}, type=str)  # type: ignore[misc]
 
 
 class FoundItem(BaseModel):

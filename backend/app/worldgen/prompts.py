@@ -175,3 +175,20 @@ def opening_task(settlement_names: list[str]) -> str:
         "the player could take to start it), "
         "and 1-4 legends that common folk tell."
     )
+
+
+def materials_task() -> str:
+    return (
+        "Name this world's materials for its crafts and trades, six tiers each from the commonest to the rarest "
+        "and most prized: metals, woods, fish, herbs and game animals. Fit them to the world's lands, peoples and "
+        "magic; plain names are fine for the common tiers."
+    )
+
+
+def skills_task() -> str:
+    return (
+        "Give this world its own names for the twelve trades and skills people level by practice. For each standard "
+        "skill (mining, woodcutting, fishing, herbalism, hunting, smithing, cooking, crafting, alchemy, woodworking, "
+        "agility, thieving) name the version that fits this world and say in one sentence what it is. Keep what "
+        "each one does: gathering stays gathering, making stays making."
+    )

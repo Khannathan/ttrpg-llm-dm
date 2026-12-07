@@ -19,6 +19,8 @@ const DEFAULTS: WorldSettings = {
   seed: null,
   world_pace: "normal",
   offscreen_fall: false,
+  skills: "standard",
+  skill_pace: 1,
 };
 
 const EXAMPLES = [
@@ -232,6 +234,25 @@ export function CreateWorld() {
                     characters can die in wars and plagues. Never where you are, never your companions, and never someone whose quest you're on.
                   </span>
                 </label>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="skillset">Skills</label>
+                    <select id="skillset" value={s.skills} onChange={(e) => set("skills", e.target.value as WorldSettings["skills"])}>
+                      <option value="standard">The standard twelve (Mining, Fishing, Smithing…)</option>
+                      <option value="generated">Made for this world by the AI</option>
+                    </select>
+                    <span className="hint">Made-for-this-world skills work the same way, with names and flavour that fit.</span>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="skillpace">Skill training speed</label>
+                    <select id="skillpace" value={s.skill_pace} onChange={(e) => set("skill_pace", Number(e.target.value))}>
+                      <option value={0.5}>Slow (half XP)</option>
+                      <option value={1}>Normal: level 99 takes about 64 hours</option>
+                      <option value={2}>Quick (double XP)</option>
+                      <option value={5}>Very quick (five times)</option>
+                    </select>
+                  </div>
+                </div>
                 <div className="field">
                   <label htmlFor="notes">Must include or avoid</label>
                   <input id="notes" type="text" value={s.notes} maxLength={2000} onChange={(e) => set("notes", e.target.value)} placeholder="No dragons. A desert people who ride giant beetles." />

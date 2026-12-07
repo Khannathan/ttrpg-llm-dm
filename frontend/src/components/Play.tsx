@@ -10,6 +10,7 @@ import { AbilitiesView, ResourceLine } from "./Powers";
 import { SavesView } from "./Saves";
 import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
+import { SkillsPanel } from "./Skills";
 import { NewsView } from "./News";
 import { useIsHost, useMe } from "../account";
 import { GatheringBar, PartyPanel, usePartyRoster } from "./Party";
@@ -35,7 +36,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -240,7 +241,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills" }[panel]}>
         {panel === "saves" && (
           <div className="story-log">
             <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
@@ -287,6 +288,11 @@ export function Play({ worldId }: { worldId: string }) {
               onPin={(q, placeId) => run("Moving the marker…", () => api.questMarker(worldId, q.id, placeId))}
               onClose={() => setPanel("story")}
             />
+          </div>
+        )}
+        {panel === "skills" && (
+          <div className="story-log">
+            <SkillsPanel worldId={worldId} heroId={state.character.id} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "standing" && (
@@ -428,6 +434,9 @@ export function Play({ worldId }: { worldId: string }) {
           )}
           <button className="btn" aria-pressed={panel === "pack"} onClick={() => setPanel(panel === "pack" ? "story" : "pack")}>
             Your pack ({(state.character.inventory ?? []).length})
+          </button>
+          <button className="btn" aria-pressed={panel === "skills"} onClick={() => setPanel(panel === "skills" ? "story" : "skills")}>
+            Skills
           </button>
           {(quests.length > 0 || !over) && (
             <button
@@ -806,6 +815,12 @@ function Message({
           <span className="speaker">{m.data.name}, to the party</span>
           <p>{m.text}</p>
         </div>
+      );
+    case "skill":
+      return (
+        <p className={`msg-mark msg-skill${m.data.type === "level" ? " level" : ""}`}>
+          <span>{m.text}</span>
+        </p>
       );
     case "party":
       return (

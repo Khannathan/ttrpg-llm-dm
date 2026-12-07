@@ -83,7 +83,17 @@ class Ticker:
         days = clock.advance(store, real_seconds)
         if days:
             clock.new_days(store, days, self.rng)
+        self.train(world_id, store, now)
         if days or now - self.announced.get(world_id, 0.0) >= ANNOUNCE_EVERY_S:
             self.announced[world_id] = now
             self.app.events.publish(world_id, "clock", {"clock": clock.read(store), "new_day": bool(days)})
         return days
+
+    def train(self, world_id: str, store: Any, now: float) -> None:
+        """Settle skill training for heroes in this world, and tell their players."""
+        from app.skills import service
+
+        accounts = self.app.accounts
+        online = {a["id"] for a in accounts.online(self.app.events.connected())}
+        for hero_id, events in service.tick_world(store, online, accounts.host()["id"], now, self.rng).items():
+            self.app.events.publish(world_id, "skills", {"hero": hero_id, "events": events})

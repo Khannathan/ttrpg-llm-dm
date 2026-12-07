@@ -510,6 +510,7 @@ def _open_fight(
 ) -> None:
     play["mode"] = "combat"
     play["suggestions"] = []
+    _stop_training(store, "A fight breaks out!", character)
     names = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
     store.add_message(
         "combat", f"Combat! You face {names}.", {"event": "start"}, play["turn"]
@@ -1246,7 +1247,7 @@ def _plan(store: WorldStore, dest: list[int]):
     revealed = {tuple(h) for h in store.get_meta("revealed") or []}
     if tuple(dest) not in revealed:
         raise PlayError("You can only travel to places you've seen on the map")
-    terrain = Terrain(store.load_map(), store.get_meta("map_size"))
+    terrain = Terrain(store.load_map(), store.get_meta("map_size"), rough=_agility(store))
     route = terrain.route(tuple(here), tuple(dest))
     if route is None:
         raise PlayError(
@@ -1255,6 +1256,32 @@ def _plan(store: WorldStore, dest: list[int]):
             else "You're already there"
         )
     return terrain, route
+
+
+def _agility(store: WorldStore) -> float:
+    """A party crosses rough country as fast as its least nimble player's hero."""
+    from app.skills import training as trn
+
+    levels = [trn.level_of(h, "agility") for h in (store.get_character(x) for x in pty.players(store, ADVENTURE.get())) if h]
+    return trn.agility_factor(min(levels) if levels else 1)
+
+
+def _stop_training(store: WorldStore, reason: str, character: dict[str, Any]) -> None:
+    """Everyone in the party stops what they were training (``character``, the acting hero,
+    is the caller's copy and is saved by the caller)."""
+    from app.skills import service
+    from app.skills import training as trn
+
+    if trn.active(character):
+        service.save(store, character)
+        service.settle(store, character["id"])
+        fresh = store.get_character(character["id"]) or {}
+        for key in ("training", "skill_xp", "inventory", "gold"):
+            if key in fresh:
+                character[key] = fresh[key]
+        trn.stop(character, reason)
+    others = [h for h in pty.players(store, ADVENTURE.get()) if h != character["id"]]
+    service.stop_all(store, others, reason)
 
 
 def _place_name(store: WorldStore, hex_: list[int]) -> str | None:
@@ -1276,6 +1303,7 @@ async def travel(
     if play["mode"] == "combat":
         raise PlayError("You can't travel in the middle of a fight")
     terrain, route = _plan(store, dest)
+    _stop_training(store, "You set off.", character)
     regions = {e["id"]: e for e in store.list_entities("region")}
     unrest = wld.danger_bonus(store)  # bandits, sieges and wars make roads worse
     danger = {

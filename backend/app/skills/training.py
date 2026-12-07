@@ -1,0 +1,186 @@
+"""Timed training, run by code: pick an action on your tile and it repeats every few
+seconds until the time you queued runs out (30 minutes at most), your pack is full, you
+move, a fight starts, or you leave the game. There's no training while logged out.
+
+Training state lives on the hero's sheet (``skill_xp`` and ``training``), so it follows
+them in and out of parties. ``advance`` settles every try due up to now; the world's
+ticker calls it every few seconds for heroes whose players are here.
+"""
+
+from __future__ import annotations
+
+import random
+import time
+from typing import Any
+
+from app.rules import items as itm
+from app.skills import catalog as cat
+from app.skills.spots import spots_at
+
+MAX_MINUTES = 30
+INTERRUPT_ODDS = 0.003  # per try: something on the road needs your attention
+CAUGHT_ODDS = 0.35  # a failed Thieving try that gets you noticed
+
+
+class SkillError(ValueError):
+    """Shown to the player as is."""
+
+
+def xp_of(sheet: dict[str, Any], skill_id: str) -> float:
+    return float((sheet.get("skill_xp") or {}).get(skill_id, 0))
+
+
+def level_of(sheet: dict[str, Any], skill_id: str) -> int:
+    return cat.level_for(xp_of(sheet, skill_id))
+
+
+def free_slots(sheet: dict[str, Any]) -> int:
+    used = sum(1 for i in sheet.get("inventory", []) if not i.get("equipped"))
+    return cat.PACK_SLOTS - used
+
+
+def material_item(store: Any, s: dict[str, Any], tier: int, qty: int = 1) -> dict[str, Any]:
+    item = itm.make_item("material", cat.product(store, s, tier), qty=qty, source=s["id"])
+    item["price"] = cat.TIER_PRICE[tier]
+    item["material"] = {"skill": s["id"], "kind": s.get("material"), "tier": tier}
+    return item
+
+
+def _fits(sheet: dict[str, Any], name: str) -> bool:
+    same = any(i["kind"] == "material" and i["name"] == name for i in sheet.get("inventory", []))
+    return same or free_slots(sheet) > 0
+
+
+def options(store: Any, sheet: dict[str, Any], hex_: list[int] | None) -> list[dict[str, Any]]:
+    """What this hero can train here: one line per skill and tier on offer."""
+    out = []
+    for spot in spots_at(store, hex_):
+        s = cat.skill(store, spot["skill"])
+        level = level_of(sheet, s["id"])
+        for tier in range(spot["tier"] + 1):
+            need = cat.TIER_LEVEL[tier]
+            out.append({
+                "skill": s["id"],
+                "skill_name": s["name"],
+                "tier": tier,
+                "label": f"{s['verb']} {cat.product(store, s, tier)}" if s.get("material") else f"{s['verb']} the {cat.product(store, s, tier).lower()}",
+                "product": cat.product(store, s, tier),
+                "need": need,
+                "ok": level >= need,
+                "why": "" if level >= need else f"Needs {s['name']} {need}",
+                "seconds": cat.interval(tier),
+                "xp": round(cat.TIER_XP[tier] * cat.pace(store)),
+                "chance": round(cat.success_chance(level, tier), 2),
+            })  # fmt: skip
+    return out
+
+
+def start(store: Any, sheet: dict[str, Any], hex_: list[int] | None, skill_id: str, tier: int, minutes: int, now: float | None = None) -> dict[str, Any]:
+    now = now or time.time()
+    choice = next((o for o in options(store, sheet, hex_) if o["skill"] == skill_id and o["tier"] == tier), None)
+    if not choice:
+        raise SkillError("You can't do that here")
+    if not choice["ok"]:
+        raise SkillError(choice["why"])
+    s = cat.skill(store, skill_id)
+    if s["group"] == "gathering" and not _fits(sheet, choice["product"]):
+        raise SkillError("Your pack is full. Bank or sell something first.")
+    minutes = max(1, min(MAX_MINUTES, int(minutes)))
+    sheet["training"] = {
+        "skill": skill_id,
+        "tier": tier,
+        "label": choice["label"],
+        "product": choice["product"],
+        "hex": list(hex_ or []),
+        "started": now,
+        "until": now + minutes * 60,
+        "next_at": now + cat.interval(tier),
+        "made": 0,
+        "tries": 0,
+        "xp": 0,
+        "gold": 0,
+        "status": "active",
+        "reason": "",
+    }
+    return sheet["training"]
+
+
+def stop(sheet: dict[str, Any], reason: str = "You stop.") -> bool:
+    t = sheet.get("training")
+    if not t or t.get("status") != "active":
+        return False
+    t["status"] = "stopped"
+    t["reason"] = reason
+    return True
+
+
+def active(sheet: dict[str, Any]) -> bool:
+    return (sheet.get("training") or {}).get("status") == "active"
+
+
+def advance(store: Any, sheet: dict[str, Any], now: float | None = None, rng: random.Random | None = None) -> list[dict[str, Any]]:
+    """Settle every try due up to ``now``. Returns what happened worth telling the player:
+    level-ups, and why training stopped."""
+    t = sheet.get("training")
+    if not t or t.get("status") != "active":
+        return []
+    now = now or time.time()
+    rng = rng or random.Random()
+    s = cat.skill(store, t["skill"])
+    tier = int(t["tier"])
+    pace = cat.pace(store)
+    events: list[dict[str, Any]] = []
+    xp_map = sheet.setdefault("skill_xp", {})
+    while t["status"] == "active" and t["next_at"] <= min(now, t["until"]):
+        t["tries"] += 1
+        before = cat.level_for(xp_map.get(s["id"], 0))
+        if rng.random() < INTERRUPT_ODDS:
+            stop(sheet, "Something stirs nearby, and you stop to look.")
+            break
+        if rng.random() < cat.success_chance(before, tier):
+            if s["group"] == "gathering":
+                if not _fits(sheet, t["product"]):
+                    stop(sheet, "Your pack is full.")
+                    break
+                itm.add_item(sheet, material_item(store, s, tier))
+                t["made"] += 1
+            elif s["id"] == "thieving":
+                coins = rng.randint(1, 3) * cat.TIER_PRICE[tier]
+                sheet["gold"] = int(sheet.get("gold", 0)) + coins
+                t["gold"] += coins
+                t["made"] += 1
+            else:
+                t["made"] += 1
+            gain = cat.TIER_XP[tier] * pace
+            xp_map[s["id"]] = xp_map.get(s["id"], 0) + gain
+            t["xp"] += gain
+            after = cat.level_for(xp_map[s["id"]])
+            if after > before:
+                events.append({"type": "level", "skill": s["id"], "name": s["name"], "level": after})
+        elif s["id"] == "thieving" and rng.random() < CAUGHT_ODDS:
+            stop(sheet, "A hand closes on your wrist: you're caught, and the town won't forget it.")
+            events.append({"type": "caught", "skill": s["id"]})
+            break
+        t["next_at"] += cat.interval(tier)
+    if t["status"] == "active" and t["next_at"] > t["until"]:
+        stop(sheet, "You finish what you set out to do.")
+    if t["status"] == "stopped":
+        events.append({"type": "stopped", "reason": t["reason"], "made": t["made"], "xp": round(t["xp"])})
+    return events
+
+
+def summary(store: Any, sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"id": s["id"], "name": s["name"], "group": s["group"], "text": s["text"],
+         "trainable": s["group"] != "making", **cat.progress(xp_of(sheet, s["id"]))}
+        for s in cat.skills(store)
+    ]  # fmt: skip
+
+
+def total_level(sheet: dict[str, Any]) -> int:
+    return sum(level_of(sheet, sid) for sid in cat.SKILL_IDS)
+
+
+def agility_factor(level: int) -> float:
+    """Rough country costs less to cross as Agility grows: up to 30% less at 99."""
+    return 1.0 - 0.3 * (max(1, level) - 1) / (cat.MAX_LEVEL - 1)

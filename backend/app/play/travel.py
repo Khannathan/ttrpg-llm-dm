@@ -40,9 +40,10 @@ class Route:
 class Terrain:
     """The stored map, indexed for routing."""
 
-    def __init__(self, map_data: dict[str, Any], size: dict[str, int]):
+    def __init__(self, map_data: dict[str, Any], size: dict[str, int], rough: float = 1.0):
         self.cols, self.rows = size["cols"], size["rows"]
         self.cells = {(h["col"], h["row"]): h for h in map_data["hexes"]}
+        self.rough = rough  # below 1: nimble travellers (Agility) cross rough country faster
 
     def step_cost(self, h: tuple[int, int]) -> float | None:
         cell = self.cells.get(h)
@@ -51,7 +52,9 @@ class Terrain:
         base = TERRAIN_COST.get(cell["terrain"])
         if base is None:
             return None
-        return ROAD_COST if cell["road"] else base
+        if cell["road"]:
+            return ROAD_COST
+        return 1.0 + (base - 1.0) * self.rough if base > 1.0 else base
 
     def route(self, start: tuple[int, int], goal: tuple[int, int]) -> Route | None:
         if start == goal or self.step_cost(goal) is None:

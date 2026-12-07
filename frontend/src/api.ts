@@ -44,6 +44,8 @@ export interface WorldSettings {
   seed: number | null;
   world_pace?: WorldPace;
   offscreen_fall?: boolean;
+  skills?: "standard" | "generated";
+  skill_pace?: number;
 }
 
 export interface Overview {
@@ -483,7 +485,7 @@ export interface PartyRoster {
   gathering?: Gathering | null;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill";
 
 export interface PlayMessage {
   id: number;
@@ -992,7 +994,92 @@ export const api = {
   settings: () => call<AppSettings>("/api/settings"),
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
   llmStatus: () => call<LLMStatus>("/api/llm/status"),
+  skills: (worldId: string) => call<SkillsView>(`/api/worlds/${worldId}/skills`),
+  train: (worldId: string, skill: string, tier: number, minutes: number) =>
+    call<SkillsView>(`/api/worlds/${worldId}/skills/train`, { method: "POST", body: JSON.stringify({ skill, tier, minutes }) }),
+  stopTraining: (worldId: string) => call<SkillsView>(`/api/worlds/${worldId}/skills/stop`, { method: "POST" }),
+  bank: (worldId: string, way: "deposit" | "withdraw", itemId: string, qty?: number) =>
+    call<SkillsView>(`/api/worlds/${worldId}/skills/bank/${way}`, { method: "POST", body: JSON.stringify({ item_id: itemId, qty: qty ?? null }) }),
+  spots: (worldId: string, col: number, row: number) =>
+    call<Spot[]>(`/api/worlds/${worldId}/skills/spots?col=${col}&row=${row}`),
+  nameMaterials: (worldId: string) => call<{ materials: Record<string, string[]> }>(`/api/worlds/${worldId}/skills/materials`, { method: "POST" }),
 };
+
+/** One of the twelve skills, as a hero has it: see app/skills/. */
+export interface SkillLevel {
+  id: string;
+  name: string;
+  group: "gathering" | "making" | "other";
+  text: string;
+  trainable: boolean;
+  level: number;
+  xp: number;
+  next_xp: number;
+  pct: number;
+}
+
+export interface Training {
+  skill: string;
+  tier: number;
+  label: string;
+  product: string;
+  started: number;
+  until: number;
+  next_at: number;
+  made: number;
+  tries: number;
+  xp: number;
+  gold: number;
+  status: "active" | "stopped";
+  reason: string;
+}
+
+export interface SkillOption {
+  skill: string;
+  skill_name: string;
+  tier: number;
+  label: string;
+  product: string;
+  need: number;
+  ok: boolean;
+  why: string;
+  seconds: number;
+  xp: number;
+  chance: number;
+}
+
+export interface BankItem {
+  id: string;
+  kind: string;
+  name: string;
+  qty: number;
+  price?: number;
+}
+
+export interface SkillsView {
+  hero: { id: string; name: string };
+  skills: SkillLevel[];
+  total_level: number;
+  training: Training | null;
+  here: SkillOption[];
+  fighting: boolean;
+  started: boolean;
+  pack: { used: number; slots: number };
+  inventory: BankItem[];
+  bank: { open: boolean; town: string | null; items: BankItem[] };
+  materials_named: boolean;
+  pace: number;
+  now: number;
+}
+
+export interface Spot {
+  skill: string;
+  name: string;
+  tier: number;
+  spot: string;
+  best: string;
+  need: number;
+}
 
 // ---- accounts: logging in, invites and players ------------------------------------
 
@@ -1052,7 +1139,7 @@ export const accounts = {
 
 /** What other players' actions sent: see app/events.py. */
 export interface WorldEvent {
-  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock" | "gather" | "party";
+  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock" | "gather" | "party" | "skills";
   clock?: WorldClock;
   gathering?: Gathering | null;
   invited?: string;
@@ -1068,13 +1155,14 @@ export interface WorldEvent {
   label?: string;
   waiting?: number;
   here?: string[];
+  events?: { type: string; name?: string; level?: number; reason?: string }[];
 }
 
 /** Listen to a world's live events. Returns a function that stops listening. */
 export function listen(worldId: string, onEvent: (e: WorldEvent) => void): () => void {
   if (typeof EventSource === "undefined") return () => {};
   const source = new EventSource(`/api/worlds/${worldId}/events`);
-  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue", "clock", "gather", "party"];
+  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue", "clock", "gather", "party", "skills"];
   const handler = (m: MessageEvent) => {
     try {
       onEvent(JSON.parse(m.data));

@@ -40,6 +40,7 @@ STEPS: list[tuple[str, str]] = [
     ("points", "Hiding ruins and dungeons"),
     ("npcs", "Populating with characters"),
     ("opening", "Writing the opening"),
+    ("materials", "Naming materials and trades"),
     ("map", "Drawing the hex map"),
     ("codex", "Writing the lore codex"),
 ]
@@ -187,6 +188,10 @@ class WorldGenerator:
                 ),
             )
             await self._progress("opening", "done")
+
+            await self._progress("materials", "running")
+            await name_materials(self.llm, self.store, s, st)
+            await self._progress("materials", "done")
 
             await self._progress("map", "running")
             ids = self.assemble()
@@ -441,3 +446,35 @@ class WorldGenerator:
         from app.worldgen.codex import build_codex
 
         build_codex(self.store)
+
+
+async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None) -> None:
+    """The materials step: the world's metals, woods, fish, herbs and game in six tiers, and
+    with the "generated" skills option, the world's own names for the twelve skills.
+    Code gives every material its numbers. Also run later for worlds made before skills."""
+
+    async def ask(key: str, schema: type[BaseModel], task: str) -> dict[str, Any]:
+        cached = store.get_meta(f"gen:{key}")
+        if cached is not None:
+            return cached
+        brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
+        messages = [
+            {"role": "system", "content": prompts.system_prompt(settings)},
+            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{task}"},
+        ]
+        data = (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
+        store.set_meta(f"gen:{key}", data)
+        return data
+
+    mats = await ask("materials", schemas.MaterialList, prompts.materials_task())
+    store.set_world_meta("materials", {k: v for k, v in mats.items() if isinstance(v, list)})
+    if settings.skills == "generated":
+        names = await ask("skill_names", schemas.SkillNames, prompts.skills_task())
+        store.set_world_meta("skill_names", [{"id": x["slot"], "name": x["name"], "text": x["text"]} for x in names["skills"]])
+
+
+def _brief_from_codex(store: WorldStore) -> str:
+    """For a world made before this step: its overview and regions, from what's stored."""
+    ov = store.get_world_meta("overview") or {}
+    regions = "; ".join(f"{e['name']} ({e['data'].get('biome', '')})" for e in store.list_entities("region"))
+    return f"WORLD: {ov.get('name', '')} - {ov.get('tagline', '')}\n{(ov.get('premise') or '')[:600]}\nREGIONS: {regions}"
