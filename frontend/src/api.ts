@@ -600,6 +600,53 @@ export interface LinkIssue {
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
+// ---- a class's ability book ------------------------------------------------------
+
+/** One ability as the book shows and edits it. Numbers come back in ``summary``. */
+export interface BookAbility {
+  id?: string;
+  name: string;
+  level: number;
+  kind?: "spell" | "technique";
+  effect: Power["effect"];
+  tier: number;
+  area: boolean;
+  condition: string | null;
+  description: string;
+  summary?: string;
+}
+
+export interface AbilityBook {
+  class: { id: string; name: string; role: string; key_ability: string };
+  generated: boolean;
+  ruleset: string;
+  hero_level: number | null;
+  abilities: BookAbility[];
+  limits: {
+    max_tier: Record<string, number>;
+    effects: Power["effect"][];
+    area_effects: string[];
+    conditions: string[];
+    condition_effects: string[];
+    max_abilities: number;
+    full_caster: boolean;
+  };
+}
+
+const bookUrl = (w: string, classId: string) => `/api/worlds/${w}/classes/${encodeURIComponent(classId)}/abilities`;
+
+export const abilityBook = {
+  get: (w: string, classId: string, characterId?: string) =>
+    call<AbilityBook>(bookUrl(w, classId) + (characterId ? `?character_id=${encodeURIComponent(characterId)}` : "")),
+  generate: (w: string, classId: string) => call<AbilityBook>(bookUrl(w, classId) + "/generate", { method: "POST" }),
+  check: (w: string, classId: string, abilities: BookAbility[]) =>
+    call<{ abilities: BookAbility[] }>(bookUrl(w, classId) + "/check", { method: "POST", ...json({ abilities }) }),
+  save: (w: string, classId: string, abilities: BookAbility[]) =>
+    call<AbilityBook>(bookUrl(w, classId), { method: "PUT", ...json({ abilities }) }),
+  draft: (w: string, classId: string, guidance: string) =>
+    call<{ abilities: BookAbility[] }>(bookUrl(w, classId) + "/draft", { method: "POST", ...json({ guidance }) }),
+};
+
 export const editor = {
   schema: () => call<EditorSchema>("/api/editor/schema"),
   update: (w: string, id: string, form: Record<string, unknown>) =>
