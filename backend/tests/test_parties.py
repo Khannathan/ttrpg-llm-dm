@@ -1,8 +1,16 @@
 """Parties: friends' heroes banding together on one tile, sharing one story and one DM."""
 
-from app.play import parties
+import pytest
+
+from app.play import parties, session
 from tests.test_adventures import _friend_with_hero
 from tests.test_play import far_hex, game, quiet_turn  # noqa: F401  (the fixture)
+
+
+@pytest.fixture(autouse=True)
+def _no_ambushes(monkeypatch):
+    """Journeys here are uneventful: a random ambush would put the party in a fight."""
+    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
 
 
 def _together(client, wid, pc, dm):
