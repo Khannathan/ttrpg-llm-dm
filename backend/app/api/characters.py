@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from app.api.access import current_account
 from app.api.lore import _ready
 from app.api.worlds import _open, _state
 from app.characters.backstory import BackstoryDraft, BackstoryRequest, draft_backstory
@@ -152,6 +153,9 @@ async def create_character(
     }
     starting_kit(data)
     await setup_powers(_state(request).llm, store, data)  # writes the class's spells the first time
+    account = current_account(request)
+    if account:
+        data["account_id"] = account["id"]
     character_id = store.put_character(choices.name.strip(), data, owner="player")
     if choices.roll_id:
         store.delete_meta_prefix(f"roll:{choices.roll_id}")
@@ -163,7 +167,32 @@ async def create_character(
 
 @router.get("/worlds/{world_id}/characters")
 def list_characters(world_id: str, request: Request) -> list[dict[str, Any]]:
-    return _open(request, world_id).list_characters()
+    return _with_players(request, _open(request, world_id).list_characters())
+
+
+def _with_players(request: Request, characters: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Name who plays each hero. Heroes made before accounts belong to the host."""
+    accounts = _state(request).accounts
+    host = accounts.host()
+    names = accounts.names([c.get("account_id") or "" for c in characters])
+    account = current_account(request)
+    out = []
+    for c in characters:
+        if c["owner"] == "player":
+            owner_id = c.get("account_id") or host["id"]
+            c = {**c, "account_id": owner_id, "player_name": names.get(owner_id, host["name"]),
+                 "mine": bool(account and account["id"] == owner_id)}
+        out.append(c)
+    return out
+
+
+def may_play(request: Request, character: dict[str, Any]) -> bool:
+    """Whose hero is this? The host may act for anyone's; a player only for their own."""
+    account = current_account(request)
+    if account is None or account["role"] == "host":
+        return True
+    host_id = _state(request).accounts.host()["id"]
+    return (character.get("account_id") or host_id) == account["id"]
 
 
 @router.get("/worlds/{world_id}/characters/{character_id}")
@@ -177,7 +206,10 @@ def get_character(world_id: str, character_id: str, request: Request) -> dict[st
 @router.delete("/worlds/{world_id}/characters/{character_id}", status_code=204)
 def delete_character(world_id: str, character_id: str, request: Request) -> None:
     store = _open(request, world_id)
-    if not store.get_character(character_id):
+    character = store.get_character(character_id)
+    if not character:
         raise HTTPException(404, "No such character")
+    if not may_play(request, character):
+        raise HTTPException(403, "That hero belongs to another player")
     store.delete_character(character_id)
     store.log_event("character_deleted", {"character_id": character_id})

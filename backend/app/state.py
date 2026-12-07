@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from app.accounts import AccountStore
 from app.config import SettingsStore, data_dir
+from app.events import EventHub
 from app.jobs import JobManager
 from app.llm import make_llm_service
 from app.storage.world_store import WorldRegistry
@@ -17,6 +19,8 @@ class AppState:
     worlds: WorldRegistry
     jobs: JobManager
     llm: Any
+    accounts: AccountStore
+    events: EventHub
 
     @classmethod
     def create(cls) -> "AppState":
@@ -26,6 +30,8 @@ class AppState:
             worlds=WorldRegistry(data_dir() / "worlds"),
             jobs=JobManager(),
             llm=make_llm_service(settings.get().llm),
+            accounts=AccountStore(data_dir() / "accounts.db"),
+            events=EventHub(),
         )
 
     async def reload_llm(self) -> None:

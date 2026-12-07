@@ -107,6 +107,34 @@ and the finished steps are kept: `cli generate --resume <world-id>` or
 Add `--fake` to any CLI command (or set `TTRPG_FAKE_LLM=1`) to use a built-in stand-in
 model that needs no LM Studio. Its worlds are gibberish, but every feature works.
 
+## Play with friends
+
+Friends play in your worlds from their own browsers. Your PC runs everything (the game
+and LM Studio); they need neither. When your PC is off, the world sleeps.
+
+1. Install [Tailscale](https://tailscale.com/download) on your PC and sign in. Each friend
+   installs it too, and you invite them to your tailnet from the Tailscale admin page
+   (or share this one machine with them).
+2. Start the game with **`host.bat`** instead of `start.bat`. It prints the address your
+   friends use, such as `http://100.101.102.103:8000`.
+3. Open a world, go to its **Players** tab and press **Make an invite code**. Send the
+   code, or the join link next to it. Each code works once and lasts 7 days.
+4. Your friend opens the link, picks a name and password, and makes a hero.
+
+On your own PC you're the **host** and never need to log in. Only the host can create,
+edit, export or delete worlds, change settings, invite people, and use saves and rewind.
+Players can make heroes, play, and add to the codex (and edit what they wrote).
+
+Up to 4 people can be online at once, you included. **Settings → Playing with friends**
+changes that, and has an experimental switch to lift the limit for testing (every extra
+player makes the DM slower). Only this PC and Tailscale addresses can reach the game,
+even though `host.bat` listens on every network; a setting lets in your home network too.
+While the DM answers one player, the others see "The DM is answering Mira…" and the
+narration as it's written; anything they send waits its turn.
+
+For now everyone in a world shares one adventure (the next stage gives each player their
+own). See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
+
 ## World settings
 
 | Setting | Options |

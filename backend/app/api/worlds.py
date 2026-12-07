@@ -73,7 +73,14 @@ def get_job(job_id: str, request: Request) -> dict[str, Any]:
 
 @router.get("/worlds")
 def list_worlds(request: Request) -> list[dict[str, Any]]:
-    return _state(request).worlds.list()
+    """Every world for the host; for a player, the worlds they were invited to."""
+    state = _state(request)
+    worlds = state.worlds.list()
+    account = getattr(request.state, "account", None)
+    if account and account["role"] != "host":
+        mine = state.accounts.worlds_of(account["id"])
+        worlds = [w for w in worlds if w["id"] in mine]
+    return worlds
 
 
 @router.get("/worlds/{world_id}")
@@ -102,6 +109,7 @@ def delete_world(world_id: str, request: Request) -> None:
     if _state(request).jobs.active_for(world_id):
         raise HTTPException(409, "This world is still generating")
     _state(request).worlds.delete(world_id)
+    _state(request).accounts.forget_world(world_id)
 
 
 @router.get("/worlds/{world_id}/map")

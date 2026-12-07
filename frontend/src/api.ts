@@ -329,6 +329,9 @@ export interface CompanionInfo {
 export interface Character {
   id: string;
   owner: string;
+  account_id?: string;
+  player_name?: string;
+  mine?: boolean;
   name: string;
   pronouns: string;
   alignment: string;
@@ -560,7 +563,16 @@ export interface ModelProfile {
   reasoning: Reasoning;
 }
 
+export interface ServerSettings {
+  max_players: number;
+  lift_cap: boolean;
+  local_is_host: boolean;
+  allow_lan: boolean;
+  invite_days: number;
+}
+
 export interface AppSettings {
+  server: ServerSettings;
   llm: {
     base_url: string;
     api_token: string | null;
@@ -604,6 +616,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     let message = `${resp.status} ${resp.statusText}`;
     try {
       const body = await resp.json();
+      // Signed out, or the server filled up: let the app show the login page.
+      if (body.code === "login" || body.code === "full") window.dispatchEvent(new CustomEvent("auth-changed"));
       if (typeof body.detail === "string") message = body.detail;
       else if (Array.isArray(body.detail)) message = body.detail.map((d: { msg: string }) => d.msg).join("; ");
     } catch {
@@ -896,3 +910,88 @@ export const api = {
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
   llmStatus: () => call<LLMStatus>("/api/llm/status"),
 };
+
+// ---- accounts: logging in, invites and players ------------------------------------
+
+export interface Account {
+  id: string;
+  name: string;
+  role: "host" | "player";
+  has_password: boolean;
+  online: boolean;
+  last_seen: number | null;
+}
+
+export interface Me {
+  account: Account | null;
+  local: boolean;
+  server: { max_players: number | null; online: { id: string; name: string }[]; share_url: string | null };
+}
+
+export interface Invite {
+  code: string;
+  world_id: string;
+  created_at: number;
+  expires_at: number;
+  used_by: string | null;
+  used_by_name: string | null;
+  used_at: number | null;
+  expired: boolean;
+}
+
+export interface Member extends Account {
+  joined_at: number | null;
+  here: boolean;
+  characters: string[];
+}
+
+export const accounts = {
+  me: () => call<Me>("/api/auth/me"),
+  login: (name: string, password: string) =>
+    call<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ name, password }) }),
+  logout: () => call<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  peekInvite: (code: string) =>
+    call<{ world_id: string; world_name: string; tagline: string }>("/api/auth/invite", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  join: (code: string, name: string, password: string) =>
+    call<Me & { world_id: string }>("/api/auth/join", { method: "POST", body: JSON.stringify({ code, name, password }) }),
+  redeem: (code: string) => call<{ world_id: string }>("/api/auth/redeem", { method: "POST", body: JSON.stringify({ code }) }),
+  edit: (changes: { name?: string; password?: string; current_password?: string }) =>
+    call<Me>("/api/auth/me", { method: "PATCH", body: JSON.stringify(changes) }),
+  members: (worldId: string) => call<{ members: Member[]; invites: Invite[] }>(`/api/worlds/${worldId}/members`),
+  invite: (worldId: string) => call<Invite>(`/api/worlds/${worldId}/invites`, { method: "POST" }),
+  revoke: (worldId: string, code: string) => call<void>(`/api/worlds/${worldId}/invites/${code}`, { method: "DELETE" }),
+  remove: (worldId: string, accountId: string) =>
+    call<void>(`/api/worlds/${worldId}/members/${accountId}`, { method: "DELETE" }),
+};
+
+/** What other players' actions sent: see app/events.py. */
+export interface WorldEvent {
+  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue";
+  at: number;
+  who?: string;
+  by?: string;
+  area?: string;
+  text?: string;
+  label?: string;
+  waiting?: number;
+  here?: string[];
+}
+
+/** Listen to a world's live events. Returns a function that stops listening. */
+export function listen(worldId: string, onEvent: (e: WorldEvent) => void): () => void {
+  if (typeof EventSource === "undefined") return () => {};
+  const source = new EventSource(`/api/worlds/${worldId}/events`);
+  const kinds: WorldEvent["kind"][] = ["hello", "changed", "presence", "busy", "live", "idle", "queue"];
+  const handler = (m: MessageEvent) => {
+    try {
+      onEvent(JSON.parse(m.data));
+    } catch {
+      /* ignore a garbled event */
+    }
+  };
+  kinds.forEach((k) => source.addEventListener(k, handler as EventListener));
+  return () => source.close();
+}

@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import characters, classes, editor, lore, play, saves, system, worlds
+from app.api import access, auth, characters, classes, editor, lore, play, saves, system, worlds
 from app.config import REPO_ROOT
 from app.state import AppState
 
@@ -29,6 +29,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="TTRPG LLM DM", version="0.5.0", lifespan=lifespan)
+app.middleware("http")(access.middleware)
+app.include_router(auth.router)
 app.include_router(system.router)
 app.include_router(worlds.router)
 app.include_router(lore.router)

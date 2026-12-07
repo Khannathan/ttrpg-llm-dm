@@ -100,7 +100,12 @@ export function Settings() {
   const llm = s.llm;
   const setLlm = (patch: Partial<AppSettings["llm"]>) => {
     setSaved(false);
-    setS({ llm: { ...llm, ...patch } });
+    setS({ ...s, llm: { ...llm, ...patch } });
+  };
+  const server = s.server;
+  const setServer = (patch: Partial<AppSettings["server"]>) => {
+    setSaved(false);
+    setS({ ...s, server: { ...server, ...patch } });
   };
 
   const save = async (e: React.FormEvent) => {
@@ -164,6 +169,41 @@ export function Settings() {
           <label className="choice-line">
             <input type="checkbox" checked={llm.fake} onChange={(e) => setLlm({ fake: e.target.checked })} /> Use the built-in test model
             instead of LM Studio (worlds will be nonsense)
+          </label>
+          <h2>Playing with friends</h2>
+          <p className="hint">
+            Friends join over Tailscale with an invite code from a world's Players tab. Start the game with host.bat so they can reach it.
+          </p>
+          <div className="field">
+            <label htmlFor="max-players">Players online at once (you included)</label>
+            <input
+              id="max-players"
+              type="number"
+              min={1}
+              max={16}
+              value={server.max_players}
+              disabled={server.lift_cap}
+              onChange={(e) => setServer({ max_players: Math.max(1, Math.min(16, Number(e.target.value) || 1)) })}
+            />
+          </div>
+          <label className="choice-line">
+            <input type="checkbox" checked={server.lift_cap} onChange={(e) => setServer({ lift_cap: e.target.checked })} /> Experimental: no limit on
+            players. Every extra player makes the DM slower for everyone.
+          </label>
+          <div className="field">
+            <label htmlFor="invite-days">Invite codes last (days)</label>
+            <input
+              id="invite-days"
+              type="number"
+              min={1}
+              max={90}
+              value={server.invite_days}
+              onChange={(e) => setServer({ invite_days: Math.max(1, Math.min(90, Number(e.target.value) || 7)) })}
+            />
+          </div>
+          <label className="choice-line">
+            <input type="checkbox" checked={server.allow_lan} onChange={(e) => setServer({ allow_lan: e.target.checked })} /> Also let in people on
+            my home network (not just Tailscale)
           </label>
           {error && <div className="error">{error}</div>}
           <div>

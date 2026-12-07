@@ -442,3 +442,23 @@ Version 2 stages (plan approved December 2026), one pull request each:
    imports it as a new world, and lets the world pace settings change after creation.
 
 Later: image generation and multiplayer.
+
+## Accounts and playing with friends
+
+- `app/accounts.py` keeps accounts, sessions, invite codes and world memberships in
+  `data/accounts.db`. Passwords use stdlib scrypt; session tokens are stored as SHA-256.
+- `app/api/access.py` is one middleware in front of every route. It refuses any peer that
+  isn't loopback or Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48; home network with
+  `server.allow_lan`), resolves the account from the `ttrpg_session` cookie, treats a
+  request from this PC as the host (`server.local_is_host`, never through a proxy), enforces
+  the online cap, refuses host-only routes (`rule_for`) and hides worlds a player wasn't
+  invited to. After a successful write to a world it publishes `changed`.
+- Finer ownership is in the routes: a character's `account_id` (older heroes belong to the
+  host) decides who may start an adventure with it or delete it; `meta.lore_authors`
+  decides who may edit a player's codex entry.
+- `app/events.py` is an in-process pub/sub with one queue per browser, served as
+  server-sent events at `GET /api/worlds/{id}/events`: `busy`/`live`/`idle` while the DM
+  answers someone, `queue`, `changed`, `presence`.
+- Play requests for one world queue behind a lock (`api/play.py _run`) instead of being
+  refused, up to 8 waiting. World databases use WAL so reads don't block on a write.
+- `host.bat` binds 0.0.0.0 and sets `TTRPG_SHARE_URL` to the Tailscale address for join links.
