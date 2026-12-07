@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from app.play.quests import markers as quest_markers
 from app.jobs import Job
 from app.storage.world_store import WorldStore
 from app.worldgen.hexmap import REVEAL_RADIUS, reveal_around
@@ -125,6 +126,7 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
         "regions": regions,
         "party": party,
         "revealed": revealed or [],
+        "quests": quest_markers(store),
     }
 
 

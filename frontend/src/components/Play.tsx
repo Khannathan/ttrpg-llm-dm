@@ -202,7 +202,14 @@ export function Play({ worldId }: { worldId: string }) {
         )}
         {panel === "quests" && (
           <div className="story-log">
-            <QuestLog quests={state.quests ?? []} busy={!!busy} onAct={questAct} onClose={() => setPanel("story")} />
+            <QuestLog
+              worldId={worldId}
+              quests={state.quests ?? []}
+              busy={!!busy}
+              onAct={questAct}
+              onPin={(q, placeId) => run("Moving the marker…", () => api.questMarker(worldId, q.id, placeId))}
+              onClose={() => setPanel("story")}
+            />
           </div>
         )}
         {panel === "standing" && (
