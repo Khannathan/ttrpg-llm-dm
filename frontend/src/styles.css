@@ -3330,3 +3330,66 @@ button.combatant[aria-pressed="true"] {
   align-items: center;
   padding: 0.25rem 0;
 }
+
+/* ---- card fights: a hero's deck ---- */
+.card-grid {
+  list-style: none;
+  padding: 0.8rem 0 0 0.6rem;
+  margin: 0.25rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+.game-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-height: 11rem;
+  padding: 0.7rem 0.65rem 0.6rem;
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--brass-dim);
+  border-radius: 6px;
+  font-size: var(--t-sm);
+}
+.game-card.type-attack { border-top-color: var(--seal); }
+.game-card.type-guard { border-top-color: #6f9a8c; }
+.game-card.type-spell { border-top-color: #8c7fc0; }
+.game-card.type-technique { border-top-color: var(--brass); }
+.game-card.type-junk { border-top-color: var(--line); opacity: 0.8; }
+.game-card.left-out { opacity: 0.45; }
+.card-cost {
+  position: absolute;
+  top: -0.7rem;
+  left: -0.5rem;
+  width: 1.7rem;
+  height: 1.7rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--table);
+  border: 2px solid var(--brass);
+  color: var(--brass);
+  font-weight: 700;
+}
+.card-name {
+  font-family: var(--serif);
+  font-size: 1rem;
+  color: var(--ink);
+  line-height: 1.15;
+  padding-left: 0.6rem;
+}
+.card-type {
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.card-text { color: var(--ink); }
+.card-flavour {
+  margin-top: auto;
+  color: var(--ink-dim);
+  font-style: italic;
+  font-size: 0.8rem;
+}

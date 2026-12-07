@@ -37,6 +37,29 @@ def modifier(score: int) -> int:
     return (score - 10) // 2
 
 
+# Card fights count hit points four times finer (a card's blow is a tenth of a hero's HP).
+# A sheet records its scale; every gain or heal outside a fight is multiplied by it.
+CARD_HP_SCALE = 4
+
+
+def hp_scale(sheet: dict[str, Any]) -> int:
+    """1 for classic sheets, CARD_HP_SCALE once a world plays card fights."""
+    return max(1, int(sheet.get("hp_scale") or 1))
+
+
+def set_hp_scale(sheet: dict[str, Any], scale: int) -> bool:
+    """Move a sheet to another HP scale, keeping the same share of health. Returns True if
+    anything changed. Safe to call twice."""
+    old = hp_scale(sheet)
+    if old == scale:
+        return False
+    sheet["max_hp"] = max(1, round(int(sheet["max_hp"]) * scale / old))
+    hp = int(sheet.get("hp", 0))
+    sheet["hp"] = 0 if hp <= 0 else max(1, min(sheet["max_hp"], round(hp * scale / old)))
+    sheet["hp_scale"] = scale
+    return True
+
+
 class CharacterChoices(BaseModel):
     """Everything the player picks in the creator."""
 

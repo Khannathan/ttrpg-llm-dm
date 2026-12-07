@@ -218,6 +218,18 @@ def get_character(world_id: str, character_id: str, request: Request) -> dict[st
     return {**character, "leveling": status(character)}
 
 
+@router.get("/worlds/{world_id}/characters/{character_id}/deck")
+def get_deck(world_id: str, character_id: str, request: Request) -> dict[str, Any]:
+    """The hero's cards for card fights: what their gear, role and abilities give, each with
+    its rules text. Read-only for now; building a deck comes later."""
+    from app.play.cards import decks
+
+    character = _open(request, world_id).get_character(character_id)
+    if not character:
+        raise HTTPException(404, "No such character")
+    return decks.deck_view(character)
+
+
 @router.delete("/worlds/{world_id}/characters/{character_id}", status_code=204)
 def delete_character(world_id: str, character_id: str, request: Request) -> None:
     store = _open(request, world_id)

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Character } from "../api";
 import { Markdown } from "../md";
 import { AbilityBook } from "./AbilityBook";
+import { Deck } from "./Deck";
 import { PowerList } from "./Powers";
 import { go } from "../router";
 import { ABILITY_NAMES, signed } from "../rules";
@@ -142,6 +143,10 @@ function CharacterSheet({ worldId, id }: { worldId: string; id: string }) {
             <details className="book-fold">
               <summary>All {pc.class.name} abilities, locked ones too</summary>
               <AbilityBook worldId={worldId} classId={pc.class.id} characterId={pc.id} onSaved={() => api.character(worldId, id).then(setPc)} />
+            </details>
+            <details className="book-fold">
+              <summary>Card deck (for card fights, coming soon)</summary>
+              <Deck worldId={worldId} characterId={pc.id} />
             </details>
             <h3>Features and traits</h3>
             {pc.features.map((f) => (

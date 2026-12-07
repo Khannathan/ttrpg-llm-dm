@@ -688,3 +688,14 @@ migration stage; Guard and healing are scaled to the hero's own HP (`scale_defen
 
 Tests: `tests/test_cards.py` (rules), `tests/card_balance.py` + `tests/test_card_balance.py`
 (simulator windows by role, level, difficulty, empty pool and party size).
+
+Stage 2 (decks from characters): sheets carry `hp_scale` (`rules.character.hp_scale`,
+`set_hp_scale`; `CARD_HP_SCALE` 4). Level-up gains and previews, short rests, potions and
+food, and healing abilities outside fights multiply by it (messages show "×4"). No world is
+switched yet: stage 3 adds the per-world Combat setting, and `decks.convert(sheet)` moves a
+hero onto the card scale (same share of health; the fallen stay at 0). `decks.given(sheet)`
+rebuilds the cards gear, role and known abilities give, each with a stable `id`
+("key@source#n"); `sheet["deck"]` holds `earned` cards (how they're earned is still open) and
+`left_out` ids; `build_deck` is the active deck (12-25 cards). `catalog.card_text` writes a
+card's rules in words. `GET /api/worlds/{w}/characters/{id}/deck` (`deck_view`) feeds the
+read-only Deck section on the character sheet (`Deck.tsx`).
