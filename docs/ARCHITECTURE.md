@@ -31,6 +31,7 @@ backend/app/
     dm.py              the DM's prompt, context builder, reply schema, rolling summary
     combat.py          turn-based combat: threat tiers -> stat blocks, budget, initiative, attacks
     travel.py          routes over the stored map, days on the road, encounters, fog reveal
+    narrate.py         lines the game writes itself: return trips, ordinary fight endings
     companion.py       AI companions: the DM drafts them, code builds the sheet, approval and leaving
     shop.py            settlement shops: stock by size, weekly restock, buy/sell, AI-written specials
     session.py         the play loop: act, roll, fight, travel, rest, gear, trade; codex discovery
@@ -214,14 +215,21 @@ discoveries by scanning the narration for known names.
   initiative, and runs enemy turns. The hero's attack comes from the class role until
   items arrive in stage 6. Victory gives XP; defeat leaves the hero at 1 HP and takes half
   their gold (or, with one-life permadeath, kills them and ends the story); fleeing is a d20 + Athletics/Acrobatics roll against 10 + 2 per extra foe.
-  The DM narrates the aftermath.
+  The DM narrates the aftermath only when the fight mattered: an elite or boss foe, a
+  surrender, a permadeath, or a fight tied to an active quest (its marker hex, or a foe
+  its text names). An ordinary fight ends with a stock line (`play/narrate.py`, by foe
+  kind and outcome) and no model call.
 - **Travel** (`play/travel.py`) routes with A* over the stored hexes (roads cost 0.5, plains
   1, mountains 6; 6 points a day). Each day on the road rolls for an encounter: 7% per
   point of region danger, one less on a road. An encounter stops the party there. Each
   region was generated with 2-4 foes of its own; the code picks the attackers and their
   number from those (by danger, then trimmed to the party's budget), starts the fight,
   and asks the DM only for a short `Scene` naming exactly those foes. Worlds made before
-  regional foes fall back to the DM naming them.
+  regional foes fall back to the DM naming them. Without an ambush, the DM writes a short
+  `Scene` only for the first arrival at a named place; a return trip (or a stop in open
+  country, or a town that shuts its gates) is one line from `play/narrate.py`, with no
+  model call. Places arrived at are kept in `play.visited` ("col,row"); older saves rebuild
+  it from the travel log and the start hex.
 - **Memory.** The prompt holds the rules, a world brief, the current place (its NPCs with
   their secrets marked DM-only, what's nearby), the character, the people met in play
   (from the game's records), the campaign journal, and the recent log from the last 8
