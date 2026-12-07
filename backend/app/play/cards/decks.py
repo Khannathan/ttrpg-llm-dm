@@ -67,13 +67,23 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         level=level,
         mod=key_mod(sheet),
     )
+    rec = sheet.get("deck") or {}
+    upgraded = set(rec.get("upgraded") or [])
+    removed = set(rec.get("removed") or [])
     seen: dict[str, int] = {}
+    out = []
     for c in deck:
         base = f"{c['key']}@{c.get('source') or ''}"
         seen[base] = seen.get(base, 0) + 1
-        c["id"] = f"{base}#{seen[base]}"
+        cid = f"{base}#{seen[base]}"
+        if cid in removed:
+            continue
+        if cid in upgraded:
+            c = cat.upgrade(c)
+        c["id"] = cid
         cat.scale_defense(c, factor)
-    return deck
+        out.append(c)
+    return out
 
 
 def record(sheet: dict[str, Any]) -> dict[str, Any]:
@@ -86,8 +96,15 @@ def record(sheet: dict[str, Any]) -> dict[str, Any]:
 
 def collection(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     """Every card the hero has."""
-    earned = (sheet.get("deck") or {}).get("earned") or []
-    return given(sheet) + [dict(c) for c in earned]
+    rec = sheet.get("deck") or {}
+    removed = set(rec.get("removed") or [])
+    upgraded = set(rec.get("upgraded") or [])
+    earned = [
+        cat.upgrade(dict(c)) if c.get("id") in upgraded else dict(c)
+        for c in rec.get("earned") or []
+        if c.get("id") not in removed
+    ]
+    return given(sheet) + earned
 
 
 def build_deck(sheet: dict[str, Any]) -> list[dict[str, Any]]:

@@ -3528,3 +3528,10 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .cb-party .cb-row > li { display: flex; flex-direction: column; gap: 0.3rem; }
 .cb-orders { display: flex; flex-direction: column; gap: 0.15rem; }
 .cb-orders select { font-size: var(--t-sm); }
+
+/* ---- card fights: changing the deck ---- */
+.deck-where { margin: 0.4rem 0; }
+.deck-slot { display: flex; flex-direction: column; gap: 0.35rem; }
+.deck-slot .game-card { flex: none; min-height: 9rem; }
+.deck-slot-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.deck-slot-actions .check-row { margin: 0; gap: 0.3rem; }

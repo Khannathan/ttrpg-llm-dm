@@ -569,6 +569,32 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, go, store, "A long rest")
 
 
+class DeckChange(BaseModel):
+    action: Literal["choose", "camp", "upgrade", "remove"]
+    card_id: str | None = None
+    left_out: list[str] | None = None
+
+
+@router.get("/deck")
+def deck(world_id: str, request: Request) -> dict[str, Any]:
+    """The playing hero's cards, and where they may change them."""
+    store = _ready(request, world_id)
+    try:
+        return session.deck_info(store)
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/deck")
+def change_deck(world_id: str, body: DeckChange, request: Request) -> dict[str, Any]:
+    """Choose cards (town or camp), the free camp upgrade, or a trainer's upgrade/removal."""
+    store = _ready(request, world_id)
+    try:
+        return session.deck_change(store, body.action, body.card_id, body.left_out)
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("/short-rest")
 async def short_rest(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
