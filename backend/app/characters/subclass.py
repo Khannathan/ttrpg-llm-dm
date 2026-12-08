@@ -17,6 +17,8 @@ drafts one from the companion's own character at the next long rest.
 
 from __future__ import annotations
 
+from app.llm.structured import job as llm_job
+
 import logging
 import random
 from typing import Any
@@ -153,7 +155,8 @@ async def draft(llm: LLMService, store: WorldStore, class_id: str, idea: str) ->
     klass = store.get_entity(class_id)
     if not klass or klass["kind"] != "class":
         raise SubclassError("No such class")
-    out = await llm.generate_json("dm", SubclassDraft, _messages(store, klass, idea))
+    with llm_job("drafts"):
+        out = await llm.generate_json("dm", SubclassDraft, _messages(store, klass, idea))
     role = klass["data"].get("role", "martial")
     data = out.model_dump(mode="json")
     return {

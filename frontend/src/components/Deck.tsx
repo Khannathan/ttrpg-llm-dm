@@ -1,3 +1,4 @@
+import { AsciiArt } from "./Art";
 import { useEffect, useState } from "react";
 import { api, type DeckView, type GameCard } from "../api";
 
@@ -46,6 +47,7 @@ export function Deck({ worldId, characterId }: { worldId: string; characterId: s
               {c.cost}
             </span>
             <span className="card-name">{c.name}</span>
+                  <AsciiArt rows={c.art} />
             <span className="card-type">
               {TYPE_LABEL[c.type]}
               {c.tier ? ` · tier ${c.tier}` : ""}

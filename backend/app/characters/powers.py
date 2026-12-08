@@ -7,6 +7,8 @@ world stays as fast as before and play never has to load the world-building mode
 
 from __future__ import annotations
 
+from app.llm.structured import job as llm_job
+
 import logging
 from enum import Enum
 from typing import Any
@@ -106,7 +108,8 @@ async def ensure_class_powers(llm: LLMService, store: WorldStore, class_id: str)
         return data["abilities"]
     role = data.get("role", "martial")
     try:
-        drafts = await llm.generate_json("dm", ClassAbilities, _messages(store, klass))
+        with llm_job("drafts"):
+            drafts = await llm.generate_json("dm", ClassAbilities, _messages(store, klass))
         progression = abl.build_progression(role, [a.model_dump(mode="json") for a in drafts.abilities])
     except LLMError as exc:
         log.warning("Couldn't generate abilities for %s, using defaults: %s", klass["name"], exc)

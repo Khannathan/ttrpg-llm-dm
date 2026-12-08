@@ -3650,3 +3650,29 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   display: block;
   margin: 0.4rem 0;
 }
+
+/* ---- ASCII art: one ink colour, the rarity border is the only colour ---- */
+.ascii-art {
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 9px;
+  line-height: 1.05;
+  margin: 0.3rem auto;
+  padding: 0.25rem 0.3rem;
+  color: #d8cfb6;
+  background: rgba(0, 0, 0, 0.18);
+  border-radius: 3px;
+  white-space: pre;
+  overflow: hidden;
+  width: max-content;
+  max-width: 100%;
+}
+.ascii-big {
+  font-size: 9px;
+}
+.ascii-pending {
+  color: rgba(216, 207, 182, 0.35);
+  border: 1px dashed rgba(216, 207, 182, 0.25);
+  min-width: 20ch;
+  min-height: 8.4em;
+  text-align: center;
+}

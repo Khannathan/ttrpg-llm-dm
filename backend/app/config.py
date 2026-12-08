@@ -20,6 +20,10 @@ def data_dir() -> Path:
     return path
 
 
+Thinking = Literal["model", "off", "low", "medium", "high", "on", "auto"]
+JOBS = ("worldgen", "drafts", "names", "art", "play")
+
+
 class ModelProfile(BaseModel):
     """One LM Studio model and how to call it."""
 
@@ -59,6 +63,16 @@ class LLMSettings(BaseModel):
     parallel: int = Field(1, ge=1, le=4)
     # Use the built-in fake model instead of LM Studio (for tests and offline demos).
     fake: bool = False
+    # Thinking per job, over the model's own ``reasoning``: "model" keeps the model's
+    # setting. Jobs: worldgen (world creation), drafts (classes, abilities, subclasses),
+    # names (grind spots, materials), art (card and foe pictures), play (everything live).
+    thinking: dict[str, Thinking] = Field(
+        default_factory=lambda: {"worldgen": "model", "drafts": "model", "names": "off", "art": "off", "play": "model"}
+    )
+    # Which model draws the ASCII art in the background, or "off" (library pictures only).
+    # "worldgen" is the better artist, but on one 8 GB GPU it swaps models with the DM, so
+    # it only draws once play has been quiet for a while.
+    art_model: Literal["worldgen", "dm", "off"] = "worldgen"
 
 
 class ServerSettings(BaseModel):

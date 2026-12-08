@@ -10,6 +10,9 @@ Small local models drift from the format now and then. Every structured request:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 import asyncio
 import contextvars
 import copy
@@ -18,7 +21,7 @@ import logging
 import re
 import time
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -32,6 +35,24 @@ log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 Role = Literal["worldgen", "dm"]
+
+# Which job a call is for (see LLMSettings.thinking). Unset: "worldgen" for the world
+# model's calls, "play" for the DM model's.
+LLM_JOB: ContextVar[str | None] = ContextVar("llm_job", default=None)
+
+
+@contextmanager
+def job(name: str) -> Iterator[None]:
+    """Run model calls as this job, so they use its thinking setting."""
+    token = LLM_JOB.set(name)
+    try:
+        yield
+    finally:
+        LLM_JOB.reset(token)
+
+
+def job_of(role: str) -> str:
+    return LLM_JOB.get() or ("worldgen" if role == "worldgen" else "play")
 
 
 class StructuredOutputError(LLMError):
@@ -382,9 +403,15 @@ class LMStudioService:
         # One GPU: up to ``parallel`` generations at once on the loaded model, first come first served.
         self._gpu = GpuGate(settings.parallel)
         self._loading = asyncio.Lock()
+        self.last_used = 0.0  # when anything but art last asked the model
 
     def profile(self, role: Role) -> ModelProfile:
-        return self.settings.worldgen if role == "worldgen" else self.settings.dm
+        """The role's model, with the thinking its current job asks for."""
+        base = self.settings.worldgen if role == "worldgen" else self.settings.dm
+        think = (self.settings.thinking or {}).get(job_of(role), "model")
+        if think != "model" and think != base.reasoning:
+            return base.model_copy(update={"reasoning": think})
+        return base
 
     async def aclose(self) -> None:
         await self.client.aclose()
@@ -420,6 +447,8 @@ class LMStudioService:
         (it's the endpoint that honours it), else the OpenAI-compatible one, which
         constrains the answer to ``json_schema`` itself."""
         profile = self.profile(role)
+        if job_of(role) != "art":
+            self.last_used = time.time()  # the art worker waits for the model to go quiet
         if self._native(role):
             try:
                 return await self.client.native_chat(

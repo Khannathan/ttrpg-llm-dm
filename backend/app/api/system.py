@@ -130,3 +130,72 @@ async def llm_bench(request: Request, slots: int = 4) -> dict[str, Any]:
         if r["words_per_s"] >= best["words_per_s"] * 1.15:
             best = r
     return {"rounds": rounds, "recommended": best["slots"]}
+
+
+ART_BENCH_SUBJECTS = [
+    ("card", "Strike", "Longsword: Strike. Attack: deal damage"),
+    ("card", "Brace", "Chain mail: Brace. Guard"),
+    ("card", "Searing Burst", "Spell: fire damage to a row, burning"),
+    ("card", "Mend", "Amulet: Mend. Heal yourself"),
+    ("card", "Volley", "Bow: Volley. Attack every foe"),
+    ("card", "Wrap", "Cloak: Wrap. Gain Ward"),
+    ("card", "Shield Bash", "Shield: Bash. Damage and Guard"),
+    ("card", "Spark", "Ring: Spark. Lightning damage"),
+    ("card", "Second Wind", "Heal and draw a card"),
+    ("card", "Cleave", "Battleaxe: Cleave. Damage two foes"),
+    ("foe", "Ash Wolf", "A grey wolf with smouldering fur. Snapping jaws"),
+    ("foe", "Bandit", "A thug with a club"),
+    ("foe", "Bog Crawler", "A many-legged swamp spider"),
+    ("foe", "Grave Wight", "An undead knight in rusted mail"),
+    ("foe", "Carrion Crow", "A huge black bird"),
+    ("foe", "Cave Ooze", "A creeping slime"),
+    ("foe", "Cultist", "A robed figure with a dagger"),
+    ("foe", "Boar", "A tusked wild boar"),
+    ("boss", "Old Cinderwyrm", "A huge dragon breathing fire"),
+    ("boss", "Hill Giant", "A giant with a tree-trunk club"),
+]
+
+
+@router.post("/llm/bench/art")
+async def art_bench(request: Request, n: int = 20) -> dict[str, Any]:
+    """Draw the same designs with thinking off and low, and keep whichever the checker
+    passes more often (the faster one on a tie). Saves the winner as the art job's thinking.
+    Several minutes: every drawing is a model call."""
+    from app.art import frame
+    from app.art.draw import Drawing, messages
+    from app.llm import make_llm_service
+    from app.llm.structured import job
+
+    state = _state(request)
+    settings = state.settings.get()
+    role = settings.llm.art_model if settings.llm.art_model != "off" else "worldgen"
+    subjects = [
+        {"key": f"bench:{i}", "kind": k, "name": name, "text": text}
+        for i, (k, name, text) in enumerate(ART_BENCH_SUBJECTS[: max(1, min(len(ART_BENCH_SUBJECTS), n))])
+    ]
+    results = []
+    for think in ("off", "low"):
+        trial = settings.llm.model_copy(deep=True)
+        trial.thinking = {**trial.thinking, "art": think}
+        service = make_llm_service(trial)
+        passed, failed, started = 0, 0, time.monotonic()
+        try:
+            for s in subjects:
+                width, height = frame.size_for(s["kind"])
+                try:
+                    with job("art"):
+                        out = await service.generate_json(role, Drawing, messages(s), temperature=0.7)
+                    ok = frame.clean(out.rows, width, height) is not None
+                except LLMError:
+                    ok = False
+                passed += ok
+                failed += not ok
+        finally:
+            await service.aclose()
+        seconds = round(time.monotonic() - started, 1)
+        results.append({"thinking": think, "passed": passed, "failed": failed, "seconds": seconds})
+    best = max(results, key=lambda r: (r["passed"], -r["seconds"]))
+    settings.llm.thinking = {**settings.llm.thinking, "art": best["thinking"]}
+    state.settings.save(settings)
+    await state.reload_llm()
+    return {"model": role, "results": results, "chosen": best["thinking"]}

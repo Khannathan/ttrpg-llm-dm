@@ -1,3 +1,4 @@
+import { AsciiArt } from "./Art";
 import { useEffect, useState } from "react";
 import type { CardFighter, CardFightState, CardMoveKind, CompanionOrder, GameCard, HandCard } from "../api";
 import { ResourceLine } from "./Powers";
@@ -149,6 +150,7 @@ export function CardBattle({
                     {c.cost}
                   </span>
                   <span className="card-name">{c.name}</span>
+                  <AsciiArt rows={c.art} />
                   <span className="card-type">
                     {TYPE_LABEL[c.type]}
                     {c.tier ? ` · tier ${c.tier}` : ""}
@@ -233,6 +235,7 @@ function Tile({
         {mine && <span className="muted small"> (you)</span>}
         {f.threat && f.threat !== "standard" && <span className="cb-threat">{f.threat}</span>}
       </span>
+      {f.side === "foe" && <AsciiArt rows={f.art} big={f.threat === "boss"} />}
       <span className="cb-hp" aria-label={`${f.hp} of ${f.max_hp} HP`}>
         <span className="cb-hp-fill" style={{ width: `${pct}%` }} />
         <span className="cb-hp-text num">{down ? f.out || "down" : `${f.hp}/${f.max_hp}`}</span>
