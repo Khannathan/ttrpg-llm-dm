@@ -5,7 +5,8 @@ Small local models drift from the format now and then. Every structured request:
    constrained decoding, so the reply is usually valid on the first try);
 2. pulls the JSON out of the reply even if the model wrapped it in prose or fences;
 3. validates it with Pydantic (which also clamps numbers into legal ranges);
-4. on failure, shows the model its own reply plus the error and asks again.
+4. on failure, shows the model its own reply plus the error and asks again; a reply that
+   ran out of tokens is first salvaged if it can be, else asked for afresh.
 """
 
 from __future__ import annotations
@@ -204,6 +205,84 @@ def extract_json(text: str) -> Any:
         raise json.JSONDecodeError("No JSON object found", text, 0)
     obj, _ = json.JSONDecoder().raw_decode(text[start:])
     return obj
+
+
+_RUN = 24  # the same character this many times in a row: the model is stuck in a loop
+_SENTENCE_END = re.compile(r"[.!?…]")
+
+
+def _tidy_cut_string(text: str) -> str:
+    """The end of a string value the reply broke off in: back to its last full sentence."""
+    ends = list(_SENTENCE_END.finditer(text))
+    if ends:
+        text = text[: ends[-1].end()]
+    text = text.rstrip()
+    while text.endswith("\\") and not text.endswith("\\\\"):
+        text = text[:-1]  # half an escape
+    return text
+
+
+def salvage_json(text: str) -> Any:
+    """Best effort on a reply that broke off: a model that ran out of tokens, or one stuck
+    repeating a character (Gemma once closed a string with a curly quote, so the string
+    never ended, and then wrote zeros until the limit).
+
+    Cuts the reply at the loop, ends an unfinished string at its last full sentence, and
+    closes whatever is still open. If that doesn't parse, drops back to the last complete
+    item. Raises JSONDecodeError when nothing can be saved.
+    """
+    text = strip_thinking(text)
+    start = min((i for i in (text.find("{"), text.find("[")) if i != -1), default=-1)
+    if start == -1:
+        raise json.JSONDecodeError("No JSON object found", text, 0)
+    s = text[start:]
+    stack: list[str] = []
+    commas: list[tuple[int, tuple[str, ...]]] = []
+    in_str = esc = False
+    str_start = 0
+    run_ch, run_len = "", 0
+    cut = len(s)
+    for i, ch in enumerate(s):
+        if ch.isspace():
+            run_ch, run_len = "", 0
+        elif ch == run_ch:
+            run_len += 1
+            if run_len >= _RUN:
+                cut = i - run_len + 1
+                break
+        else:
+            run_ch, run_len = ch, 1
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str, str_start = True, i
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if stack:
+                stack.pop()
+            if not stack:
+                return json.loads(s[: i + 1])
+        elif ch == ",":
+            commas.append((i, tuple(stack)))
+    if in_str:
+        head = s[: str_start + 1] + _tidy_cut_string(s[str_start + 1 : cut]) + '"'
+    else:
+        head = s[:cut].rstrip().rstrip(",")
+    candidates = [head + "".join(reversed(stack))]
+    candidates += [s[:pos] + "".join(reversed(st)) for pos, st in reversed(commas[-3:])]
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+    raise json.JSONDecodeError("The reply broke off and couldn't be repaired", s, cut)
 
 
 _THINK_BLOCKS = [
@@ -529,6 +608,15 @@ class LMStudioService:
             raise LLMError(self._empty_hint(reply, profile))
         return text
 
+    def _salvage(self, schema: type[T], text: str, json_schema: dict[str, Any]) -> T | None:
+        """The usable part of a reply that ran out of tokens, if it passes validation."""
+        try:
+            data = schema.model_validate(unwrap(salvage_json(text), json_schema))
+        except (json.JSONDecodeError, ValidationError, ValueError):
+            return None
+        log.info("%s: kept what the model wrote before it was cut off", schema.__name__)
+        return data
+
     def _empty_hint(self, reply: ChatReply, profile: ModelProfile) -> str:
         if reply.finish_reason == "length":
             return (
@@ -629,6 +717,10 @@ class LMStudioService:
                 try:
                     return schema.model_validate(unwrap(extract_json(text), json_schema))
                 except (json.JSONDecodeError, ValidationError, ValueError) as exc:
+                    if reply.finish_reason == "length":
+                        saved = self._salvage(schema, text, json_schema)
+                        if saved is not None:
+                            return saved
                     problems.append(_short_error(exc))
                     log.warning(
                         "%s attempt %d invalid: %s",
@@ -637,10 +729,21 @@ class LMStudioService:
                         _short_error(exc),
                     )
                     if reply.finish_reason == "length":
+                        # A reply that broke off isn't shown back: the model would copy it,
+                        # loop and all. Ask afresh, for a shorter answer, with more room.
                         max_tokens = min(
                             max_tokens * 2,
                             max(profile.max_tokens, profile.context_length * 3 // 4),
                         )
+                        convo = list(messages) + [
+                            {
+                                "role": "user",
+                                "content": "Your last answer was cut off before it ended. "
+                                "Write it again, keeping every text field brief, and close "
+                                "every string with a plain \" quote.",
+                            }
+                        ]
+                        continue
                     convo = list(messages) + [
                         {"role": "assistant", "content": strip_thinking(text)[:6000]},
                         {
