@@ -605,6 +605,31 @@ async def short_rest(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, go, store, "A short rest")
 
 
+@router.get("/grind")
+def grind(world_id: str, request: Request) -> dict[str, Any]:
+    """The grind spot here, the run there, and the spots the party has seen."""
+    store = _ready(request, world_id)
+    return _sync(lambda: session.grind_view(store))
+
+
+@router.post("/grind/fight")
+async def grind_fight(world_id: str, request: Request) -> dict[str, Any]:
+    """The next fight at this grind spot. No DM call, and no autosave: runs are chained."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.grind_fight(llm, dice, store), store)
+
+
+@router.post("/grind/well")
+async def grind_well(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.grind_well(store, dice)
+
+    return await _run(request, world_id, go, store)
+
+
 class PassTimeRequest(BaseModel):
     days: int = Field(ge=1, le=14)
 

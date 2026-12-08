@@ -112,8 +112,13 @@ def start_battle(
     difficulty: str = "normal",
     ambush: str | None = None,
     helpers: list[dict[str, Any]] | None = None,
+    foe_level: int | None = None,
+    foe_hp: float | None = None,
 ) -> dict[str, Any]:
     """Size the foes for the party, shuffle every deck, and begin round 1.
+
+    ``foe_level``: foes of this level whatever the party's (a grind spot), hitting as hard
+    as they would against a hero of ``foe_hp`` HP.
 
     ``helpers`` (someone a friendly faction sent) join after the foes are sized, so they
     are real help rather than a reason for more foes.
@@ -133,6 +138,10 @@ def start_battle(
         else 1.0
     )
     damage_scale = (sum(h["max_hp"] for h in party) / len(party)) / foe_.BASE_HERO_HP
+    if foe_level:
+        level = max(1, int(foe_level))
+        if foe_hp:
+            damage_scale = foe_hp / foe_.BASE_HERO_HP
     foes = [
         foe_.build(spec, f"e{i + 1}", level, damage_scale, difficulty, rng, extra)
         for i, spec in enumerate(specs)

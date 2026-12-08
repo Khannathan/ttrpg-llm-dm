@@ -798,3 +798,19 @@ of the price in gold or 1-3 materials (bars, woods or beasts by base; tier from 
 level); deck action "salvage" lets a learned card go for `CARD_GOLD`. Legendary and unique
 items bind on pickup (`item["bound"]` = hero id; trades refuse them). Shops sell common and
 uncommon only; crafted gear needs level 1 + 9 × tier.
+
+Stage 4 (grind spots): `app/play/grind.py`. `compute(store)` places 2-4 spots per region
+(danger 1: 2, 2-3: 3, 4-5: 4) on free land tiles (no settlement or site, never side by side),
+chosen by the world seed, so nothing is stored but their names (world meta `grind_spots`,
+written once by the worldgen step "grind" after the map; spots it skips, and worlds made
+before, get names from the code). Region danger sets the level band (1-10 ... 41-50) and the
+region's spots spread across it; the top one is its hardest (`hardest`, the only place a
+unique drops, `UNIQUE_CHANCE` 0.1% a fight). Recommended card power and foe damage come from
+`REF_CP` / `REF_HP`, measured on `tests/balance.py` heroes (`tests/test_grind.py` keeps them
+honest); offline card power is 1.5×. A spot's fight (POST play/grind/fight, card worlds only)
+uses `engine.start_battle(foe_level=, foe_hp=)`, so foes are the spot's level whatever the
+party's; the battle records `grind`, its loot is the spot's level, and its end never calls
+the DM. `play["grind"]` holds the run (spot, name, streak, won, well): every fifth fight in a
+row is the spot's boss, and beating it fills the well; POST play/grind/well is a short rest
+(`session._breather`) that doesn't use the day's two. Losing, fleeing or travelling ends the
+run. GET play/grind (Grind panel), map `grind` markers, `GrindBar` under the story.

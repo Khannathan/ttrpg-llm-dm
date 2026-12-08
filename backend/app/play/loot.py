@@ -143,6 +143,13 @@ def roll_drops(
     return out
 
 
+def unique_drop(rng: random.Random, level: int) -> dict[str, Any]:
+    """One of the hand-made unique items (until world bosses bring more)."""
+    from app.play.cards import gear
+
+    return gear.make_unique_cape(rng.choice(sorted(gear.UNIQUE_CAPES)), level=level)
+
+
 # ---- learning, salvage --------------------------------------------------------------
 
 

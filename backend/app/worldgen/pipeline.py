@@ -45,6 +45,7 @@ STEPS: list[tuple[str, str]] = [
     ("npcs", "Populating the starting town"),
     ("materials", "Naming materials and trades"),
     ("map", "Drawing the hex map"),
+    ("grind", "Marking grind spots"),
     ("codex", "Writing the lore codex"),
 ]
 
@@ -202,6 +203,10 @@ class WorldGenerator:
             ids = self.assemble()
             self.build_map(ids)
             await self._progress("map", "done")
+
+            await self._progress("grind", "running")
+            await name_grind_spots(self.llm, self.store, s, st)
+            await self._progress("grind", "done")
 
             await self._progress("codex", "running")
             self.build_codex(ids)
@@ -494,6 +499,32 @@ async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSett
     if settings.skills == "generated":
         names = await ask("skill_names", schemas.SkillNames, prompts.skills_task())
         store.set_world_meta("skill_names", [{"id": x["slot"], "name": x["name"], "text": x["text"]} for x in names["skills"]])
+
+
+async def name_grind_spots(
+    llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None
+) -> None:
+    """The grind step: the code places each region's grind spots (app/play/grind.py); the
+    model names them, once. A spot it skips keeps a name from the code."""
+    from app.play import grind
+
+    spots = grind.compute(store)
+    if not spots:
+        return
+    cached = store.get_meta("gen:grind")
+    if cached is None:
+        brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
+        messages = [
+            {"role": "system", "content": prompts.system_prompt(settings)},
+            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{prompts.grind_task(spots)}"},
+        ]
+        cached = (await llm.generate_json("worldgen", schemas.GrindNames, messages)).model_dump(mode="json")
+        store.set_meta("gen:grind", cached)
+    named = {}
+    for spot, n in zip(spots, cached.get("spots") or []):
+        if (n.get("name") or "").strip():
+            named[spot["id"]] = {"name": n["name"].strip(), "description": (n.get("description") or "").strip()}
+    store.set_world_meta("grind_spots", named)
 
 
 def _brief_from_codex(store: WorldStore) -> str:

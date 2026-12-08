@@ -106,6 +106,44 @@ export interface WorldMap {
   party: { hex: [number, number] } | null;
   revealed: [number, number][];
   quests?: QuestMarker[];
+  grind?: GrindMarker[];
+}
+
+/** A grind spot on the map (one the party has seen). */
+export interface GrindMarker {
+  id: string;
+  name: string;
+  hex: [number, number];
+  level: number;
+  recommended: number;
+  offline: number;
+  hardest: boolean;
+}
+
+export interface GrindFoe {
+  name: string;
+  threat: string;
+  description: string;
+  attack_name: string;
+}
+
+export interface GrindSpot extends GrindMarker {
+  region: string;
+  region_id: string;
+  terrain: string;
+  danger: number;
+  description: string;
+  foes: GrindFoe[];
+  boss: GrindFoe | null;
+}
+
+export interface GrindView {
+  here: GrindSpot | null;
+  run: { streak: number; won: number; well: boolean; next_boss: boolean; to_boss: number } | null;
+  party_cp: number | null;
+  cards: boolean;
+  spots: GrindSpot[];
+  boss_every: number;
 }
 
 /** Where a quest points: a town, place or region, named by the DM, the giver's home, or the player. */
@@ -705,6 +743,7 @@ export interface PlayState {
     permadeath?: boolean;
     over?: boolean;
     loot?: LootShare[];
+    grind?: { spot: string; name: string; streak: number; well: boolean; won: number } | null;
   } | null;
   character: (Character & { class_role?: string }) | null;
   combat: CombatState | CardFightState | null;
@@ -1179,6 +1218,9 @@ export const api = {
   levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
+  grind: (worldId: string) => call<GrindView>(`/api/worlds/${worldId}/play/grind`),
+  grindFight: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/fight`, { method: "POST" }),
+  grindWell: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/well`, { method: "POST" }),
   shortRest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/short-rest`, { method: "POST" }),
   passTime: (worldId: string, days: number) =>
     call<PlayState>(`/api/worlds/${worldId}/play/pass-time`, { method: "POST", body: JSON.stringify({ days }) }),

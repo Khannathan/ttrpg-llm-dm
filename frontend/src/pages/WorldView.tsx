@@ -4,7 +4,7 @@ import { Chronicle, useJob } from "../components/Chronicle";
 import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
 import { Editor } from "../components/Editor";
-import { HexMap, QuestFlag, TERRAIN_NAMES } from "../components/HexMap";
+import { HexMap, QuestFlag, GrindMark, TERRAIN_NAMES } from "../components/HexMap";
 import { Play } from "../components/Play";
 import { Players } from "../components/Players";
 import { useIsHost } from "../account";
@@ -280,7 +280,7 @@ function HexDetails({
         <h2>The map</h2>
         <p className="muted">Click any hex to see what's there. Drag to move around, scroll to zoom.</p>
         <p className="muted">
-          The ring marks your party and flags mark your quests. Shaded hexes are lands you haven't explored yet; they open up as you travel. Once your
+          The ring marks your party, flags mark your quests and crossed blades mark grind spots. Shaded hexes are lands you haven't explored yet; they open up as you travel. Once your
           adventure has begun, click a hex to travel there.
         </p>
         <MapKey />
@@ -387,6 +387,8 @@ function MapKey() {
     ["Region border", <path d="M2,10 H18" stroke="#2a2417" strokeWidth="1.6" strokeDasharray="4 3" />],
     ["Quest under way", <QuestFlag x={7} y={17} size={14} active />],
     ["Quest on offer", <QuestFlag x={7} y={17} size={14} active={false} />],
+    ["Grind spot", <GrindMark x={10} y={10} size={15} hardest={false} />],
+    ["A region's hardest grind spot", <GrindMark x={10} y={10} size={15} hardest />],
   ];
   return (
     <dl className="facts" aria-label="Map key">
