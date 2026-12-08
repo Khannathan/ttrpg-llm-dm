@@ -201,3 +201,17 @@ def skills_task() -> str:
         "agility, thieving) name the version that fits this world and say in one sentence what it is. Keep what "
         "each one does: gathering stays gathering, making stays making."
     )
+
+
+def grind_task(spots: list[dict]) -> str:
+    lines = "\n".join(
+        f"{i + 1}. In {s['region']} ({s['terrain']}, danger {s['danger']}/5): "
+        + ", ".join(f["name"] for f in s["foes"])
+        + (f"; led at times by {s['boss']['name']}" if s.get("boss") else "")
+        for i, s in enumerate(spots)
+    )
+    return (
+        "These are places where the same kind of foe keeps gathering, so fighters come to test themselves again "
+        "and again. Each has a well or spring travellers drink from between fights. Give each a short evocative "
+        "name and one sentence on what the place is and why these foes keep coming. Keep the order.\n" + lines
+    )

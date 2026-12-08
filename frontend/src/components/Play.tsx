@@ -11,6 +11,7 @@ import { SavesView } from "./Saves";
 import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
+import { GrindBar, GrindPanel } from "./Grind";
 import { NewsView } from "./News";
 import { CardBattle } from "./CardBattle";
 import { DeckBuilder } from "./DeckBuilder";
@@ -39,7 +40,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -253,7 +254,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots" }[panel]}>
         {trading.trade && (
           <TradeWindow
             worldId={worldId}
@@ -321,6 +322,17 @@ export function Play({ worldId }: { worldId: string }) {
         {panel === "deck" && (
           <div className="story-log">
             <DeckBuilder worldId={worldId} onClose={() => setPanel("story")} onChanged={() => api.play(worldId).then(setState).catch(() => undefined)} />
+          </div>
+        )}
+        {panel === "grind" && (
+          <div className="story-log">
+            <GrindPanel
+              worldId={worldId}
+              busy={busy}
+              inFight={!!state.combat}
+              onRun={run}
+              onClose={() => setPanel("story")}
+            />
           </div>
         )}
         {panel === "skills" && (
@@ -396,6 +408,9 @@ export function Play({ worldId }: { worldId: string }) {
                 onMove={(move, opts) => run(move === "end" ? "The foes move…" : "Playing…", () => api.cardMove(worldId, move, opts))}
                 onOrder={(ally, order, target) => run("Giving orders…", () => api.combatOrder(worldId, ally, order, target))}
               />
+            )}
+            {!over && !state.combat && state.play?.grind && (
+              <GrindBar worldId={worldId} grind={state.play.grind} busy={busy} onRun={run} onOpen={() => setPanel("grind")} />
             )}
             {over ? (
               <StoryOver name={state.character.name} onRewind={isHost ? () => setPanel("saves") : undefined} onBegin={() => setChoosing(true)} />
@@ -488,6 +503,11 @@ export function Play({ worldId }: { worldId: string }) {
           {state.combat_style === "cards" && !state.combat && !over && (
             <button className="btn" aria-pressed={panel === "deck"} onClick={() => setPanel(panel === "deck" ? "story" : "deck")}>
               Your deck
+            </button>
+          )}
+          {state.combat_style === "cards" && !over && (
+            <button className="btn" aria-pressed={panel === "grind"} onClick={() => setPanel(panel === "grind" ? "story" : "grind")}>
+              Grind spots
             </button>
           )}
           {(quests.length > 0 || !over) && (

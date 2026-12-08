@@ -27,6 +27,7 @@ from app.play import shop
 from app.play import world as wld
 from app.play import parties as pty
 from app.play import narrate as nar
+from app.play import grind as grd
 from app.play import board as brd
 from app.play.cards import building as cbuild
 from app.play.cards import decks as cdecks
@@ -568,8 +569,10 @@ def _new_card_fight(
     character: dict[str, Any],
     specs: list[dict[str, Any]],
     dice: Dice,
+    foe_level: int | None = None,
 ) -> cfight.CardFight:
-    """A card fight: every hero and companion brings the deck their sheet gives them."""
+    """A card fight: every hero and companion brings the deck their sheet gives them.
+    ``foe_level``: the foes' own level (a grind spot), not the party's."""
     rng = getattr(dice, "rng", None) or random.Random()
     fellows = _fellows(store, character)
     companions = _party(store, play)
@@ -584,7 +587,15 @@ def _new_card_fight(
     if friends and rng.random() < rep_.ALLY_ODDS:
         name = f"A sworn blade of {friends[0]['faction']}"
         helpers.append(cdecks.helper(name, int(character.get("level", 1))))
-    battle = ceng.start_battle(rng, heroes, specs, difficulty=play.get("difficulty", "normal"), helpers=helpers)
+    battle = ceng.start_battle(
+        rng,
+        heroes,
+        specs,
+        difficulty=play.get("difficulty", "normal"),
+        helpers=helpers,
+        foe_level=foe_level,
+        foe_hp=grd.reference_hp(foe_level) if foe_level else None,
+    )
     return cfight.CardFight(battle)
 
 
@@ -693,10 +704,23 @@ LOOT_GOLD = {"minion": "1d6", "standard": "2d6", "elite": "4d6+10", "boss": "10d
 
 def ordinary_loot(dice: Dice, fight: Any, level: int = 1, hero_id: str = "") -> list[dict[str, Any]]:
     """What one hero finds on the fallen (personal loot, see ``play.loot``): gear and scrolls
-    by the drop tables, plus pocket finds. Items, ready to add."""
+    by the drop tables, plus pocket finds. Items, ready to add. A grind spot's fight drops
+    gear of the spot's level, and its region's hardest spot now and then a unique."""
     rng = getattr(dice, "rng", None) or random.Random()
     foes = loot_.fallen(fight)
-    return loot_.roll_drops(rng, foes, level, hero_id) + loot_.pouch_finds(rng, foes)
+    spot = _grind_of(fight)
+    if spot:
+        level = int(spot["level"])
+    found = loot_.roll_drops(rng, foes, level, hero_id) + loot_.pouch_finds(rng, foes)
+    if spot and spot.get("hardest") and rng.random() < grd.UNIQUE_CHANCE:
+        found.append(loot_.bind(loot_.unique_drop(rng, level), hero_id))
+    return found
+
+
+def _grind_of(fight: Any) -> dict[str, Any] | None:
+    """The grind spot a card fight is at, as the fight recorded it, or None."""
+    battle = getattr(fight, "battle", None)
+    return (battle or {}).get("grind") if isinstance(battle, dict) else None
 
 
 def _take_loot(
@@ -1042,8 +1066,14 @@ async def _end_combat(
     store.add_message(
         "combat", result, {"event": "end", "status": fight.status}, play["turn"]
     )
+    spot = _grind_of(fight)
+    if spot:
+        _grind_result(store, play, spot, fight.status)
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
-    stock = not nar.aftermath_needs_dm(fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store))
+    # A grind spot's fights never call the DM.
+    stock = bool(spot) or not nar.aftermath_needs_dm(
+        fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store)
+    )
     if fight.status == "victory":
         _track_quests(store, play, character, "victory", hex_=_party_hex(store))
     play["mode"] = "explore"
@@ -1570,6 +1600,7 @@ async def travel(
     terrain, route = _plan(store, dest)
     seen = nar.visited(store, play, character)  # before the hero moves (older saves seed from here)
     _stop_training(store, "You set off.", character)
+    play["grind"] = None  # leaving a grind spot ends the run there
     regions = {e["id"]: e for e in store.list_entities("region")}
     unrest = wld.danger_bonus(store)  # bandits, sieges and wars make roads worse
     danger = {
@@ -2029,6 +2060,26 @@ def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
         raise PlayError("You can't rest during a fight")
     if not short_rests_left(store):
         raise PlayError("You've already taken two short rests today; a long rest will set you right")
+    parts = _breather(store, play, character, dice)
+    day = clk.read(store)["day"]
+    used = int(play.get("short_rests", 0)) if play.get("short_rest_day") == day else 0
+    play.update(short_rest_day=day, short_rests=used + 1)
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message(
+        "rest",
+        "You take a short rest. " + ("; ".join(parts) + "." if parts else "Nobody needed it."),
+        {"short": True},
+        play["turn"],
+    )
+    store.set_meta("play", play)
+    store.log_event("short_rest", {"day": day})
+    return view(store)
+
+
+def _breather(store: WorldStore, play: dict[str, Any], character: dict[str, Any], dice: Dice) -> list[str]:
+    """A short rest's healing for the whole party: a hit die (+CON) each, and their technique
+    pool back. What each recovered, for the story line."""
     parts = []
     for sheet in (character, *_fellows(store, character), *_party(store, play)):
         pw.upgrade_pool(store, sheet)
@@ -2043,19 +2094,134 @@ def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
         if bits:
             parts.append(f"{sheet['name']} recovers {' and '.join(bits)}")
         _save_character(store, sheet)
-    day = clk.read(store)["day"]
-    used = int(play.get("short_rests", 0)) if play.get("short_rest_day") == day else 0
-    play.update(short_rest_day=day, short_rests=used + 1)
+    return parts
+
+
+# ---- grind spots ---------------------------------------------------------------------
+# Chained card fights at a spot (play.grind): no DM call anywhere. The streak counts fights
+# won in a row at this spot; every fifth is the spot's boss, and beating it charges the well.
+
+
+def _grind_state(play: dict[str, Any], spot_id: str, name: str = "") -> dict[str, Any]:
+    """The run at this spot (a new one if the party was elsewhere): the story bar reads it."""
+    g = play.get("grind") or {}
+    if g.get("spot") != spot_id:
+        g = {"spot": spot_id, "name": name, "streak": 0, "well": False, "won": 0}
+    play["grind"] = g
+    return g
+
+
+def _grind_result(store: WorldStore, play: dict[str, Any], spot: dict[str, Any], status: str) -> None:
+    g = _grind_state(play, spot["id"], spot.get("name", ""))
+    if status == "victory":
+        g["streak"] += 1
+        g["won"] += 1
+        if spot.get("boss_fight"):
+            g["well"] = True
+            store.add_message(
+                "rest",
+                f"With {spot['boss_name']} beaten, the well at {spot['name']} fills. Drink when you're ready.",
+                {"grind": spot["id"], "well": True},
+                play["turn"],
+            )
+    else:
+        g["streak"] = 0  # the run is broken
+
+
+def grind_view(store: WorldStore) -> dict[str, Any]:
+    """The spot where the party stands (if any), its run so far, and the spots the party has
+    seen, nearest first."""
+    play, character = _require(store)
+    here = _party_hex(store)
+    spot = grd.spot_at(store, here)
+    g = play.get("grind") or {}
+    party = [character, *_fellows(store, character), *_party(store, play)]
+    seen = grd.visible(store, store.get_meta("revealed") or [])
+    if here:
+        seen.sort(key=lambda s: abs(s["hex"][0] - here[0]) + abs(s["hex"][1] - here[1]))
+    run = None
+    if spot:
+        streak = int(g.get("streak", 0)) if g.get("spot") == spot["id"] else 0
+        run = {
+            "streak": streak,
+            "won": int(g.get("won", 0)) if g.get("spot") == spot["id"] else 0,
+            "well": bool(g.get("well")) if g.get("spot") == spot["id"] else False,
+            "next_boss": (streak + 1) % grd.BOSS_EVERY == 0,
+            "to_boss": grd.BOSS_EVERY - streak % grd.BOSS_EVERY,
+        }
+    return {
+        "here": spot,
+        "run": run,
+        "party_cp": grd.party_cp(party),
+        "cards": cstyle.combat_style(store) == "cards",
+        "spots": seen,
+        "boss_every": grd.BOSS_EVERY,
+    }
+
+
+async def grind_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """Take on the next fight at the spot the party stands on."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError(fight_busy(play))
+    if cstyle.combat_style(store) != "cards":
+        raise PlayError("Grind spots use card fights: switch this world's Fights setting to Cards")
+    spot = grd.spot_at(store, _party_hex(store))
+    if not spot:
+        raise PlayError("There's no grind spot here")
+    if not spot["foes"] and not spot.get("boss"):
+        raise PlayError("Nothing comes to this spot (its region has no foes listed)")
+    if int(character.get("hp", 0)) <= 0:
+        raise PlayError("You're in no state to fight")
+    g = _grind_state(play, spot["id"], spot["name"])
+    number = int(g["streak"]) + 1
+    rng = getattr(dice, "rng", None) or random.Random()
+    specs = grd.fight_specs(spot, number, rng)
+    boss = number % grd.BOSS_EVERY == 0 and bool(spot.get("boss"))
+    fight = _new_card_fight(store, play, character, specs, dice, foe_level=spot["level"])
+    fight.battle["grind"] = {
+        "id": spot["id"],
+        "name": spot["name"],
+        "level": spot["level"],
+        "hardest": spot["hardest"],
+        "boss_fight": boss,
+        "boss_name": spot["boss"]["name"] if spot.get("boss") else "",
+    }
     play["turn"] += 1
     play["pending_check"] = None
+    what = f"{spot['boss']['name']}, the spot's boss" if boss else "the next wave"
+    store.add_message(
+        "combat",
+        f"{spot['name']}, fight {number} in a row: {what} comes at you.",
+        {"grind": spot["id"], "number": number},
+        play["turn"],
+    )
+    _open_fight(store, play, character, fight)
+    if fight.status != "active":
+        await _end_combat(llm, store, play, character, fight, dice)
+    return await _finish(llm, store, play, character)
+
+
+def grind_well(store: WorldStore, dice: Dice) -> dict[str, Any]:
+    """Drink from a charged well: a short rest for the party that doesn't count against the
+    day's two."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    spot = grd.spot_at(store, _party_hex(store))
+    g = play.get("grind") or {}
+    if not spot or g.get("spot") != spot["id"] or not g.get("well"):
+        raise PlayError(f"The well isn't full: beat {grd.BOSS_EVERY} fights in a row here to fill it")
+    parts = _breather(store, play, character, dice)
+    g["well"] = False
+    play["turn"] += 1
     store.add_message(
         "rest",
-        "You take a short rest. " + ("; ".join(parts) + "." if parts else "Nobody needed it."),
-        {"short": True},
+        f"You drink from the well at {spot['name']}. " + ("; ".join(parts) + "." if parts else "Nobody needed it."),
+        {"short": True, "grind": spot["id"]},
         play["turn"],
     )
     store.set_meta("play", play)
-    store.log_event("short_rest", {"day": day})
     return view(store)
 
 

@@ -469,3 +469,17 @@ class SkillNames(BaseModel):
     """The world's own names for its twelve skills."""
 
     skills: list[WorldSkill] = Field(min_length=12, max_length=12, description="One per standard skill, in the same order")
+
+
+# ---- grind spots (named once; where they are is the code's) ----------------
+
+
+class GrindName(BaseModel):
+    name: Short = Field(description="The spot's name, 2-4 words, e.g. 'The Gnawed Hollow'")
+    description: Short = Field(description="One sentence: what the place is and why these foes keep coming back")
+
+
+class GrindNames(BaseModel):
+    """Names for the places where the same foes keep coming back."""
+
+    spots: list[GrindName] = Field(description="One per spot listed, in the same order")

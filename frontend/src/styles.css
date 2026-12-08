@@ -3562,3 +3562,60 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .deck-slot .game-card { flex: none; min-height: 9rem; }
 .deck-slot-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .deck-slot-actions .check-row { margin: 0; gap: 0.3rem; }
+
+/* ---- grind spots ---- */
+.grind-here {
+  border: 1px solid var(--line, #4b5d57);
+  border-radius: 6px;
+  padding: 0.8rem 1rem;
+  margin: 0.8rem 0;
+}
+.grind-here h3 {
+  margin: 0 0 0.3rem;
+}
+.grind-meta,
+.grind-run,
+.grind-foes {
+  margin: 0.3rem 0;
+}
+.grind-hardest {
+  color: #d9826f;
+}
+.grind-verdict {
+  margin: 0.2rem 0 0.5rem;
+  font-size: 0.92em;
+}
+.cp-easy {
+  color: #6fb59b;
+}
+.cp-ready {
+  color: #c9a646;
+}
+.cp-stretch {
+  color: #d9a25f;
+}
+.cp-hard {
+  color: #d9826f;
+}
+.grind-list {
+  list-style: none;
+  padding: 0;
+}
+.grind-list li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgba(236, 230, 214, 0.12);
+}
+.grind-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  margin: 0.5rem 0;
+  border: 1px solid #c9a646;
+  border-radius: 6px;
+  background: rgba(201, 166, 70, 0.08);
+}
+.grind-bar > span {
+  flex: 1 1 auto;
+}

@@ -86,6 +86,22 @@ export function QuestFlag({ x, y, size, active }: { x: number; y: number; size: 
   );
 }
 
+/** Two crossed blades: a grind spot. Brighter for a region's hardest. */
+export function GrindMark({ x, y, size, hardest }: { x: number; y: number; size: number; hardest: boolean }) {
+  const r = size / 2;
+  return (
+    <g className="grind-mark" pointerEvents="none">
+      <circle cx={x} cy={y} r={r} fill={hardest ? "#7a2e24" : "#2a2417"} stroke="#ece6d6" strokeWidth={size * 0.08} />
+      <path
+        d={`M${x - r * 0.55},${y - r * 0.55} L${x + r * 0.55},${y + r * 0.55} M${x + r * 0.55},${y - r * 0.55} L${x - r * 0.55},${y + r * 0.55}`}
+        stroke="#c9a646"
+        strokeWidth={size * 0.12}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+}
+
 /** One flag per hex: filled if any quest there is under way. */
 function questFlags(map: WorldMap): { hex: [number, number]; active: boolean }[] {
   const byHex = new Map<string, { hex: [number, number]; active: boolean }>();
@@ -461,6 +477,15 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus, others 
           {questFlags(map).map(({ hex, active }) => {
             const [cx, cy] = hexCenter(...hex);
             return <QuestFlag key={hex.join(",")} x={cx + HEX_SIZE * 0.35} y={cy - HEX_SIZE * 0.05} size={HEX_SIZE * 1.15} active={active} />;
+          })}
+          {(map.grind ?? []).map((g) => {
+            const [cx, cy] = hexCenter(...g.hex);
+            return (
+              <g key={g.id}>
+                <title>{`${g.name}: grind spot, level ${g.level}, recommended card power ${g.recommended}`}</title>
+                <GrindMark x={cx - HEX_SIZE * 0.3} y={cy - HEX_SIZE * 0.3} size={HEX_SIZE * 0.55} hardest={g.hardest} />
+              </g>
+            );
           })}
           {selected && (
             <polygon points={hexPoints(selected[0], selected[1], HEX_SIZE - 1.5)} fill="none" stroke="#c9a646" strokeWidth={3} />

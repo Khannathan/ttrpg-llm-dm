@@ -287,6 +287,11 @@ class WorldStore:
                     rows.append({**dict(row), "road": bool(row["road"])})
         return rows
 
+    def all_hexes(self) -> list[dict[str, Any]]:
+        with self._conn() as db:
+            rows = db.execute("SELECT * FROM hexes ORDER BY col, row").fetchall()
+        return [{**dict(r), "road": bool(r["road"])} for r in rows]
+
     def put_hexes(self, hexes: list[dict[str, Any]]) -> None:
         """Write some cells back (the editor's painting and its undo)."""
         with self._conn() as db:
