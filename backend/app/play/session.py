@@ -1601,6 +1601,8 @@ async def travel(
     seen = nar.visited(store, play, character)  # before the hero moves (older saves seed from here)
     _stop_training(store, "You set off.", character)
     play["grind"] = None  # leaving a grind spot ends the run there
+    if (play.get("away") or {}).get("status") == "active":
+        play["away"] = None  # nor will the party be grinding there while you're away
     regions = {e["id"]: e for e in store.list_entities("region")}
     unrest = wld.danger_bonus(store)  # bandits, sieges and wars make roads worse
     danger = {
@@ -2149,9 +2151,13 @@ def grind_view(store: WorldStore) -> dict[str, Any]:
             "next_boss": (streak + 1) % grd.BOSS_EVERY == 0,
             "to_boss": grd.BOSS_EVERY - streak % grd.BOSS_EVERY,
         }
+    from app.play import away as away_
+
     return {
         "here": spot,
         "run": run,
+        "away": play.get("away"),
+        "away_hours": away_.MAX_HOURS,
         "party_cp": grd.party_cp(party),
         "cards": cstyle.combat_style(store) == "cards",
         "spots": seen,

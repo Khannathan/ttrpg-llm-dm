@@ -2,7 +2,7 @@
 // card fights there with no DM; every fifth in a row is the spot's boss, and beating it
 // fills the well, a short rest that doesn't count against the day's two.
 import { useEffect, useState } from "react";
-import { api, type GrindSpot, type GrindView, type PlayState } from "../api";
+import { api, type AwayRun, type GrindSpot, type GrindView, type PlayState } from "../api";
 
 type Run = (label: string, fn: () => Promise<PlayState>) => Promise<boolean>;
 
@@ -58,6 +58,15 @@ export function GrindPanel({
   const fight = async () => {
     if (await onRun("To the fight…", () => api.grindFight(worldId))) onClose();
   };
+  const reload = () => api.grind(worldId).then(setView).catch(() => undefined);
+  const leave = async () => {
+    await onRun("Setting the party to grind…", () => api.awayStart(worldId));
+    reload();
+  };
+  const callBack = async () => {
+    await onRun("Calling the party back…", () => api.awayStop(worldId));
+    reload();
+  };
   const well = async () => {
     await onRun("Drinking from the well…", () => api.grindWell(worldId));
     api.grind(worldId).then(setView).catch(() => undefined);
@@ -112,6 +121,7 @@ export function GrindPanel({
               </button>
             )}
           </div>
+          <AwaySection view={view} here={here} busy={busy} inFight={inFight} onLeave={leave} onCallBack={callBack} />
         </section>
       )}
       {view && !here && <p className="muted">There's no grind spot on this tile. Travel to one you've seen on the map.</p>}
@@ -166,5 +176,84 @@ export function GrindBar({
         Spot details
       </button>
     </div>
+  );
+}
+
+function AwaySection({
+  view,
+  here,
+  busy,
+  inFight,
+  onLeave,
+  onCallBack,
+}: {
+  view: GrindView;
+  here: GrindSpot;
+  busy: string | null;
+  inFight: boolean;
+  onLeave: () => void;
+  onCallBack: () => void;
+}) {
+  const run = view.away?.status === "active" ? view.away : null;
+  const strong = view.party_cp != null && view.party_cp >= here.offline;
+  return (
+    <div className="grind-away">
+      <h4>While you're away</h4>
+      {run ? (
+        <>
+          <p>
+            {run.began
+              ? `The party is fighting at ${run.name}: ${run.fights} fights so far.`
+              : `Once every player has gone, the party fights here by itself for up to ${view.away_hours} hours.`}
+          </p>
+          <button className="btn" disabled={!!busy} onClick={onCallBack}>
+            Call them back
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="muted small">
+            One fight every 4 minutes, for up to {view.away_hours} hours, only while the host's PC is on. The game plays your
+            hand, uses no potions, finds half as much, drinks from the well when it fills, and stops before anyone drops
+            below a quarter of their HP. Needs card power {here.offline}.
+          </p>
+          <button className="btn" disabled={!!busy || inFight || !strong || !view.cards} onClick={onLeave}>
+            Grind here while I'm away
+          </button>
+          {!strong && <span className="muted small"> Your party isn't strong enough to be left here yet.</span>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** What the party did while its players were away: shown until the player has read it. */
+export function AwayReport({ run, busy, onSeen }: { run: AwayRun; busy: string | null; onSeen: () => void }) {
+  return (
+    <section className="away-report" aria-label="While you were away">
+      <h3>While you were away</h3>
+      {run.fights ? (
+        <p>
+          The party fought {run.fights} time{run.fights === 1 ? "" : "s"} at {run.name} and won {run.won}
+          {run.bosses ? `, ${run.bosses} of them against the boss` : ""}: <strong>{run.xp} XP</strong> and{" "}
+          <strong>{run.gold} gold</strong> each{run.wells ? `, and drank from the well ${run.wells} time${run.wells === 1 ? "" : "s"}` : ""}.
+        </p>
+      ) : (
+        <p>The party never got started at {run.name}.</p>
+      )}
+      {run.items.length > 0 && (
+        <ul className="away-items">
+          {run.items.map((i, n) => (
+            <li key={n} className={`rarity-${i.rarity}`}>
+              {i.name} <span className="muted small">({i.rarity}, {i.hero})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">{run.reason}</p>
+      <button className="btn btn-primary" disabled={!!busy} onClick={onSeen}>
+        Got it
+      </button>
+    </section>
   );
 }

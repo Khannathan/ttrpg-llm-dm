@@ -1,8 +1,11 @@
 """Parties: friends' heroes banding together on one tile, sharing one story and one DM."""
 
+import random
+
 import pytest
 
 from app.play import parties, session
+from app.rules.dice import Dice
 from tests.test_adventures import _friend_with_hero
 from tests.test_play import far_hex, game, quiet_turn  # noqa: F401  (the fixture)
 
@@ -195,6 +198,10 @@ def test_a_hero_whose_player_is_away_is_played_by_the_game(game, monkeypatch):
 
     client, wid, pc, dm = game
     friend, hers, _ = _together(client, wid, pc, dm)
+    _sturdy(client, wid, pc, hers)
+    # Fixed dice: with real ones the host could win (or the bandits flee) before the
+    # friend's hero ever got a turn, leaving nothing to check.
+    monkeypatch.setattr(play_api, "dice", Dice(random.Random(2)))
     # The friend walks away from the table; the host's hero gets into a fight.
     real = play_api._present
     monkeypatch.setattr(play_api, "_present", lambda app, store, adv: [h for h in real(app, store, adv) if h != hers["id"]])

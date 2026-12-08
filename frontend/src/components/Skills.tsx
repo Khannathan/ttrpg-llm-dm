@@ -21,6 +21,7 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [minutes, setMinutes] = useState(10);
+  const [keepGoing, setKeepGoing] = useState(true);
   const [makeSkill, setMakeSkill] = useState("smithing");
   const [howMany, setHowMany] = useState(10);
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -151,6 +152,10 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
                 ))}
               </select>
             </label>
+            <label className="small keep-going">
+              <input type="checkbox" checked={keepGoing} onChange={(e) => setKeepGoing(e.target.checked)} /> Keep going while
+              I'm away (half speed, up to 6 hours, while the host's PC is on)
+            </label>
             <ul className="item-list skill-options">
               {Object.entries(bySkill).map(([sid, opts]) => (
                 <li key={sid}>
@@ -162,7 +167,7 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
                         className="btn"
                         disabled={busy || !o.ok || active}
                         title={o.ok ? `${Math.round(o.chance * 100)}% each try, a try every ${o.seconds}s, ${o.xp} XP each` : o.why}
-                        onClick={() => act(() => api.train(worldId, o.skill, o.tier, minutes))}
+                        onClick={() => act(() => api.train(worldId, o.skill, o.tier, minutes, keepGoing))}
                       >
                         {o.label}
                         <span className="muted small"> {o.ok ? `${Math.round(o.chance * 100)}%, ${o.xp} XP` : `level ${o.need}`}</span>
@@ -184,7 +189,7 @@ export function SkillsPanel({ worldId, heroId, onClose }: { worldId: string; her
           howMany={howMany}
           setHowMany={setHowMany}
           busy={busy || active}
-          onMake={(r, n) => act(() => api.make(worldId, r.recipe, n))}
+          onMake={(r, n) => act(() => api.make(worldId, r.recipe, n, keepGoing))}
         />
       )}
 
