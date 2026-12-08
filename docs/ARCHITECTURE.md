@@ -786,3 +786,15 @@ log type "passive"). Card power (`decks.card_power`): mean card value of the act
 passives counted as cards, defence unscaled, over `CP_UNIT` so a new hero is about 100; on
 the play view, sheet, party roster and deck screens. Card battles take their id from the
 fight's rng (so seeded simulations repeat exactly).
+
+Stage 3 (drops): `app/play/loot.py`. Personal loot: after a win every hero in the party
+rolls their own drops (`roll_drops`, at their level) and pocket finds (`pouch_finds`);
+need/pass is gone (old `play["loot"]` entries still settle). Drop chance per foe: minion 5%,
+standard 10%, elite 40%, boss 100%; rarity 60/25/10/4/1 (elites keep the best of two rolls,
+bosses three and never common; unique items come from grind spots in stage 4). One drop in
+five is a technique scroll (`make_scroll`, base "scroll", `item["card"]`): POST play/learn
+adds the card to `sheet["deck"]["earned"]` (id "earned:..."). POST play/salvage gives 25%
+of the price in gold or 1-3 materials (bars, woods or beasts by base; tier from rarity and
+level); deck action "salvage" lets a learned card go for `CARD_GOLD`. Legendary and unique
+items bind on pickup (`item["bound"]` = hero id; trades refuse them). Shops sell common and
+uncommon only; crafted gear needs level 1 + 9 × tier.

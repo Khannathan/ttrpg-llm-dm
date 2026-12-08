@@ -83,6 +83,8 @@ def _check_offer(sheet: dict[str, Any], items: list[dict[str, Any]], gold: int) 
             raise TradeError("You don't have that any more")
         if item.get("equipped"):
             raise TradeError(f"Take off {item['name']} first")
+        if item.get("bound"):
+            raise TradeError(f"{item['name']} is bound to you: it can't be traded")
         qty = int(want.get("qty") or item["qty"])
         if qty < 1 or qty > int(item["qty"]):
             raise TradeError(f"You have {item['qty']} × {item['name']}")

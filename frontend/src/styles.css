@@ -3383,6 +3383,7 @@ button.combatant[aria-pressed="true"] {
 .game-card.rarity-epic { box-shadow: 0 0 0 2px var(--r-epic); }
 .game-card.rarity-legendary { box-shadow: 0 0 0 2px var(--r-legendary); }
 .game-card.rarity-unique { box-shadow: 0 0 0 2px var(--r-unique), 0 0 8px var(--r-unique); }
+.item .tag.bound { color: var(--r-legendary); font-size: var(--t-sm); font-weight: 400; }
 .card-power { font-variant-numeric: tabular-nums; color: var(--brass); font-weight: 700; }
 .passive-list { margin: 0.3rem 0 0.6rem; padding-left: 1.1rem; }
 .card-cost {

@@ -73,6 +73,8 @@ BASES: dict[str, dict[str, Any]] = {
     "tools": {"kind": "gear", "label": "Tools or kit", "price": 15},
     "trinket": {"kind": "gear", "label": "Trinket or keepsake", "price": 1},
     "treasure": {"kind": "gear", "label": "Valuable (gem, art, jewellery)", "price": 25},
+    # a technique scroll: teaches the card it holds (``item["card"]``) for good; made by code
+    "scroll": {"kind": "scroll", "label": "Technique scroll", "price": 20},
     # what skills gather (ore, logs, fish, herbs, hides); the skill sets its name and price
     "material": {"kind": "material", "label": "Material", "price": 1},
 }  # fmt: skip
@@ -138,7 +140,7 @@ def item_price(base: str, rarity: str) -> int:
     extra = (
         RARITY_PRICE.get(rarity, 0) if b["kind"] in WEARABLE else 0
     )
-    if b["kind"] == "consumable" and rarity != "common":
+    if b["kind"] in ("consumable", "scroll") and rarity != "common":
         extra = RARITY_PRICE.get(rarity, 0) // 3
     return int(b["price"] + extra)
 

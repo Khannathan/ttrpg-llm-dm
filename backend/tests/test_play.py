@@ -931,16 +931,17 @@ def test_loot_and_rewards_stand_even_if_the_dm_fails(game):
     fight = cmb.start_combat(
         Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [boss]
     )
-    loot = session.ordinary_loot(Dice(random.Random(3)), fight)
-    assert (
-        len(loot) == 1 and "Ogre chief" in loot[0]["name"]
-    )  # a boss always carries something
+    for s in range(10):  # a boss always drops gear or a scroll, never plain
+        loot = session.ordinary_loot(Dice(random.Random(s)), fight, 41, "pc:x")
+        drops = [i for i in loot if i["kind"] in ("weapon", "armor", "shield", "cape", "ring", "amulet", "scroll")]
+        assert len(drops) == 1 and drops[0]["rarity"] != "common"
+        assert drops[0].get("level", 41) == 41
     bandit = dict(boss, name="Bandit", threat="elite", attack_name="a rusty sabre")
     fight = cmb.start_combat(
         Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [bandit]
     )
-    found = [session.ordinary_loot(Dice(random.Random(s)), fight) for s in range(20)]
-    assert any(f and f[0]["base"] == "shortsword" for f in found)
+    found = [session.ordinary_loot(Dice(random.Random(s)), fight, 41) for s in range(40)]
+    assert any(i["base"] == "shortsword" and "Bandit" in i["name"] for f in found for i in f)
 
     # Win a fight while the DM is down: XP and gold still land.
     real = dm.generate_json

@@ -16,6 +16,7 @@ export function itemStats(i: Item): string {
   if (i.kind === "consumable") return `Heals ${i.heal} HP`;
   if (i.kind === "cape") return i.signature ? "Cape · its own cards and two passives" : "Cape · a card or two and a passive";
   if (i.kind === "ring" || i.kind === "amulet") return `${i.type_label} · a card and a passive`;
+  if (i.kind === "scroll") return i.card ? `Teaches ${i.card.name}: ${i.card_text ?? ""}` : "A technique scroll";
   return i.type_label === i.name ? "" : i.type_label;
 }
 
@@ -26,6 +27,7 @@ const slotOf = (i: Item) => (i.offhand ? "offhand" : i.kind);
 const GROUPS: [string, (i: Item) => boolean][] = [
   ["Worn and wielded", (i) => i.equipped],
   ["Weapons, armor and trinkets", (i) => !i.equipped && WEARABLE.includes(i.kind)],
+  ["Scrolls", (i) => i.kind === "scroll"],
   ["Potions", (i) => i.kind === "consumable"],
   ["Other things", (i) => i.kind === "gear"],
 ];
@@ -51,6 +53,12 @@ function ItemLine({ item, heroLevel, children }: { item: Item; heroLevel?: numbe
           {item.name}
           {item.qty > 1 && <span className="qty num"> × {item.qty}</span>}
           {item.offhand && <span className="muted small"> (off hand)</span>}
+          {item.bound && (
+            <span className="tag bound" title="Bound to you when you found it: it can't be traded">
+              {" "}
+              bound
+            </span>
+          )}
           {item.rarity !== "common" && <span className="rarity"> {item.rarity}</span>}
           <LevelNeed item={item} heroLevel={heroLevel} />
           {item.source === "favoured" && (
@@ -139,6 +147,35 @@ export function Pack({
                       onClick={() => act(() => api.equip(worldId, i.id, true, "offhand"))}
                     >
                       Off hand
+                    </button>
+                  )}
+                  {i.kind === "scroll" && (
+                    <button className="btn" disabled={busy || inCombat} onClick={() => act(() => api.learnScroll(worldId, i.id))}>
+                      Learn
+                    </button>
+                  )}
+                  {!i.equipped && (WEARABLE.includes(i.kind) || i.kind === "scroll") && (
+                    <button
+                      className="btn btn-quiet"
+                      disabled={busy || inCombat}
+                      title={`Break it down for ${Math.max(1, Math.round(i.price * 0.25))} gold`}
+                      onClick={() => {
+                        if (window.confirm(`Salvage ${i.name} for ${Math.max(1, Math.round(i.price * 0.25))} gold?`)) act(() => api.salvage(worldId, i.id, "gold"));
+                      }}
+                    >
+                      Salvage
+                    </button>
+                  )}
+                  {!i.equipped && WEARABLE.includes(i.kind) && (
+                    <button
+                      className="btn btn-quiet"
+                      disabled={busy || inCombat}
+                      title="Break it down into crafting materials"
+                      onClick={() => {
+                        if (window.confirm(`Break ${i.name} down into crafting materials?`)) act(() => api.salvage(worldId, i.id, "materials"));
+                      }}
+                    >
+                      For materials
                     </button>
                   )}
                   {i.kind === "consumable" && (
