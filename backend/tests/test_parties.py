@@ -147,6 +147,17 @@ FOE = {"name": "Bandit", "threat": "standard", "count": 2, "description": "A thu
        "attack_name": "a club", "ranged": False}  # fmt: skip
 
 
+def _sturdy(client, wid, *heroes):
+    """Give heroes enough HP that the fight can't end before they act: two 7 HP level 1
+    heroes can both drop to two lucky bandit swings before their first turn."""
+    store = client.app.state.app.worlds.open(wid)
+    for h in heroes:
+        sheet = store.get_character(h["id"])
+        sheet["hp"] = sheet["max_hp"] = 400
+        keep = {k: v for k, v in sheet.items() if k not in ("id", "owner", "name", "created_at")}
+        store.put_character(sheet["name"], keep, owner=sheet["owner"], character_id=sheet["id"])
+
+
 def _fight(client, friend, wid, dm):
     dm.turns.append(quiet_turn("Bandits swing!", start_combat=True, enemies=[FOE]))
     client.post(f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"})
@@ -161,6 +172,7 @@ def _who(state):
 def test_each_player_takes_their_own_turns(game):
     client, wid, pc, dm = game
     friend, hers, _ = _together(client, wid, pc, dm)
+    _sturdy(client, wid, pc, hers)
     state = _fight(client, friend, wid, dm)
     heroes = [c for c in state["combat"]["combatants"] if c["side"] == "party" and c["controlled"] == "player"]
     assert {c["character_id"] for c in heroes} == {pc["id"], hers["id"]}
@@ -207,11 +219,7 @@ def test_gold_is_split_and_each_hero_finds_their_own_loot(game, monkeypatch):
     monkeypatch.setattr(
         ses, "ordinary_loot", lambda dice, fight, level=1, hero_id="": [itm.make_item("dagger", "Notched dagger", level=level)]
     )
-    store = client.app.state.app.worlds.open(wid)
-    for h in (pc, hers):  # sturdy enough that the party wins
-        sheet = store.get_character(h["id"])
-        sheet["hp"] = sheet["max_hp"] = 400
-        store.put_character(sheet["name"], {k: v for k, v in sheet.items() if k not in ("id", "owner", "name", "created_at")}, owner=sheet["owner"], character_id=sheet["id"])
+    _sturdy(client, wid, pc, hers)  # so the party wins
     gold = {h["id"]: client.get(f"/api/worlds/{wid}/characters/{h['id']}").json()["gold"] for h in (pc, hers)}
     state = _fight(client, friend, wid, dm)
     for _ in range(60):
@@ -251,6 +259,7 @@ def test_foes_are_sized_for_the_whole_party(game):
 def test_with_friends_the_dm_sums_up_each_round(game):
     client, wid, pc, dm = game
     friend, hers, _ = _together(client, wid, pc, dm)
+    _sturdy(client, wid, pc, hers)
     state = _fight(client, friend, wid, dm)
     start_round = state["combat"]["round"] if state["combat"] else 1
     for _ in range(12):
@@ -280,6 +289,7 @@ def test_a_turn_left_too_long_is_played_by_the_game(game):
 
     client, wid, pc, dm = game
     friend, hers, _ = _together(client, wid, pc, dm)
+    _sturdy(client, wid, pc, hers)
     state = _fight(client, friend, wid, dm)
     if not state["combat"]:
         return
