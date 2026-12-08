@@ -24,7 +24,20 @@ const GROUPS: [string, (i: Item) => boolean][] = [
   ["Other things", (i) => i.kind === "gear"],
 ];
 
-function ItemLine({ item, children }: { item: Item; children?: React.ReactNode }) {
+/** The level a piece of gear needs, shown when it's above 1. */
+function LevelNeed({ item, heroLevel }: { item: Item; heroLevel?: number }) {
+  const need = item.level ?? 1;
+  if (need <= 1) return null;
+  const short = heroLevel !== undefined && heroLevel < need;
+  return (
+    <span className={`item-level${short ? " too-high" : ""}`} title={short ? "You can't use this yet" : undefined}>
+      {" "}
+      · level {need}
+    </span>
+  );
+}
+
+function ItemLine({ item, heroLevel, children }: { item: Item; heroLevel?: number; children?: React.ReactNode }) {
   return (
     <li className={`item ${item.rarity}`}>
       <div className="item-main">
@@ -32,6 +45,7 @@ function ItemLine({ item, children }: { item: Item; children?: React.ReactNode }
           {item.name}
           {item.qty > 1 && <span className="qty num"> × {item.qty}</span>}
           {item.rarity !== "common" && <span className="rarity"> {item.rarity}</span>}
+          <LevelNeed item={item} heroLevel={heroLevel} />
           {item.source === "favoured" && (
             <span className="tag favoured" title="Kept under the counter for people this town trusts">
               {" "}
@@ -98,11 +112,12 @@ export function Pack({
             <h3>{label}</h3>
             <ul className="item-list">
               {items.map((i) => (
-                <ItemLine key={i.id} item={i}>
+                <ItemLine key={i.id} item={i} heroLevel={pc.level}>
                   {["weapon", "armor", "shield"].includes(i.kind) && (
                     <button
                       className="btn"
-                      disabled={busy || inCombat}
+                      disabled={busy || inCombat || (!i.equipped && pc.level < (i.level ?? 1))}
+                      title={!i.equipped && pc.level < (i.level ?? 1) ? `Needs level ${i.level}` : undefined}
                       onClick={() => act(() => api.equip(worldId, i.id, !i.equipped))}
                     >
                       {i.equipped ? "Take off" : i.kind === "weapon" ? "Wield" : "Wear"}
@@ -268,7 +283,7 @@ export function ShopView({
           <h3>For sale</h3>
           <ul className="item-list">
             {shop.items.map((i) => (
-              <ItemLine key={i.id} item={i}>
+              <ItemLine key={i.id} item={i} heroLevel={pc.level}>
                 <span className="price num">{i.price} gp</span>
                 <button
                   className="btn"
@@ -287,7 +302,7 @@ export function ShopView({
           {sellable.length === 0 && <p className="muted small">Take off gear in your pack to sell it.</p>}
           <ul className="item-list">
             {sellable.map((i) => (
-              <ItemLine key={i.id} item={i}>
+              <ItemLine key={i.id} item={i} heroLevel={pc.level}>
                 {(shop.sell_prices[i.id] ?? Math.floor(i.price / 2)) > 0 ? (
                   <>
                     <span className="price num">{shop.sell_prices[i.id] ?? Math.floor(i.price / 2)} gp</span>

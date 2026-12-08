@@ -1,7 +1,8 @@
 """Leveling up: the XP table, hit points, proficiency, ability increases and new features.
 
 All of it is code. A level-up never asks the model for anything, so it is instant and
-the numbers can't drift. Version 2 caps characters at level 10.
+the numbers can't drift. Levels run 1-50 for now; classes are written for ten *ranks* of
+five levels each (see ``rules.levels``).
 """
 
 from __future__ import annotations
@@ -12,19 +13,20 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.rules import abilities as abl
+from app.rules import levels as lv
 from app.rules.character import ABILITIES, SKILLS, hp_scale, modifier
 from app.rules.dice import Dice
 from app.rules.items import recompute
 
-MAX_LEVEL = 10
+MAX_LEVEL = lv.MAX_LEVEL
 # XP needed to reach each level (index 0 is level 1).
-XP_TABLE = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000]
-ASI_LEVELS = (4, 8)  # +2 to one ability or +1 to two
+XP_TABLE = lv.XP_TABLE
+ASI_LEVELS = (lv.first_level(4), lv.first_level(8))  # +2 to one ability or +1 to two
 SCORE_CAP = 20
 
 
 def proficiency_for(level: int) -> int:
-    return 2 + (max(1, level) - 1) // 4
+    return 2 + (lv.rank(level) - 1) // 4
 
 
 def level_for_xp(xp: int) -> int:
@@ -36,8 +38,13 @@ def level_for_xp(xp: int) -> int:
 
 
 def feature_level(index: int) -> int:
-    """The class's generated features arrive one per level: the first at 1, the next at 2..."""
-    return index + 1
+    """The class's generated features arrive one per rank: the first at level 1, the next at 6..."""
+    return lv.first_level(index + 1)
+
+
+def _hp_gain(die: int, con: int, level: int) -> int:
+    """Average hit points the level-up to ``level`` adds: a fifth of a rank's (die/2+1+CON)."""
+    return lv.share_of_rank(max(1, die // 2 + 1 + con), level)
 
 
 def status(sheet: dict[str, Any]) -> dict[str, Any]:
@@ -61,7 +68,7 @@ class LevelUpChoice(BaseModel):
     hp: Literal["average", "roll"] = "average"
     increases: dict[str, int] = Field(
         default_factory=dict,
-        description="At levels 4 and 8: +2 to one ability or +1 to two",
+        description="At levels 16 and 36: +2 to one ability or +1 to two",
     )
 
     @field_validator("increases")
@@ -88,15 +95,15 @@ def preview(sheet: dict[str, Any], klass: dict[str, Any]) -> dict[str, Any]:
     return {
         "level": level,
         "hit_die": die,
-        "hp_average": max(1, die // 2 + 1 + con) * k,
-        "hp_roll_range": [max(1, 1 + con) * k, max(1, die + con) * k],
+        "hp_average": _hp_gain(die, con, level) * k,
+        "hp_roll_range": [lv.share_of_rank(max(1, 1 + con), level) * k, lv.share_of_rank(max(1, die + con), level) * k],
         "proficiency_bonus": proficiency_for(level),
         "increase": level in ASI_LEVELS,
         "features": new_features(sheet, klass, level),
         "powers": [
             {"name": p["name"], "description": p["description"], "kind": p["kind"]}
             for p in klass.get("data", {}).get("abilities") or []
-            if int(p["level"]) == level
+            if lv.first_level(int(p["level"])) == level
         ],
         "resources": _resource_gain(sheet, level),
     }
@@ -181,11 +188,11 @@ def level_up(
     rolled = None
     if choice.hp == "roll":
         rolled = (dice or Dice()).roll(f"1d{die}").total
-        gain = rolled + con
+        gain = lv.share_of_rank(max(1, rolled + con), level)
     else:
-        gain = die // 2 + 1 + con
-    gain = max(1, gain)
-    gain += (con - old_con) * (level - 1)  # a higher CON counts for every earlier level too
+        gain = _hp_gain(die, con, level)
+    # A higher CON counts for every earlier rank too (a fifth of it per level).
+    gain += round((con - old_con) * (level - 1) / lv.LEVELS_PER_RANK)
     gain *= hp_scale(sheet)
     sheet["max_hp"] += gain
     sheet["hp"] = min(sheet["max_hp"], sheet["hp"] + gain)

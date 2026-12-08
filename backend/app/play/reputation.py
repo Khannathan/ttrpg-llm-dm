@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.rules import levels as lv
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
 
@@ -294,7 +295,7 @@ def wanted_by(store: WorldStore) -> list[dict[str, Any]]:
 
 
 def fine_cost(affinity: int, level: int) -> int:
-    return max(10, -affinity * FINE_BASE * max(1, (level + 1) // 2))
+    return max(10, -affinity * FINE_BASE * max(1, (lv.rank(level) + 1) // 2))
 
 
 def fine_terms(store: WorldStore, entity_id: str, level: int, day: int) -> dict[str, Any] | None:

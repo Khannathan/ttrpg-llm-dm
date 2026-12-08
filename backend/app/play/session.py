@@ -669,7 +669,7 @@ def _take_items(
         if source == "found" and itm.BASES[base]["price"] > FIND_PRICE_LIMIT:
             continue
         item = itm.add_item(
-            character, itm.make_item(base, f.name, rarity, f.description, source=source)
+            character, itm.make_item(base, f.name, rarity, f.description, source=source, level=int(character.get("level", 1)))
         )
         added.append(item)
     if added:
@@ -743,7 +743,9 @@ def _take_loot(
     for i, pick in enumerate(picks):
         item = itm.add_item(
             character,
-            itm.make_item(pick["base"], pick["name"], rarities[i], "", source="loot"),
+            itm.make_item(
+                pick["base"], pick["name"], rarities[i], "", source="loot", level=int(character.get("level", 1))
+            ),
         )
         taken.append(item)
     if taken:
@@ -759,13 +761,17 @@ def _take_loot(
 LOOT_WINDOW_S = 60  # how long the party has to say need or pass
 
 
-def _offer_loot(store: WorldStore, play: dict[str, Any], fight: cmb.Combat, dice: Dice) -> list[dict[str, Any]]:
+def _offer_loot(
+    store: WorldStore, play: dict[str, Any], fight: cmb.Combat, dice: Dice, level: int = 1
+) -> list[dict[str, Any]]:
     """Spoils a party shares: each hero says need or pass, and the needers roll for it."""
     import time as _time
 
     picks = ordinary_loot(dice, fight)
     rarities = _loot_rarities(dice, fight)
-    items = [itm.make_item(p["base"], p["name"], rarities[i], "", source="loot") for i, p in enumerate(picks)]
+    items = [
+        itm.make_item(p["base"], p["name"], rarities[i], "", source="loot", level=level) for i, p in enumerate(picks)
+    ]
     deadline = _time.time() + LOOT_WINDOW_S
     play["loot"] = [
         *play.get("loot", []),
@@ -1036,7 +1042,9 @@ async def _end_combat(
                 h["gold"] = int(h.get("gold", 0)) + share + (extra if n == 0 else 0)
                 if n:
                     _save_character(store, h)
-            taken = _offer_loot(store, play, fight, dice)
+            taken = _offer_loot(
+                store, play, fight, dice, min(int(h.get("level", 1)) for h in heroes)
+            )
             found = f"{gold} gold ({share} each)" + "".join(f", {i['name']}" for i in taken)
             result = f"Victory. Everyone gains {xp} XP. You find {found}." + (
                 " Choose need or pass for the spoils." if taken else ""
@@ -2563,6 +2571,7 @@ def subclass_options(store: WorldStore) -> dict[str, Any]:
     return {
         "due": sub_.due(character),
         "level": sub_.SUBCLASS_LEVEL,
+        "hero_level": sub_.SUBCLASS_HERO_LEVEL,
         "class": {"id": character["class"]["id"], "name": character["class"]["name"]},
         "current": character.get("subclass"),
         "max_tier": tier_cap(klass.get("data", {}).get("role", "martial")),
@@ -2602,7 +2611,7 @@ def choose_subclass(store: WorldStore, subclass_id: str | None, form: dict[str, 
         raise PlayError(
             f"{character['name']} already follows the {character['subclass']['name']}"
             if character.get("subclass")
-            else f"Subclasses open at level {sub_.SUBCLASS_LEVEL}"
+            else f"Subclasses open at level {sub_.SUBCLASS_HERO_LEVEL}"
         )
     try:
         if form is not None:

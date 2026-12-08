@@ -376,7 +376,7 @@ Version 1 stages, one pull request each:
 
 Version 2 stages (plan approved December 2026), one pull request each:
 
-1. **Leveling up** (done): XP table to level 10 (`app/rules/leveling.py`), average or
+1. **Leveling up** (done; since spread over levels 1-50, see the card power build below): XP table to level 10 (`app/rules/leveling.py`), average or
    rolled hit points, proficiency by level, ability increases at 4 and 8 (a higher CON
    counts for every level), one generated class feature per level; companions level on
    their own and join at the player's level. All code, no model calls.
@@ -749,3 +749,24 @@ stamp = fight id + round) and on expiry `session.combat_auto(away=None)` calls
 up...") and moves on. Away players' heroes are `auto` and played by `policy` every round
 (`_cards_auto`). Rewards, need/pass loot and the DM's one line per round work as in classic
 fights. The battle screen shows who's still choosing and the seconds left.
+
+## Card power build (December 2026)
+
+Seven stages: levels 1-50; rarity, slots, capes and card power; drops everywhere; grind
+spots; offline progress; ASCII art; switch-over and balance.
+
+Stage 1 (levels 1-50): `app/rules/levels.py`. Classes, abilities, spell tiers, technique
+pools, subclasses and features are still written for ten **ranks**; each rank spans five
+hero levels (`rank(level)`, `first_level(rank)`: rank 3 = level 11, rank 5 = level 21).
+Ability data keeps its `level` field on the rank scale (the ability book, subclass forms
+and the UI show `first_level` via `rules.ts` `levelOfRank`). Gates (proficiency, extra
+attack, ability increases at 16 and 36, subclass at 11 via `SUBCLASS_HERO_LEVEL`, fines,
+trainer prices, classic fights) use `rank`; smooth growth (card values and card foes' HP via
+`catalog.power`, 4% a level; quest rewards) uses `span(level)` = 1 + (level-1)/5. HP comes
+a fifth of a rank's worth each level (`share_of_rank`), so a rank's first level has exactly
+the old level's numbers. XP to reach level L is 70×(L-1)², laid out for 1-100 in about 150
+hours of play (level 50, the cap for now, in about 37); fights give the same XP at every
+level. Gear (weapon, armor, shield) has a `level` requirement: the level of the hero it
+dropped for (loot, finds, quest keepsakes) or its rarity's floor (`RARITY_LEVEL`), enforced
+by `items.equip`; older items without one need none. `tests/balance.py` `hero(role, n)`
+builds a hero at the start of rank n.

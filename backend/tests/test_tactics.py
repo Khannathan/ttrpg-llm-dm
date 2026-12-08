@@ -157,10 +157,10 @@ def test_a_bloodied_boss_enters_its_second_phase():
     assert sum(e["type"] == "attack" for e in f.log) == 2  # two swings against a party
 
 
-def test_weapon_roles_strike_twice_from_level_five():
-    sheet = {"class_role": "martial", "level": 4}
+def test_weapon_roles_strike_twice_from_level_21():
+    sheet = {"class_role": "martial", "level": 20}
     assert cmb.attacks_per_action(sheet) == 1
-    assert cmb.attacks_per_action({**sheet, "level": 5}) == 2
+    assert cmb.attacks_per_action({**sheet, "level": 21}) == 2
     assert cmb.attacks_per_action({"class_role": "caster", "level": 9}) == 1
     hero = fighter(attacks=2)
     a, b = fighter("e1", "enemy", hp=1), fighter("e2", "enemy", hp=30)

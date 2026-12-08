@@ -26,6 +26,9 @@ ORDER = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 
 
 def hero(role: str, level: int, ruleset: str = "5e_like") -> dict[str, Any]:
+    """A hero at the start of rank ``level`` (1-10, the old ten levels the balance windows
+    were set for): rank 3 is hero level 11, with exactly that rank's numbers."""
+    level = lvl.lv.first_level(level)
     key = KEY[role]
     klass_data = apply_class_template(
         {"role": role, "key_ability": key, "features": []}

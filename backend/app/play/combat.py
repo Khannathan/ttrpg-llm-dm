@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from app.play import tactics as tac
 from app.rules import abilities as abl
+from app.rules import levels as lv
 from app.rules.dice import Dice
 from app.rules.items import average, equipped, weapon_profile
 
@@ -294,7 +295,7 @@ EXTRA_ATTACK_LEVEL = 5
 def attacks_per_action(sheet: dict[str, Any]) -> int:
     """Fighters learn to strike twice: weapon roles get a second swing at level 5."""
     role = sheet.get("class_role") or "martial"
-    level = int(sheet.get("level", 1))
+    level = lv.rank(int(sheet.get("level", 1)))
     return 2 if role in EXTRA_ATTACK_ROLES and level >= EXTRA_ATTACK_LEVEL else 1
 
 
@@ -351,7 +352,8 @@ def start_combat(
     allies = [a for a in (allies or []) if a.get("hp", 0) > 0]
     players = [p for p in (players or []) if p.get("hp", 0) > 0]
     party = [character, *players, *allies]
-    level = max(1, round(sum(int(m.get("level", 1)) for m in party) / len(party)))
+    # Classic fights scale by rank (the old ten levels); they go away with the card switch-over.
+    level = lv.rank(max(1, round(sum(int(m.get("level", 1)) for m in party) / len(party))))
     health = sum(m["hp"] for m in party) / max(1, sum(m["max_hp"] for m in party))
     enemies = fit_budget(
         enemy_specs,
@@ -932,6 +934,7 @@ def _enemy_turn(dice: Dice, combat: Combat, actor: Combatant) -> None:
 
 def add_reinforcement(dice: Dice, combat: Combat, name: str, level: int) -> Combatant:
     """Someone sent by a friendly faction joins the party's side, run by code."""
+    level = lv.rank(level)
     t = THREATS["standard"]
     scale = 1 + HP_PER_LEVEL * (level - 1)
     hp = max(1, round(t["hp"] * scale * 1.5))

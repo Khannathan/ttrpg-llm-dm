@@ -5,11 +5,14 @@ import pytest
 from app.play import combat as cmb
 from app.rules import abilities as abl
 from app.rules import leveling as lvl
+from app.rules import levels as lv
 from app.rules.dice import Dice
 from tests.test_play import game, quiet_turn  # noqa: F401  (fixture)
 
 
 def caster(level=1, ruleset="5e_like", role="caster"):
+    """A hero at the start of rank ``level`` (the old ten-level scale classes are written for)."""
+    level = lv.first_level(level)
     s = {
         "id": "pc:x",
         "name": "Ilse",
@@ -120,7 +123,7 @@ def test_pool_sizes_and_names():
 def test_pool_grows_on_level_up_and_keeps_spent_points():
     s = caster(level=3, role="martial")
     s["resources"]["pool"]["points"] = 1
-    s["level"] = 4
+    s["level"] = lv.first_level(4)
     abl.refresh_powers(s, abl.default_progression("martial"), "5e_like")
     assert s["resources"]["pool"] == {"name": "Grit", "points": 2, "max": 5}
 
@@ -135,7 +138,8 @@ def test_old_saves_without_a_pool_fall_back_to_once_per_fight():
 
 def test_leveling_adds_slots_and_new_spells():
     s = caster(level=2)
-    s["xp"] = 900
+    s["level"] = lv.first_level(3) - 1  # the last level of rank 2: the next one opens rank 3
+    s["xp"] = lv.xp_for(lv.first_level(3))
     s["resources"]["slots"]["1"] = 0
     klass = {"name": "Mage", "data": {"abilities": abl.default_progression("caster"), "features": []}}
     preview = lvl.preview(s, klass)

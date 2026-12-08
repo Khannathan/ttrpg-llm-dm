@@ -24,6 +24,7 @@ from app.characters.powers import ClassAbilities, _messages
 from app.llm.structured import LLMService
 from app.rules import abilities as abl
 from app.rules.leveling import proficiency_for
+from app.rules.levels import first_level
 from app.storage.world_store import WorldStore
 
 MAX_ABILITIES = 12
@@ -53,7 +54,9 @@ def limits(role: str) -> dict[str, Any]:
 
 
 def reference_sheet(klass: dict[str, Any], level: int) -> dict[str, Any]:
-    """A stand-in hero of this class at ``level`` with 16 in the key ability, for showing numbers."""
+    """A stand-in hero of this class at the first hero level of rank ``level`` (class data counts in
+    ranks 1-10, five hero levels each) with 16 in the key ability, for showing numbers."""
+    level = first_level(level)
     d = klass["data"]
     primary = d.get("primary_abilities") or [d.get("key_ability") or "STR"]
     scores = {a: {"score": 10} for a in ("STR", "DEX", "CON", "INT", "WIS", "CHA")}
@@ -99,9 +102,11 @@ def check(role: str, drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         except (TypeError, ValueError) as exc:
             raise BookError(f"{name}: level and tier must be numbers") from exc
         if not 1 <= level <= 10:
-            raise BookError(f"{name}: level must be 1 to 10")
+            raise BookError(f"{name}: level must be 1 to 10 (hero levels 1 to {first_level(10)})")
         if not 0 <= tier <= caps[level]:
-            raise BookError(f"{name}: at level {level} this class can reach tier {caps[level]} at most")
+            raise BookError(
+                f"{name}: at hero level {first_level(level)} this class can reach tier {caps[level]} at most"
+            )
         effect = d.get("effect")
         if effect not in abl.EFFECTS:
             raise BookError(f"{name}: unknown effect {effect}")

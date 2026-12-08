@@ -30,6 +30,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from app.rules import levels as lv
+
 CARD_TYPES = ("attack", "guard", "spell", "technique", "gambit", "junk")
 TARGETS = ("foe", "row", "all_foes", "self", "ally", "all_allies", "none")
 
@@ -50,7 +52,7 @@ BUDGET = {0: 3.0, 1: 6.0, 2: 13.0, 3: 21.0}  # value an Action cost buys at leve
 SPEND_BONUS = (
     0.4  # per tier, for cards that also spend a slot, points, a use or pool points
 )
-LEVEL_GROWTH = 0.2  # cards grow 20% a level (foes' HP grows the same: see foes.py)
+LEVEL_GROWTH = 0.2  # cards grow 20% a rank of five levels (foes' HP grows the same: see foes.py)
 TOLERANCE = 0.2  # a card may sit this far over or under its budget
 ROUNDING = 0.5  # numbers are whole, so allow for rounding
 UPGRADE_ROOM = 1.35  # an upgraded (+) card may go this far over
@@ -82,8 +84,9 @@ FOLLOWUP_PRICE = 0.25  # a Follow-up's bonus, as a share of its damage
 
 
 def power(level: int) -> float:
-    """How much stronger every card is at this level than at level 1."""
-    return 1 + LEVEL_GROWTH * (max(1, min(10, int(level))) - 1)
+    """How much stronger every card is at this level than at level 1: 20% a rank (five
+    levels), grown a little every level."""
+    return 1 + LEVEL_GROWTH * (lv.span(min(lv.FULL_LEVEL, int(level))) - 1)
 
 
 def budget(cost: int, level: int = 1, tier: int = 0) -> float:

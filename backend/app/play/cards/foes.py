@@ -16,6 +16,7 @@ from typing import Any
 
 from app.play import tactics as tac
 from app.play.cards.catalog import power
+from app.rules import levels as lv
 
 # At level 1, against heroes with about 40 HP.
 FOE_STATS: dict[str, dict[str, int]] = {
@@ -233,7 +234,7 @@ def build(
     s["hp"] = max(1, round(s["hp"] * extra))
     area_hit = scaled(threat, level, damage_scale, difficulty)["hit"]
     special = tac.pick_special(
-        rng, threat, spec.get("attack_name") or "", spec.get("description", ""), level
+        rng, threat, spec.get("attack_name") or "", spec.get("description", ""), lv.rank(level)
     )
     return {
         "id": uid,
@@ -263,4 +264,4 @@ def build(
 def tac_save(threat: str, level: int) -> int:
     from app.play.combat import SAVE_BONUS
 
-    return SAVE_BONUS.get(threat, 1) + (level - 1) // 4
+    return SAVE_BONUS.get(threat, 1) + (lv.rank(level) - 1) // 4

@@ -236,9 +236,16 @@ def cast_ability(sheet: dict[str, Any]) -> str:
     return primary[0] if primary else "INT"
 
 
+def _rank(sheet: dict[str, Any]) -> int:
+    """The rank (1-10) a character's class progression is written for (see rules.levels)."""
+    from app.rules.levels import rank
+
+    return rank(int(sheet.get("level", 1)))
+
+
 def numbers(power: dict[str, Any], sheet: dict[str, Any]) -> dict[str, Any]:
     """Dice, bonus and DC for one ability as this character uses it."""
-    level = int(sheet.get("level", 1))
+    level = _rank(sheet)
     prof = int(sheet.get("proficiency_bonus", 2))
     ab = cast_ability(sheet)
     mod = modifier(int(sheet["abilities"][ab]["score"]))
@@ -294,7 +301,7 @@ def summary(power: dict[str, Any], sheet: dict[str, Any], ruleset: str) -> str:
 
 def resources_for(sheet: dict[str, Any], ruleset: str) -> dict[str, Any]:
     """Full resources for this character's level (what a long rest restores)."""
-    level = int(sheet.get("level", 1))
+    level = _rank(sheet)
     kind = caster_kind(sheet.get("class_role") or "martial")
     res: dict[str, Any] = {"ruleset": ruleset}
     pool = pool_max(level, POOL_ROLES.get(sheet.get("class_role") or "martial"))
@@ -336,7 +343,8 @@ def cost_text(power: dict[str, Any], ruleset: str, pool: str = "") -> str:
 
 
 def known(sheet: dict[str, Any], progression: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    level = int(sheet.get("level", 1))
+    """Abilities the character has reached: a progression's levels are ranks (rank 3 = level 11)."""
+    level = _rank(sheet)
     return [dict(p) for p in progression if int(p["level"]) <= level]
 
 

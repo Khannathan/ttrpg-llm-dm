@@ -89,7 +89,8 @@ def test_the_curve_refuses_cards_that_are_too_strong_or_break_the_rules():
 
 def test_cards_grow_with_level_and_upgrades():
     lo = cat.weapon_cards(make_item("longsword"), 1)[0]
-    hi = cat.weapon_cards(make_item("longsword"), 10)[0]
+    hi = cat.weapon_cards(make_item("longsword"), 46)[0]  # rank 10
+    assert cat.power(2) > cat.power(1)  # a small step every level
     assert hi["effects"][0]["amount"] > 2 * lo["effects"][0]["amount"]
     up = cat.upgrade(lo)
     assert (

@@ -28,7 +28,8 @@ def _start(client, wid, pc):
 
 def test_rewards_scale_with_size_and_level():
     assert qst.reward("small", 1) == {"xp": 75, "gold": 15}
-    assert qst.reward("large", 4) == {"xp": 1200, "gold": 400}
+    assert qst.reward("large", 16) == {"xp": 300 * 4, "gold": 100 * 4}  # level 16 is span 4
+    assert qst.reward("small", 2)["xp"] > qst.reward("small", 1)["xp"]  # a little more every level
     assert qst.reward("enormous", 2) == qst.reward("small", 2)
 
 

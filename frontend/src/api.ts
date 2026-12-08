@@ -227,6 +227,8 @@ export interface Item {
   dex_cap?: number | null;
   training?: string;
   heal?: string;
+  /** Level needed to equip (gear only; missing on older items means 1). */
+  level?: number;
 }
 
 export interface Shop {
@@ -419,7 +421,9 @@ export interface SubclassForm {
 
 export interface SubclassOptions {
   due: boolean;
+  /** Rank the subclass comes at (abilities' "level" counts in ranks); hero_level is the real level. */
   level: number;
+  hero_level?: number;
   class: { id: string; name: string };
   current: { id: string; name: string } | null;
   max_tier: Record<string, number>;
@@ -893,10 +897,14 @@ export interface BookAbility {
 export interface AbilityBook {
   class: { id: string; name: string; role: string; key_ability: string };
   generated: boolean;
+  /** Rank (1-10) the subclass comes at; subclass_hero_level is the hero level. */
   subclass_level?: number;
+  subclass_hero_level?: number;
   subclasses?: SubclassForm[];
   ruleset: string;
   hero_level: number | null;
+  /** The hero's rank: ability "level" fields count in ranks (five hero levels each). */
+  hero_rank?: number | null;
   abilities: BookAbility[];
   /** The technique pool, for weapon-using classes. */
   pool?: { name: string; by_level: Record<string, number> } | null;

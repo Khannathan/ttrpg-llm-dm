@@ -40,7 +40,7 @@ def test_titles_follow_affinity():
 
 def test_fine_cost_scales_with_ill_will_and_level():
     assert rep.fine_cost(-70, 1) == 140
-    assert rep.fine_cost(-70, 5) == 420
+    assert rep.fine_cost(-70, 21) == 420  # rank 5
     assert rep.fine_cost(-2, 1) == 10  # a floor
 
 

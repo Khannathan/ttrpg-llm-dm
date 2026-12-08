@@ -29,12 +29,14 @@ from app.editor.fields import EditError
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.rules import abilities as abl
+from app.rules import levels as lv
 from app.storage.world_store import WorldStore
 from app.worldgen.schemas import Para, Short, Trait
 
 log = logging.getLogger(__name__)
 
-SUBCLASS_LEVEL = 3
+SUBCLASS_LEVEL = 3  # the rank (see rules.levels): abilities in the data use ranks 3-10
+SUBCLASS_HERO_LEVEL = lv.first_level(SUBCLASS_LEVEL)  # the hero level it opens at: 11
 ABILITY_COUNT = 3
 MAX_FEATURES = 3
 
@@ -62,7 +64,7 @@ def subclasses_of(store: WorldStore, class_id: str) -> list[dict[str, Any]]:
 
 def due(sheet: dict[str, Any]) -> bool:
     """Whether this hero has reached the level for a subclass and hasn't chosen one."""
-    return int(sheet.get("level", 1)) >= SUBCLASS_LEVEL and not sheet.get("subclass")
+    return int(sheet.get("level", 1)) >= SUBCLASS_HERO_LEVEL and not sheet.get("subclass")
 
 
 def build(role: str, drafts: list[dict[str, Any]], strict: bool = False) -> list[dict[str, Any]]:
@@ -88,10 +90,12 @@ def build(role: str, drafts: list[dict[str, Any]], strict: bool = False) -> list
             if name.lower() in seen:
                 raise SubclassError(f"Two abilities are called {name}")
             if not SUBCLASS_LEVEL <= level <= 10:
-                raise SubclassError(f"{name}: subclass abilities arrive between levels {SUBCLASS_LEVEL} and 10")
+                raise SubclassError(
+                    f"{name}: subclass abilities arrive between levels {SUBCLASS_HERO_LEVEL} and {lv.first_level(10)}"
+                )
             cap = abl.max_tier(level, kind)
             if not 0 <= tier <= cap:
-                raise SubclassError(f"{name}: at level {level} this class can reach tier {cap} at most")
+                raise SubclassError(f"{name}: at level {lv.first_level(level)} this class can reach tier {cap} at most")
             if cond == "stunned" and tier < 2:
                 raise SubclassError(f"{name}: stunning needs tier 2 or more")
         if not name or name.lower() in seen:
@@ -199,7 +203,7 @@ def choose(store: WorldStore, sheet: dict[str, Any], subclass_id: str) -> dict[s
     if not due(sheet):
         if sheet.get("subclass"):
             raise SubclassError(f"{sheet['name']} already follows the {sheet['subclass']['name']}")
-        raise SubclassError(f"Subclasses open at level {SUBCLASS_LEVEL}")
+        raise SubclassError(f"Subclasses open at level {SUBCLASS_HERO_LEVEL}")
     sub = store.get_entity(subclass_id)
     if not sub or sub["kind"] != "subclass" or sub["data"].get("class_id") != sheet["class"]["id"]:
         raise SubclassError("That isn't a subclass of your class")
