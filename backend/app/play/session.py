@@ -18,6 +18,7 @@ from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.play import clock as clk
 from app.play import combat as cmb
+from app.play import loot as loot_
 from app.play import tactics as tac
 from app.play import companion as comp
 from app.play import quests as qst
@@ -690,95 +691,40 @@ def _take_items(
 LOOT_GOLD = {"minion": "1d6", "standard": "2d6", "elite": "4d6+10", "boss": "10d10+20"}
 
 
-# Chance that each fallen foe of a tier carries something worth taking.
-LOOT_CHANCE = {"minion": 0.1, "standard": 0.3, "elite": 0.7, "boss": 1.0}
-WEAPON_WORDS = {
-    "dagger": "dagger", "knife": "dagger", "shiv": "dagger", "shortsword": "shortsword",
-    "sabre": "shortsword", "saber": "shortsword", "cutlass": "shortsword", "longsword": "longsword",
-    "sword": "longsword", "blade": "longsword", "rapier": "rapier", "mace": "mace", "club": "mace",
-    "cudgel": "mace", "hammer": "warhammer", "spear": "spear", "pike": "spear", "trident": "spear",
-    "staff": "quarterstaff", "axe": "greataxe", "greatsword": "greatsword", "shortbow": "shortbow",
-    "longbow": "longbow", "bow": "shortbow", "crossbow": "crossbow",
-}  # fmt: skip
-POUCH = {"minion": ["trinket", "rations", "torch"], "standard": ["trinket", "healing_potion", "rations"],
-         "elite": ["healing_potion", "treasure", "trinket"], "boss": ["treasure", "greater_healing_potion"]}  # fmt: skip
-
-
-def ordinary_loot(dice: Dice, fight: cmb.Combat) -> list[dict[str, Any]]:
-    """What the fallen carried, chosen by the code: their weapon if it's a real one, or a
-    pouch find. Beasts with claws and jaws carry nothing but a trophy. At most two items."""
-    out: list[dict[str, Any]] = []
-    for c in fight.combatants:
-        if not (c.side == "enemy" and c.threat):
-            continue
-        if dice.roll("1d100").total > LOOT_CHANCE[c.threat] * 100:
-            continue
-        words = re.findall(r"[a-z]+", (c.attack_name or "").lower())
-        base = next((WEAPON_WORDS[w] for w in words if w in WEAPON_WORDS), None)
-        if base:
-            name = f"{c.name}'s {itm.BASES[base]['label'].lower()}"
-        else:
-            pouch = POUCH[c.threat]
-            base = (
-                pouch[dice.roll(f"1d{len(pouch)}").total - 1]
-                if len(pouch) > 1
-                else pouch[0]
-            )
-            name = f"{itm.BASES[base]['label']} from a {c.name}"
-        out.append({"base": base, "name": name})
-        if len(out) == 2:
-            break
-    return out
+def ordinary_loot(dice: Dice, fight: Any, level: int = 1, hero_id: str = "") -> list[dict[str, Any]]:
+    """What one hero finds on the fallen (personal loot, see ``play.loot``): gear and scrolls
+    by the drop tables, plus pocket finds. Items, ready to add."""
+    rng = getattr(dice, "rng", None) or random.Random()
+    foes = loot_.fallen(fight)
+    return loot_.roll_drops(rng, foes, level, hero_id) + loot_.pouch_finds(rng, foes)
 
 
 def _take_loot(
     store: WorldStore,
     play: dict[str, Any],
     character: dict[str, Any],
-    fight: cmb.Combat,
+    fight: Any,
     dice: Dice,
 ) -> list[dict[str, Any]]:
-    picks = ordinary_loot(dice, fight)
-    rarities = _loot_rarities(dice, fight)
-    taken = []
-    for i, pick in enumerate(picks):
-        item = itm.add_item(
-            character,
-            itm.make_item(
-                pick["base"], pick["name"], rarities[i], "", source="loot", level=int(character.get("level", 1))
-            ),
-        )
-        taken.append(item)
+    """Each hero's own drops go straight into their pack."""
+    taken = [
+        itm.add_item(character, item)
+        for item in ordinary_loot(dice, fight, int(character.get("level", 1)), character["id"])
+    ]
     if taken:
+        names = ", ".join(
+            i["name"] + (f" ({i['rarity']})" if i.get("rarity", "common") != "common" else "") for i in taken
+        )
         store.add_message(
             "loot",
-            "You take " + ", ".join(i["name"] for i in taken) + ".",
-            {"items": [i["id"] for i in taken]},
+            f"{character['name']} takes {names}.",
+            {"items": [i["id"] for i in taken], "hero": character["id"]},
             play["turn"],
         )
     return taken
 
 
 LOOT_WINDOW_S = 60  # how long the party has to say need or pass
-
-
-def _offer_loot(
-    store: WorldStore, play: dict[str, Any], fight: cmb.Combat, dice: Dice, level: int = 1
-) -> list[dict[str, Any]]:
-    """Spoils a party shares: each hero says need or pass, and the needers roll for it."""
-    import time as _time
-
-    picks = ordinary_loot(dice, fight)
-    rarities = _loot_rarities(dice, fight)
-    items = [
-        itm.make_item(p["base"], p["name"], rarities[i], "", source="loot", level=level) for i, p in enumerate(picks)
-    ]
-    deadline = _time.time() + LOOT_WINDOW_S
-    play["loot"] = [
-        *play.get("loot", []),
-        *[{"id": f"loot{play['turn']}-{i}", "item": item, "claims": {}, "deadline": deadline} for i, item in enumerate(items)],
-    ]
-    return items
 
 
 def claim_loot(store: WorldStore, hero_id: str, loot_id: str, choice: str) -> None:
@@ -829,20 +775,6 @@ def settle_loot(store: WorldStore, present: set[str], dice: Dice | None = None, 
     if done:
         store.set_meta("play", play)
     return done
-
-
-def _loot_rarities(dice: Dice, fight: cmb.Combat) -> list[str]:
-    """Better foes carry better gear: a boss always has something special."""
-    tiers = [c.threat for c in fight.combatants if c.side == "enemy" and c.threat]
-    out = []
-    for _ in range(2):
-        if "boss" in tiers:
-            out.append("rare" if dice.roll("1d4").total == 4 else "uncommon")
-        elif "elite" in tiers and dice.roll("1d10").total >= 8:
-            out.append("uncommon")
-        else:
-            out.append("common")
-    return out
 
 
 def _log_combat(
@@ -1043,13 +975,15 @@ async def _end_combat(
                 h["gold"] = int(h.get("gold", 0)) + share + (extra if n == 0 else 0)
                 if n:
                     _save_character(store, h)
-            taken = _offer_loot(
-                store, play, fight, dice, min(int(h.get("level", 1)) for h in heroes)
-            )
+            # Personal loot: each hero finds their own drops.
+            taken = []
+            for h in heroes:
+                got = _take_loot(store, play, h, fight, dice)
+                if h is not character and got:
+                    _save_character(store, h)
+                taken += got
             found = f"{gold} gold ({share} each)" + "".join(f", {i['name']}" for i in taken)
-            result = f"Victory. Everyone gains {xp} XP. You find {found}." + (
-                " Choose need or pass for the spoils." if taken else ""
-            )
+            result = f"Victory. Everyone gains {xp} XP. You find {found}."
         else:
             character["gold"] = int(character.get("gold", 0)) + gold
             taken = _take_loot(store, play, character, fight, dice)
@@ -2036,6 +1970,16 @@ def deck_change(
     info = deck_info(store)
     where = info["where"]
     play, character = _require(store)
+    if action == "salvage":  # a learned card you don't want: gold, anywhere but a fight
+        if play["mode"] == "combat":
+            raise PlayError("Not in the middle of a fight")
+        try:
+            note = loot_.salvage_card(character, card_id or "")
+        except loot_.LootError as exc:
+            raise PlayError(str(exc)) from exc
+        _save_character(store, character)
+        store.add_message("power", note, {"deck": action}, play["turn"])
+        return deck_info(store)
     if not where["edit"]:
         raise PlayError(where["why"])
     try:
@@ -2308,6 +2252,34 @@ async def use_item(
     )
     _save_character(store, character)
     store.set_meta("play", play)
+    return view(store)
+
+
+def learn_scroll(store: WorldStore, item_id: str) -> dict[str, Any]:
+    """Read a technique scroll: its card joins the hero's collection for good."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("No time to study in the middle of a fight")
+    try:
+        card = loot_.learn(character, item_id)
+    except loot_.LootError as exc:
+        raise PlayError(str(exc)) from exc
+    _save_character(store, character)
+    store.add_message("power", f"You study the scroll and learn {card['name']}: a new card for your deck.", {"card": card["id"]}, play["turn"])
+    return view(store)
+
+
+def salvage_item(store: WorldStore, item_id: str, into: str = "gold") -> dict[str, Any]:
+    """Break down gear or a scroll for gold, or gear for crafting materials."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    try:
+        note = loot_.salvage(store, character, item_id, into)
+    except loot_.LootError as exc:
+        raise PlayError(str(exc)) from exc
+    _save_character(store, character)
+    store.add_message("loot", note, {}, play["turn"])
     return view(store)
 
 

@@ -570,7 +570,7 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
 
 
 class DeckChange(BaseModel):
-    action: Literal["choose", "camp", "upgrade", "remove"]
+    action: Literal["choose", "camp", "upgrade", "remove", "salvage"]
     card_id: str | None = None
     left_out: list[str] | None = None
 
@@ -719,6 +719,23 @@ async def use(world_id: str, body: ItemRequest, request: Request) -> dict[str, A
     return await _run(request,
         world_id, lambda: session.use_item(llm, dice, store, body.item_id)
     )
+
+
+class SalvageRequest(BaseModel):
+    item_id: str
+    into: Literal["gold", "materials"] = "gold"
+
+
+@router.post("/learn")
+def learn(world_id: str, body: ItemRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.learn_scroll(store, body.item_id))
+
+
+@router.post("/salvage")
+def salvage(world_id: str, body: SalvageRequest, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.salvage_item(store, body.item_id, body.into))
 
 
 @router.post("/drop")

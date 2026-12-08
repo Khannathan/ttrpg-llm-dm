@@ -100,7 +100,7 @@ def _favoured(settlement: dict[str, Any], day: int) -> list[dict[str, Any]]:
     rng = random.Random(f"{settlement['id']}:{day // RESTOCK_DAYS}:favoured")
     picks = rng.sample([b for b in FAVOURED_GEAR if b in BASES], 2)
     out = []
-    for base, (rarity, need) in zip(picks, (("uncommon", rep_.FAVOURED_AT), ("rare", 60))):
+    for base, (rarity, need) in zip(picks, (("uncommon", rep_.FAVOURED_AT), ("uncommon", 60))):
         item = make_item(base, rarity=rarity, source="favoured")
         item["min_affinity"] = need
         out.append(item)
@@ -281,7 +281,7 @@ async def write_specials(llm: LLMService, store: WorldStore) -> dict[str, Any]:
         base = found.base.value
         if BASES[base]["kind"] not in ("weapon", "armor", "shield"):
             base = rng.choice(gear)
-        rarity = "rare" if shop["tier"] >= 4 and rng.random() < 0.2 else "uncommon"
+        rarity = "uncommon"  # shops sell common and uncommon; rarer gear drops or is made
         item = make_item(
             base, found.name, rarity, found.description, source="shop special"
         )

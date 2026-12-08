@@ -192,7 +192,7 @@ def test_friends_see_the_back_room(game):
     assert len(friendly) == 1 and friendly[0]["rarity"] == "uncommon"
     _set(store, town["id"], 65)
     trusted = [i for i in client.get(f"/api/worlds/{wid}/play/shop").json()["items"] if i.get("source") == "favoured"]
-    assert {i["rarity"] for i in trusted} == {"uncommon", "rare"}
+    assert len(trusted) == 2 and {i["rarity"] for i in trusted} == {"uncommon"}  # shops sell up to uncommon
 
     character = session._require(store)[1]
     character["gold"] = 100000

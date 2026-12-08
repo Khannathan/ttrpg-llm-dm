@@ -12,6 +12,9 @@ const TYPE_LABEL: Record<GameCard["type"], string> = {
 
 /** Change the deck between fights: pick cards in town or at camp, a free camp upgrade a day,
  *  and a trainer's upgrades and removals for gold. */
+/** Gold for letting go of a learned card, by rarity (as the server pays). */
+const CARD_GOLD: Record<string, number> = { common: 5, uncommon: 15, rare: 50, epic: 150, legendary: 400, unique: 800 };
+
 export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; onClose: () => void; onChanged: () => void }) {
   const [info, setInfo] = useState<DeckInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +82,10 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
           ))}
         </ul>
       )}
-      <p className="muted small">New cards come later: how heroes earn them is still being decided.</p>
+      <p className="muted small">
+        New cards come with new gear, and from technique scrolls that foes drop: learn one from your pack and its card joins
+        your collection for good.
+      </p>
       <ul className="card-grid deck-builder-grid">
         {info.cards.map((c) => (
           <li key={c.id} className="deck-slot">
@@ -124,6 +130,18 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
                   onClick={() => act("remove", { card_id: c.id })}
                 >
                   Drop ({info.prices.remove}g)
+                </button>
+              )}
+              {c.id.startsWith("earned:") && (
+                <button
+                  className="btn small btn-quiet"
+                  disabled={busy || (c.active !== false && info.active <= info.min)}
+                  title="Let go of a card you learned from a scroll"
+                  onClick={() => {
+                    if (window.confirm(`Let ${c.name} go for ${CARD_GOLD[c.rarity ?? "common"]} gold? It's gone for good.`)) act("salvage", { card_id: c.id });
+                  }}
+                >
+                  Salvage ({CARD_GOLD[c.rarity ?? "common"]}g)
                 </button>
               )}
             </div>

@@ -211,7 +211,7 @@ export interface CharacterChoices {
 export interface Item {
   id: string;
   base: string;
-  kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "amulet" | "consumable" | "gear";
+  kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "amulet" | "consumable" | "gear" | "scroll" | "material";
   name: string;
   type_label: string;
   rarity: Rarity;
@@ -219,6 +219,11 @@ export interface Item {
   offhand?: boolean;
   /** A hand-made unique item (unique capes). */
   signature?: string;
+  /** Legendary and unique items bind to the hero who found them: they can't be traded. */
+  bound?: string;
+  /** A scroll's card and its rules text. */
+  card?: GameCard;
+  card_text?: string;
   description: string;
   qty: number;
   equipped: boolean;
@@ -835,7 +840,7 @@ export interface DeckInfo extends DeckView {
   style: "classic" | "cards";
 }
 
-export type DeckAction = "choose" | "camp" | "upgrade" | "remove";
+export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response;
@@ -1123,6 +1128,10 @@ export const api = {
     call<PlayState>(`/api/worlds/${worldId}/play/equip`, { method: "POST", body: JSON.stringify({ item_id: itemId, equip, slot }) }),
   useItem: (worldId: string, itemId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/use`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
+  learnScroll: (worldId: string, itemId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/learn`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
+  salvage: (worldId: string, itemId: string, into: "gold" | "materials") =>
+    call<PlayState>(`/api/worlds/${worldId}/play/salvage`, { method: "POST", body: JSON.stringify({ item_id: itemId, into }) }),
   dropItem: (worldId: string, itemId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/drop`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
   shop: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop`),

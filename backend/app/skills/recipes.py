@@ -133,7 +133,8 @@ def make_output(store: Any, r: dict[str, Any], maker: str) -> dict[str, Any]:
         item["price"] = cat.TIER_PRICE[t] * 6
         item["type_label"] = "Jewellery"
         return item
-    item = itm.make_item(out["base"], name, rarity=RARITY_BY_TIER[t], source="crafted")
+    # Gear made from better materials needs a higher level: tier 0 at 1 up to tier 5 at 46.
+    item = itm.make_item(out["base"], name, rarity=RARITY_BY_TIER[t], source="crafted", level=1 + 9 * t)
     item["crafted_by"] = maker
     return item
 
