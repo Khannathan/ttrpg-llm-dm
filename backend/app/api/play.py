@@ -687,6 +687,7 @@ async def choose_subclass(world_id: str, body: SubclassRequest, request: Request
 class EquipRequest(BaseModel):
     item_id: str
     equip: bool = True
+    slot: Literal["offhand"] | None = None  # a light weapon in the off hand
 
 
 class ItemRequest(BaseModel):
@@ -708,7 +709,7 @@ def _sync(fn):
 @router.post("/equip")
 def equip(world_id: str, body: EquipRequest, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
-    return _sync(lambda: session.equip(store, body.item_id, body.equip))
+    return _sync(lambda: session.equip(store, body.item_id, body.equip, body.slot))
 
 
 @router.post("/use")

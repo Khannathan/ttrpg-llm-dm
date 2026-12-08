@@ -44,7 +44,9 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
     <div className="gear-view deck-builder">
       <header className="gear-head">
         <div>
-          <h2>Your deck</h2>
+          <h2>
+            Your deck <span className="card-power small" title="The average strength of your active deck; a new hero is about 100">· card power {info.card_power}</span>
+          </h2>
           <p className="muted">
             {info.active} of {info.cards.length} cards in the deck (it holds {info.min} to {info.max}). Each turn: draw {info.hand},{" "}
             {info.actions} Actions.
@@ -68,11 +70,20 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
         )}{" "}
         <span className="muted">You have {info.gold} gold.</span>
       </p>
+      {info.passives.length > 0 && (
+        <ul className="passive-list small" aria-label="Passives from your gear">
+          {info.passives.map((p, i) => (
+            <li key={i}>
+              <strong>{p.source}:</strong> {p.text}
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="muted small">New cards come later: how heroes earn them is still being decided.</p>
       <ul className="card-grid deck-builder-grid">
         {info.cards.map((c) => (
           <li key={c.id} className="deck-slot">
-            <div className={`game-card type-${c.type}${c.active === false ? " left-out" : ""}`}>
+            <div className={`game-card type-${c.type}${c.rarity ? ` rarity-${c.rarity}` : ""}${c.active === false ? " left-out" : ""}`}>
               <span className="card-cost" title={`${c.cost} Action${c.cost === 1 ? "" : "s"}`}>
                 {c.cost}
               </span>

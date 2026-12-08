@@ -58,7 +58,7 @@ def test_every_starting_card_sits_on_the_curve(role, level):
     weapons = [b for b, v in BASES.items() if v["kind"] == "weapon"] + [None]
     for w in weapons:
         for armor in ("leather", "hide", "chain_mail", None):
-            for rarity in ("common", "rare"):
+            for rarity in ("common", "rare", "legendary", "unique"):
                 deck = cat.starter_deck(
                     role,
                     make_item(w, rarity=rarity) if w else None,
@@ -107,7 +107,10 @@ def test_weapons_shape_the_deck():
     assert all("reach" in c["keywords"] for c in bow)
     great = cat.weapon_cards(make_item("greatsword"))
     assert any(c["cost"] == 2 for c in great)
-    assert cat.weapon_cards(make_item("longsword", rarity="rare"))[0]["upgraded"]
+    common = cat.weapon_cards(make_item("longsword"))[0]
+    rare = cat.weapon_cards(make_item("longsword", rarity="rare"))[0]
+    assert rare["rarity"] == "rare" and len(rare["effects"]) + len(rare["keywords"]) > 1  # an extra
+    assert rare["effects"][0]["amount"] > common["effects"][0]["amount"]
 
 
 def test_utility_abilities_are_not_cards_and_tier_one_spends():

@@ -143,6 +143,9 @@ def describe(e: dict[str, Any]) -> str | None:
         return f"{e['actor']} braces ({e['amount']} Guard)."
     if t == "buff":
         return f"{e['actor']} grows stronger."
+    if t == "passive":
+        what = {"ward_start": f"{e['n']} Ward", "might_start": f"{e['n']} Might"}.get(e["kind"], "an edge")
+        return f"{e['actor']} starts with {what} from {e['source']}."
     if t == "phase":
         return f"Bloodied, {e['actor']} fights harder!"
     if t == "stunned":

@@ -26,9 +26,22 @@ export function Deck({ worldId, characterId }: { worldId: string; characterId: s
         Fights at {deck.hp}/{deck.max_hp} HP from the {deck.row} row.
         {deck.belt.length ? ` Belt: ${deck.belt.map((b) => `${b.name} (heals ${b.heal})`).join(", ")}.` : " Belt: empty."}
       </p>
+      <p className="small">
+        Card power <span className="card-power">{deck.card_power}</span>{" "}
+        <span className="muted">(the average strength of the deck; a new hero is about 100)</span>
+      </p>
+      {deck.passives.length > 0 && (
+        <ul className="passive-list small">
+          {deck.passives.map((p, i) => (
+            <li key={i}>
+              <strong>{p.source}:</strong> {p.text}
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="card-grid">
         {deck.cards.map((c) => (
-          <li key={c.id} className={`game-card type-${c.type}${c.active === false ? " left-out" : ""}`}>
+          <li key={c.id} className={`game-card type-${c.type}${c.rarity ? ` rarity-${c.rarity}` : ""}${c.active === false ? " left-out" : ""}`}>
             <span className="card-cost" title={`${c.cost} Action${c.cost === 1 ? "" : "s"}`}>
               {c.cost}
             </span>

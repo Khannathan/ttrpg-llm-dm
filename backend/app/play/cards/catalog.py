@@ -151,6 +151,9 @@ def check(card: dict[str, Any], level: int = 1) -> list[str]:
     least = budget(cost, level, tier) * (1 - TOLERANCE) - ROUNDING if cost else 0.0
     if card.get("upgraded"):
         most *= UPGRADE_ROOM
+    rarity = card.get("rarity")
+    if rarity in RARITY_ORDER:  # rarer gear: ~10% a step, plus its extra keywords or effects
+        most = most * rarity_factor(card) + AFFIX_ROOM * affix_count(card)
     v = value(card, level)
     if v > most:
         problems.append(f"too strong for its cost: worth {v:.1f}, at most {most:.1f}")
@@ -273,10 +276,75 @@ WEAPON_KIND = {
 }  # fmt: skip
 
 
+# ---- rarity ---------------------------------------------------------------------------
+
+RARITY_STEP = 0.10  # each rarity step adds about 10% to a gear card's numbers
+RARITY_ORDER = ("common", "uncommon", "rare", "epic", "legendary", "unique")
+AFFIX_ROOM = 6.5  # the most one affix may add to a card's value (two Frightened, say)
+ATTACK_AFFIXES = ("burning", "poisoned", "reach", "frightened")
+GUARD_AFFIXES = ("ward", "keep", "might")
+
+
+def rarity_rank(item: dict[str, Any] | None) -> int:
+    r = (item or {}).get("rarity", "common")
+    return RARITY_ORDER.index(r) if r in RARITY_ORDER else 0
+
+
+def rarity_factor(item: dict[str, Any] | None) -> float:
+    """1.0 for common gear up to 1.5 for unique."""
+    return 1 + RARITY_STEP * rarity_rank(item)
+
+
+def _pick(item: dict[str, Any], options: tuple[str, ...], n: int) -> list[str]:
+    """``n`` different options picked by the item's id, so the same item always gets the same."""
+    import hashlib
+
+    seed = int(hashlib.sha1(str(item.get("id") or item.get("name") or "").encode()).hexdigest(), 16)
+    out: list[str] = []
+    order = list(options)
+    while order and len(out) < n:
+        out.append(order.pop(seed % len(order)))
+        seed //= 7
+    return out
+
+
+def affix_count(item: dict[str, Any] | None) -> int:
+    """Extra keywords or effects a gear card carries: one from rare, two from legendary."""
+    rank = rarity_rank(item)
+    return 0 if rank < 2 else (1 if rank < 4 else 2)
+
+
+def with_affixes(c: dict[str, Any], item: dict[str, Any] | None) -> dict[str, Any]:
+    """Add the item's rarity affixes to one of its cards (epic and up get bigger ones)."""
+    if not item:
+        return c
+    c["rarity"] = item.get("rarity", "common")
+    n = affix_count(item)
+    if not n:
+        return c
+    strong = rarity_rank(item) >= 3
+    guard = c["target"] in ("self", "ally", "all_allies")  # helpful cards get helpful extras
+    for a in _pick(item, GUARD_AFFIXES if guard else ATTACK_AFFIXES, n):
+        if a in KEYWORDS:
+            if a not in c["keywords"]:
+                c["keywords"].append(a)
+                continue
+            a = "burning"
+        if a == "ward":
+            g = next((e["amount"] for e in c["effects"] if e["do"] == "guard"), 3)
+            c["effects"].append({"do": "ward", "amount": max(1, g // (3 if strong else 4))})
+        elif a == "might":
+            c["effects"].append({"do": "might", "amount": 1})
+        else:
+            c["effects"].append({"do": "status", "status": a, "stacks": 2 if strong else 1})
+    return c
+
+
 def weapon_cards(
-    weapon: dict[str, Any] | None, level: int = 1, mod: int = 0
+    weapon: dict[str, Any] | None, level: int = 1, mod: int = 0, offhand: bool = False
 ) -> list[dict[str, Any]]:
-    """The attack cards an equipped weapon gives (bare hands give 'Punch')."""
+    """The attack cards an equipped weapon gives (bare hands give 'Punch'). A light weapon
+    in the off hand gives three: two Stabs and a Slash."""
     if not weapon:
         return [
             card(
@@ -290,13 +358,19 @@ def weapon_cards(
             for _ in range(4)
         ]
     kind = WEAPON_KIND.get(weapon.get("base", ""), "versatile")
+    shapes = WEAPON_SHAPES[kind]
+    prefix, where = "weapon", ""
+    if offhand:
+        shapes = [("Stab", 0, 2, [], 1), ("Slash", 1, 1, [], 1)]
+        prefix, where = "offhand", "Off-hand "
+    f = rarity_factor(weapon)
     out = []
-    for verb, cost, copies, kws, hits in WEAPON_SHAPES[kind]:
-        b = budget(cost, level) - sum(KEYWORD_PRICE.get(k, 0) for k in kws)
+    for verb, cost, copies, kws, hits in shapes:
+        b = budget(cost, level) * f - sum(KEYWORD_PRICE.get(k, 0) for k in kws)
         dmg = _amount(b / hits) + (mod if cost else mod // 2)
         c = card(
-            f"weapon:{kind}:{verb.lower().replace(' ', '-')}",
-            f"{weapon['name']}: {verb}",
+            f"{prefix}:{kind}:{verb.lower().replace(' ', '-')}",
+            f"{weapon['name']}: {where}{verb}",
             "attack",
             cost,
             "foe",
@@ -306,9 +380,7 @@ def weapon_cards(
             kws,
             source=weapon.get("id", ""),
         )
-        rarity = weapon.get("rarity", "common")
-        if rarity in ("uncommon", "rare"):
-            c = upgrade(c)
+        c = with_affixes(c, weapon)
         out.extend([c] + [copy_card(c) for _ in range(copies - 1)])
     return out
 
@@ -326,7 +398,7 @@ def guard_cards(
     training = (armor or {}).get("training", "none")
     name = armor["name"] if armor else "Dodge"
     amount = (
-        _amount(budget(1, level), PRICE["guard"])
+        _amount(budget(1, level) * rarity_factor(armor), PRICE["guard"])
         + ARMOR_GUARD.get(training, 0)
         + (1 if mod >= 3 else 0)
     )
@@ -342,11 +414,10 @@ def guard_cards(
     base["paid"] = (ARMOR_GUARD.get(training, 0) + (1 if mod >= 3 else 0)) * PRICE[
         "guard"
     ]
-    if armor and armor.get("rarity") in ("uncommon", "rare"):
-        base = upgrade(base)
+    base = with_affixes(base, armor)
     out = [base] + [copy_card(base) for _ in range(3)]
     if shield:
-        b = budget(1, level)
+        b = budget(1, level) * rarity_factor(shield)
         bash = card(
             "guard:shield-bash",
             f"{shield['name']}: Bash",
@@ -359,9 +430,8 @@ def guard_cards(
             ],
             source=shield.get("id", ""),
         )
-        out.append(
-            upgrade(bash) if shield.get("rarity") in ("uncommon", "rare") else bash
-        )
+        bash = with_affixes(bash, shield)
+        out.extend([bash, copy_card(bash)])  # an off-hand gives two or three cards
     return out
 
 
@@ -578,12 +648,19 @@ def starter_deck(
     abilities: list[dict[str, Any]] | None = None,
     level: int = 1,
     mod: int = 0,
+    offhand: dict[str, Any] | None = None,
+    trinkets: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """A hero's deck from what they carry and know: weapon, armor, role card, class abilities.
-    At-will (tier 0) abilities come as two copies."""
+    """A hero's deck from what they carry and know: weapon (and off-hand weapon), armor and
+    shield, cape, ring and amulet, role card, class abilities. At-will (tier 0) abilities
+    come as two copies."""
+    from app.play.cards import gear
+
     deck = (
         weapon_cards(weapon, level, mod)
+        + (weapon_cards(offhand, level, mod, offhand=True) if offhand else [])
         + guard_cards(armor, shield, level, mod)
+        + [c for t in trinkets or [] for c in gear.trinket_cards(t, level)]
         + [role_card(role, level)]
     )
     for p in abilities or []:

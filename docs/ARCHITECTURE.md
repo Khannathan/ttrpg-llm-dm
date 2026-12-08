@@ -770,3 +770,19 @@ level. Gear (weapon, armor, shield) has a `level` requirement: the level of the 
 dropped for (loot, finds, quest keepsakes) or its rarity's floor (`RARITY_LEVEL`), enforced
 by `items.equip`; older items without one need none. `tests/balance.py` `hero(role, n)`
 builds a hero at the start of rank n.
+
+Stage 2 (rarity, slots, capes, card power): six rarities in `rules/items.py` (`RARITIES`,
+grey/green/blue/purple/orange/gold in the UI, `RARITY_LEVEL` floors 1/3/6/16/26/26). Gear
+cards grow 10% a step (`catalog.rarity_factor`); from rare up `with_affixes` adds one extra
+(two from legendary), picked from the item id so an item always gets the same: attack cards
+get Burning, Poison, Frightened or Reach, helpful cards Ward, Keep or Might. `catalog.check`
+allows the rarity's room. Slots: weapon, off-hand (shield or a light weapon,
+`equip(..., slot="offhand")`, `item["offhand"]`, `items.offhand()`), armor, cape, ring,
+amulet (bases cloak, mantle, ring, amulet). `play/cards/gear.py`: trinket cards (cape 1-2,
+ring 1, amulet 1) and passives (`ward_start`, `might_start`, `guard_first`, `draw_first`);
+unique weapons/armor get one signature passive; `UNIQUE_CAPES` are hand-made (two passives,
+own cards, `item["signature"]`). The engine applies passives at the start (`hero(passives=)`,
+log type "passive"). Card power (`decks.card_power`): mean card value of the active deck,
+passives counted as cards, defence unscaled, over `CP_UNIT` so a new hero is about 100; on
+the play view, sheet, party roster and deck screens. Card battles take their id from the
+fight's rng (so seeded simulations repeat exactly).

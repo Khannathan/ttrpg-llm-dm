@@ -211,10 +211,14 @@ export interface CharacterChoices {
 export interface Item {
   id: string;
   base: string;
-  kind: "weapon" | "armor" | "shield" | "consumable" | "gear";
+  kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "amulet" | "consumable" | "gear";
   name: string;
   type_label: string;
-  rarity: "common" | "uncommon" | "rare";
+  rarity: Rarity;
+  /** A light weapon carried in the off hand. */
+  offhand?: boolean;
+  /** A hand-made unique item (unique capes). */
+  signature?: string;
   description: string;
   qty: number;
   equipped: boolean;
@@ -333,6 +337,8 @@ export interface CompanionInfo {
 
 export interface Character {
   id: string;
+  /** Sent with the sheet and companion lists: see PlayState.card_power. */
+  card_power?: number | null;
   owner: string;
   account_id?: string;
   player_name?: string;
@@ -468,6 +474,8 @@ export interface PartyHero {
   online: boolean;
   class: string;
   race: string;
+  /** Card power, for party members. */
+  card_power?: number | null;
   hex?: [number, number] | null;
   party?: string | null;
 }
@@ -680,7 +688,7 @@ export interface WorldClock {
 export interface PlayState {
   active: boolean;
   adventure?: string;
-  players?: { id: string; name: string; level: number; hp: number; max_hp: number; armor_class: number }[];
+  players?: { id: string; name: string; level: number; hp: number; max_hp: number; armor_class: number; card_power?: number | null }[];
   gathering?: Gathering | null;
   play: {
     character_id: string;
@@ -702,6 +710,8 @@ export interface PlayState {
   long_rest_ready?: boolean;
   short_rests_left?: number;
   leveling: Leveling | null;
+  /** The playing hero's card power (average strength of their active deck; a new hero is about 100). */
+  card_power?: number | null;
   recap: string | null;
   quests: Quest[];
   titles?: Title[];
@@ -773,6 +783,16 @@ export class ApiError extends Error {
 
 // ---- card fights ----------------------------------------------------------------
 
+export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary" | "unique";
+
+/** A passive from a cape, ring, amulet or unique gear: works by itself in every card fight. */
+export interface Passive {
+  kind: "ward_start" | "might_start" | "guard_first" | "draw_first";
+  n: number;
+  source: string;
+  text: string;
+}
+
 export interface GameCard {
   id: string;
   key: string;
@@ -786,6 +806,8 @@ export interface GameCard {
   upgraded: boolean;
   text: string;
   active?: boolean;
+  /** Set on cards that come from gear. */
+  rarity?: Rarity;
 }
 
 export interface DeckView {
@@ -799,6 +821,9 @@ export interface DeckView {
   actions: number;
   hand: number;
   row: "front" | "back";
+  passives: Passive[];
+  /** The average strength of the active deck; a new hero is about 100. */
+  card_power: number;
 }
 
 /** The playing hero's deck and where they may change it (card fights). */
@@ -1094,8 +1119,8 @@ export const api = {
     call<RoutePreview>(`/api/worlds/${worldId}/play/route?col=${hex[0]}&row=${hex[1]}`),
   travel: (worldId: string, hex: [number, number]) =>
     call<PlayState>(`/api/worlds/${worldId}/play/travel`, { method: "POST", body: JSON.stringify({ hex }) }),
-  equip: (worldId: string, itemId: string, equip: boolean) =>
-    call<PlayState>(`/api/worlds/${worldId}/play/equip`, { method: "POST", body: JSON.stringify({ item_id: itemId, equip }) }),
+  equip: (worldId: string, itemId: string, equip: boolean, slot?: "offhand") =>
+    call<PlayState>(`/api/worlds/${worldId}/play/equip`, { method: "POST", body: JSON.stringify({ item_id: itemId, equip, slot }) }),
   useItem: (worldId: string, itemId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/use`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
   dropItem: (worldId: string, itemId: string) =>

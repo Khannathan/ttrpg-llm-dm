@@ -12,14 +12,24 @@ import re
 import uuid
 from typing import Any, Literal
 
-Rarity = Literal["common", "uncommon", "rare"]
-RARITIES: list[str] = ["common", "uncommon", "rare"]
-MAGIC_BONUS = {"common": 0, "uncommon": 1, "rare": 2}
-RARITY_PRICE = {"common": 0, "uncommon": 150, "rare": 900}
+Rarity = Literal["common", "uncommon", "rare", "epic", "legendary", "unique"]
+# How hard an item is to come by. Rarer gear gives stronger cards (about 10% a step), from
+# rare up an extra keyword or effect, and unique items a signature passive (see cards).
+RARITIES: list[str] = ["common", "uncommon", "rare", "epic", "legendary", "unique"]
+MAGIC_BONUS = {"common": 0, "uncommon": 1, "rare": 2, "epic": 2, "legendary": 3, "unique": 3}
+RARITY_PRICE = {"common": 0, "uncommon": 150, "rare": 900, "epic": 3000, "legendary": 8000, "unique": 15000}
 SELL_RATE = 0.5
-WEARABLE = ("weapon", "armor", "shield")
+# Gear slots: weapon, off-hand (a shield or a light second weapon), armor, cape, ring, amulet.
+WEARABLE = ("weapon", "armor", "shield", "cape", "ring", "amulet")
+TRINKETS = ("cape", "ring", "amulet")  # give a card or two and one passive
+SLOTS = ("weapon", "offhand", "armor", "cape", "ring", "amulet")
 # The lowest level that can use gear of each rarity, wherever it came from.
-RARITY_LEVEL = {"common": 1, "uncommon": 3, "rare": 6}
+RARITY_LEVEL = {"common": 1, "uncommon": 3, "rare": 6, "epic": 16, "legendary": 26, "unique": 26}
+
+
+def rarity_rank(rarity: str | None) -> int:
+    """0 for common up to 5 for unique."""
+    return RARITIES.index(rarity) if rarity in RARITIES else 0
 ARMOR_TRAINING = ["none", "light", "medium", "heavy"]
 
 # kind: weapon | armor | shield | consumable | gear
@@ -48,6 +58,11 @@ BASES: dict[str, dict[str, Any]] = {
     "chain_mail": {"kind": "armor", "label": "Chain mail", "ac": 16, "dex_cap": 0, "training": "heavy", "price": 75},
     "plate": {"kind": "armor", "label": "Plate armor", "ac": 18, "dex_cap": 0, "training": "heavy", "price": 1500},
     "shield": {"kind": "shield", "label": "Shield", "ac": 2, "training": "medium", "price": 10},
+    # capes, rings and amulets: a card or two and one passive each (cards only)
+    "cloak": {"kind": "cape", "label": "Cloak", "price": 20},
+    "mantle": {"kind": "cape", "label": "Mantle", "price": 40},
+    "ring": {"kind": "ring", "label": "Ring", "price": 30},
+    "amulet": {"kind": "amulet", "label": "Amulet", "price": 30},
     # consumables: heal dice
     "healing_potion": {"kind": "consumable", "label": "Potion of healing", "heal": "2d4+2", "price": 50},
     "greater_healing_potion": {"kind": "consumable", "label": "Potion of greater healing", "heal": "4d4+4", "price": 150},
@@ -121,10 +136,10 @@ def level_of(item: dict[str, Any]) -> int:
 def item_price(base: str, rarity: str) -> int:
     b = BASES[base]
     extra = (
-        RARITY_PRICE.get(rarity, 0) if b["kind"] in ("weapon", "armor", "shield") else 0
+        RARITY_PRICE.get(rarity, 0) if b["kind"] in WEARABLE else 0
     )
     if b["kind"] == "consumable" and rarity != "common":
-        extra = RARITY_PRICE[rarity] // 3
+        extra = RARITY_PRICE.get(rarity, 0) // 3
     return int(b["price"] + extra)
 
 
@@ -162,11 +177,24 @@ def can_wear(training: str, item: dict[str, Any]) -> bool:
 
 
 def equipped(inv: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
-    return next((i for i in inv if i["equipped"] and i["kind"] == kind), None)
+    """What's worn of a kind. For "weapon", the main-hand weapon (see ``offhand``)."""
+    return next((i for i in inv if i["equipped"] and i["kind"] == kind and not i.get("offhand")), None)
 
 
-def equip(sheet: dict[str, Any], item_id: str, on: bool = True) -> str:
-    """Equip or unequip an item in place. Returns a one-line note. Raises ValueError."""
+def offhand(inv: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A light weapon carried in the off hand, if any."""
+    return next((i for i in inv if i["equipped"] and i.get("offhand")), None)
+
+
+def can_offhand(item: dict[str, Any]) -> bool:
+    return item["kind"] == "weapon" and "light" in item.get("props", [])
+
+
+def equip(sheet: dict[str, Any], item_id: str, on: bool = True, slot: str | None = None) -> str:
+    """Equip or unequip an item in place. Returns a one-line note. Raises ValueError.
+
+    One item per slot. ``slot="offhand"`` puts a light weapon in the off hand, beside a
+    one-handed main weapon and instead of a shield."""
     inv = sheet.setdefault("inventory", [])
     item = next((i for i in inv if i["id"] == item_id), None)
     if item is None:
@@ -175,6 +203,7 @@ def equip(sheet: dict[str, Any], item_id: str, on: bool = True) -> str:
         raise ValueError("That isn't something you wear or wield")
     if not on:
         item["equipped"] = False
+        item.pop("offhand", None)
         recompute(sheet)
         return f"You put away {item['name']}."
     need = level_of(item)
@@ -184,25 +213,43 @@ def equip(sheet: dict[str, Any], item_id: str, on: bool = True) -> str:
         raise ValueError(
             f"You aren't trained to use {item['training']} armor or shields"
         )
+    to_offhand = slot == "offhand"
+    if to_offhand and not can_offhand(item):
+        raise ValueError("Only a light weapon fits in your off hand")
     notes = []
-    for other in inv:
-        if other["equipped"] and other["kind"] == item["kind"] and other is not item:
+
+    def put_away(other: dict[str, Any] | None) -> None:
+        if other and other is not item:
             other["equipped"] = False
+            other.pop("offhand", None)
             notes.append(other["name"])
-    if item["kind"] == "weapon" and "two_handed" in item.get("props", []):
-        shield = equipped(inv, "shield")
-        if shield:
-            shield["equipped"] = False
-            notes.append(shield["name"])
-    if item["kind"] == "shield":
-        weapon = equipped(inv, "weapon")
-        if weapon and "two_handed" in weapon.get("props", []):
-            weapon["equipped"] = False
-            notes.append(weapon["name"])
+
+    main = equipped(inv, "weapon")
+    if to_offhand:
+        if main is item:
+            raise ValueError("That's already in your main hand")
+        if main and "two_handed" in main.get("props", []):
+            put_away(main)
+        put_away(offhand(inv))
+        put_away(equipped(inv, "shield"))
+    else:
+        put_away(equipped(inv, item["kind"]))
+        if offhand(inv) is item:
+            item.pop("offhand", None)
+        if item["kind"] == "weapon" and "two_handed" in item.get("props", []):
+            put_away(equipped(inv, "shield"))
+            put_away(offhand(inv))
+        if item["kind"] == "shield":
+            put_away(offhand(inv))
+            if main and "two_handed" in main.get("props", []):
+                put_away(main)
     item["equipped"] = True
+    if to_offhand:
+        item["offhand"] = True
     recompute(sheet)
     away = f" (put away {', '.join(notes)})" if notes else ""
-    return f"You equip {item['name']}{away}."
+    where = " in your off hand" if to_offhand else ""
+    return f"You equip {item['name']}{where}{away}."
 
 
 def recompute(sheet: dict[str, Any]) -> None:

@@ -139,7 +139,7 @@ export function CardBattle({
             {(me.hand ?? []).map((c) => (
               <li key={c.uid}>
                 <button
-                  className={`game-card type-${c.type}${c.playable && canAct ? " playable" : ""}${aiming?.uid === c.uid ? " aiming" : ""}`}
+                  className={`game-card type-${c.type}${c.rarity ? ` rarity-${c.rarity}` : ""}${c.playable && canAct ? " playable" : ""}${aiming?.uid === c.uid ? " aiming" : ""}`}
                   disabled={!canAct || !c.playable}
                   aria-pressed={aiming?.uid === c.uid}
                   title={c.playable ? undefined : c.why}

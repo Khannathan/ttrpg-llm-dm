@@ -17,6 +17,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from app.play.cards.decks import power_of
 from app.storage.world_store import HERO, WorldStore
 
 PARTIES = "parties"  # party id (= leader's hero id = the adventure) -> party
@@ -120,6 +121,7 @@ def _hero_line(store: WorldStore, hero_id: str, online: set[str], host_id: str) 
         "online": account in online,
         "class": (hero.get("class") or {}).get("name", ""),
         "race": (hero.get("race") or {}).get("name", ""),
+        "card_power": power_of(hero),
     }
 
 
