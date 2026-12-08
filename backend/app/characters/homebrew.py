@@ -13,6 +13,8 @@ heroes, but companions never pick it, so it stays the player's own.
 
 from __future__ import annotations
 
+from app.llm.structured import job as llm_job
+
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -76,7 +78,8 @@ async def draft_class(llm: LLMService, store: WorldStore, idea: ClassIdea) -> di
             "content": f"{_world_context(store)}\n\nTHE PLAYER'S IDEA: {idea.concept.strip()}",
         },
     ]
-    result = await llm.generate_json("dm", sc.CharClass, messages)
+    with llm_job("drafts"):
+        result = await llm.generate_json("dm", sc.CharClass, messages)
     out = result.model_dump(mode="json")
     if not out.get("uses_magic"):
         out["magic_source"] = ""

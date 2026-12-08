@@ -18,6 +18,8 @@ so a tweak can change what an ability is but not make it stronger than its tier.
 
 from __future__ import annotations
 
+from app.llm.structured import job as llm_job
+
 from typing import Any
 
 from app.characters.powers import ClassAbilities, _messages
@@ -162,5 +164,6 @@ async def redraft(llm: LLMService, store: WorldStore, class_id: str, guidance: s
     messages = _messages(store, klass)
     if guidance.strip():
         messages[-1]["content"] += f"\n\nThe player asks: {guidance.strip()[:600]}"
-    drafts = await llm.generate_json("dm", ClassAbilities, messages)
+    with llm_job("drafts"):
+        drafts = await llm.generate_json("dm", ClassAbilities, messages)
     return abl.build_progression(klass["data"].get("role", "martial"), [a.model_dump(mode="json") for a in drafts.abilities])

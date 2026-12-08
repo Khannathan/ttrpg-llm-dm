@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AppSettings, type LLMStatus, type ModelProfile, type Reasoning } from "../api";
+import { api, type AppSettings, type ArtBench, type LLMStatus, type ModelProfile, type Reasoning, type Thinking, type ThinkingJob } from "../api";
 
 function ModelPicker({
   id,
@@ -167,6 +167,12 @@ export function Settings() {
             models automatically, so only one uses video memory at a time
           </label>
           <ParallelField value={llm.parallel ?? 1} onChange={(n) => setLlm({ parallel: n })} />
+          <ThinkingFields
+            thinking={llm.thinking}
+            artModel={llm.art_model}
+            onThinking={(t) => setLlm({ thinking: t })}
+            onArtModel={(m) => setLlm({ art_model: m })}
+          />
           <label className="choice-line">
             <input type="checkbox" checked={llm.fake} onChange={(e) => setLlm({ fake: e.target.checked })} /> Use the built-in test model
             instead of LM Studio (worlds will be nonsense)
@@ -291,5 +297,90 @@ function ParallelField({ value, onChange }: { value: number; onChange: (n: numbe
         </span>
       )}
     </div>
+  );
+}
+
+const JOBS: { job: ThinkingJob; label: string; hint: string }[] = [
+  { job: "worldgen", label: "World creation", hint: "History, factions, places. One-off and in the background: thinking may help the parts agree." },
+  { job: "drafts", label: "Classes, abilities, subclasses", hint: "Rare drafts the code then balances." },
+  { job: "names", label: "Names", hint: "Grind spots, materials: short text gains little from thinking." },
+  { job: "art", label: "Card and foe pictures", hint: "In the background. Measure to let the checker decide." },
+  { job: "play", label: "Live play", hint: "DM turns, scenes and fights: every second of thinking is a second of waiting." },
+];
+const THINKING: Thinking[] = ["model", "off", "low", "medium", "high", "on", "auto"];
+
+/** Thinking per job, the artist, and a button that measures thinking for art. */
+function ThinkingFields({
+  thinking,
+  artModel,
+  onThinking,
+  onArtModel,
+}: {
+  thinking: Record<ThinkingJob, Thinking>;
+  artModel: "worldgen" | "dm" | "off";
+  onThinking: (t: Record<ThinkingJob, Thinking>) => void;
+  onArtModel: (m: "worldgen" | "dm" | "off") => void;
+}) {
+  const [bench, setBench] = useState<ArtBench | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const measure = async () => {
+    setRunning(true);
+    setBench(null);
+    setError(null);
+    try {
+      const b = await api.artBench(20);
+      setBench(b);
+      onThinking({ ...thinking, art: b.chosen });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  };
+  return (
+    <fieldset className="field plain">
+      <legend>Thinking, job by job</legend>
+      <span className="hint">"Model" keeps the model's own setting above. Thinking makes answers slower, often by minutes.</span>
+      {JOBS.map(({ job, label, hint }) => (
+        <div className="field" key={job}>
+          <label htmlFor={`think-${job}`}>{label}</label>
+          <span className="hint">{hint}</span>
+          <select
+            id={`think-${job}`}
+            value={thinking?.[job] ?? "model"}
+            onChange={(e) => onThinking({ ...thinking, [job]: e.target.value as Thinking })}
+          >
+            {THINKING.map((t) => (
+              <option key={t} value={t}>
+                {t === "model" ? "the model's setting" : t}
+              </option>
+            ))}
+          </select>
+        </div>
+      ))}
+      <div className="field">
+        <label htmlFor="art-model">Who draws the pictures</label>
+        <span className="hint">
+          The world model draws better, but on one 8 GB card it has to swap with the DM model, so it only draws after play has
+          been quiet for a minute and a half. The DM model draws at once but more plainly. Off uses the hand-made library.
+        </span>
+        <select id="art-model" value={artModel} onChange={(e) => onArtModel(e.target.value as "worldgen" | "dm" | "off")}>
+          <option value="worldgen">The world model</option>
+          <option value="dm">The DM model</option>
+          <option value="off">Nobody: library pictures only</option>
+        </select>{" "}
+        <button type="button" className="btn" onClick={measure} disabled={running || artModel === "off"}>
+          {running ? "Drawing 40 pictures (several minutes)…" : "Measure thinking for art"}
+        </button>
+        {error && <span className="hint error">{error}</span>}
+        {bench && (
+          <span className="hint">
+            {bench.results.map((r) => `${r.thinking}: ${r.passed} of ${r.passed + r.failed} usable in ${r.seconds}s`).join(" · ")} · Kept:{" "}
+            {bench.chosen}
+          </span>
+        )}
+      </div>
+    </fieldset>
   );
 }

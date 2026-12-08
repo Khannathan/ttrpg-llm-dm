@@ -12,6 +12,8 @@ Code steps (pure, re-runnable):
 
 from __future__ import annotations
 
+from app.llm.structured import job as llm_job
+
 import difflib
 import logging
 import random
@@ -490,7 +492,8 @@ async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSett
             {"role": "system", "content": prompts.system_prompt(settings)},
             {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{task}"},
         ]
-        data = (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
+        with llm_job("names"):
+            data = (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
         store.set_meta(f"gen:{key}", data)
         return data
 
@@ -518,7 +521,8 @@ async def name_grind_spots(
             {"role": "system", "content": prompts.system_prompt(settings)},
             {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{prompts.grind_task(spots)}"},
         ]
-        cached = (await llm.generate_json("worldgen", schemas.GrindNames, messages)).model_dump(mode="json")
+        with llm_job("names"):
+            cached = (await llm.generate_json("worldgen", schemas.GrindNames, messages)).model_dump(mode="json")
         store.set_meta("gen:grind", cached)
     named = {}
     for spot, n in zip(spots, cached.get("spots") or []):

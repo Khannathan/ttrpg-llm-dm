@@ -830,3 +830,18 @@ Skills: training started with `away` (the default) carries on when its player le
 coming back stops it with its summary line (`come_back`). The ticker's `background` set
 holds worlds with either kind of work, found at start-up, so they're ticked (without their
 clock) while nobody is in them.
+
+Stage 6 (ASCII art, thinking per job): `app/art/`. `frame.clean` fits a drawing to 20×8
+(28×12 for bosses): plain ASCII only, fences and margins stripped, centred, cropped, and
+rejected when it's text, far too wide or tall, or too empty or solid. `library` holds
+hand-made pictures picked by the subject's words (creatures first for foes). `gallery`
+keeps world meta `art` (design key → rows, by "ai"/"library") and `art_queue`; one picture
+per card key (`card:<key>`), foe name (`foe:<name>`) or boss (`boss:<name>`). Card fight
+views and the deck screen carry `art` on cards and foes (null while queued). `draw.ArtWorker`
+(started in `main.py`, `TTRPG_ART_TICK`) draws queued designs with `llm.art_model` (world
+model by default) once nothing else has used the model for 90 s (`LMStudioService.last_used`,
+art calls don't count), two tries then the library; with "off" the library fills the queue.
+Thinking per job: `llm.thinking` {worldgen, drafts, names, art, play} over each model's own
+`reasoning` ("model" keeps it); calls pick their job with `llm.structured.job(...)`
+(default by role: worldgen or play). POST /api/llm/bench/art draws 20 designs with thinking
+off and low, keeps the setting the checker passes more often (faster on a tie) and saves it.

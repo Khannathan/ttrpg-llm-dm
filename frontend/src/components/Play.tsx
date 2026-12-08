@@ -95,6 +95,8 @@ export function Play({ worldId }: { worldId: string }) {
   // someone changes this adventure or the heroes in it.
   const heroRef = useRef<string | null>(null);
   heroRef.current = state?.adventure ?? state?.character?.id ?? null;
+  const fightingRef = useRef(false); // a picture finished drawing: worth a reload mid-fight
+  fightingRef.current = !!state?.combat;
   useEffect(() => {
     return listen(worldId, (e) => {
       const mine = busyRef.current !== null;
@@ -122,6 +124,11 @@ export function Play({ worldId }: { worldId: string }) {
             .catch(() => {});
         else setState((s) => (s ? { ...s, clock: c } : s));
       }
+      else if (e.kind === "art" && !mine && fightingRef.current)
+        api
+          .play(worldId)
+          .then(setState)
+          .catch(() => {});
       else if (e.kind === "changed" && e.by !== myId && !mine && (same || e.area === "characters"))
         api
           .play(worldId)

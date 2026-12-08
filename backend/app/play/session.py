@@ -28,6 +28,7 @@ from app.play import world as wld
 from app.play import parties as pty
 from app.play import narrate as nar
 from app.play import grind as grd
+from app.art import gallery
 from app.play import board as brd
 from app.play.cards import building as cbuild
 from app.play.cards import decks as cdecks
@@ -154,7 +155,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         ],
         "play": play and {k: v for k, v in play.items() if k != "combat"},
         "character": character,
-        "combat": (card_view(combat, character) if cfight.is_cards(combat) else combat_view(combat)) if combat else None,
+        "combat": (card_view(combat, character, store) if cfight.is_cards(combat) else combat_view(combat)) if combat else None,
         "party": store.get_meta("party"),
         "companions": [{**c, "card_power": cdecks.power_of(c)} for c in _party(store, play)] if play else [],
         "candidate": store.get_character(play["candidate_id"])
@@ -182,11 +183,14 @@ def fight_busy(play: dict[str, Any]) -> str:
     return "You're in a fight: attack, dodge or flee"
 
 
-def card_view(battle: dict[str, Any], character: dict[str, Any] | None) -> dict[str, Any]:
-    """A card fight as this hero's player sees it (their own hand only)."""
+def card_view(battle: dict[str, Any], character: dict[str, Any] | None, store: WorldStore | None = None) -> dict[str, Any]:
+    """A card fight as this hero's player sees it (their own hand only), with pictures."""
     me = cfight.CardFight(battle).hero_of(character["id"]) if character else None
     out = ceng.view(battle, me["id"] if me else None)
     out["me"] = me["id"] if me else None
+    if store is not None:
+        gallery.dress_foes(store, [f for f in out["fighters"] if f["side"] == "foe"])
+        gallery.dress_cards(store, [c for f in out["fighters"] for c in f.get("hand") or []])
     return out
 
 
@@ -1985,8 +1989,10 @@ def deck_info(store: WorldStore) -> dict[str, Any]:
     town = shop.settlement_here(store)
     camp = play.get("long_rest_day") == day
     level = int(character.get("level", 1))
+    deck = cdecks.deck_view(character)
+    gallery.dress_cards(store, deck["cards"])
     return {
-        **cdecks.deck_view(character),
+        **deck,
         "where": cbuild.places(town, bool(town and jobs.has_guild(town)), camp, play["mode"] == "combat"),
         "camp_upgrade_left": camp and not cbuild.camp_upgrade_used(character, day),
         "prices": {"upgrade": cbuild.upgrade_price(level), "remove": cbuild.remove_price(level)},

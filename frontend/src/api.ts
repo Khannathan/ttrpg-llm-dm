@@ -653,6 +653,7 @@ export interface CardFighter {
   intent?: CardIntent | null;
   intent_text?: string;
   shaken?: boolean;
+  art?: string[] | null;
   // heroes
   controlled?: "player" | "ai";
   character_id?: string | null;
@@ -825,7 +826,18 @@ export interface AppSettings {
     dm: ModelProfile;
     parallel: number;
     fake: boolean;
+    thinking: Record<ThinkingJob, Thinking>;
+    art_model: "worldgen" | "dm" | "off";
   };
+}
+
+export type ThinkingJob = "worldgen" | "drafts" | "names" | "art" | "play";
+export type Thinking = "model" | Reasoning;
+
+export interface ArtBench {
+  model: string;
+  results: { thinking: Thinking; passed: number; failed: number; seconds: number }[];
+  chosen: Thinking;
 }
 
 export interface LLMStatus {
@@ -872,6 +884,8 @@ export interface GameCard {
   active?: boolean;
   /** Set on cards that come from gear. */
   rarity?: Rarity;
+  /** Its picture (rows of ASCII), null while it's being drawn; absent where views don't carry one. */
+  art?: string[] | null;
 }
 
 export interface DeckView {
@@ -1140,6 +1154,7 @@ export const api = {
   claimLoot: (worldId: string, lootId: string, choice: "need" | "pass") =>
     call<PlayState>(`/api/worlds/${worldId}/play/loot/${encodeURIComponent(lootId)}`, { method: "POST", body: JSON.stringify({ choice }) }),
   others: (worldId: string) => call<PartyHero[]>(`/api/worlds/${worldId}/play/others`),
+  artBench: (n = 20) => call<ArtBench>(`/api/llm/bench/art?n=${n}`, { method: "POST" }),
   llmBench: (slots: number) =>
     call<{ rounds: { slots: number; seconds: number; words: number; words_per_s: number }[]; recommended?: number; error?: string }>(
       `/api/llm/bench?slots=${slots}`,
@@ -1476,7 +1491,7 @@ export const accounts = {
 
 /** What other players' actions sent: see app/events.py. */
 export interface WorldEvent {
-  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock" | "gather" | "party" | "skills" | "trade" | "rewound" | "kicked";
+  kind: "hello" | "changed" | "presence" | "busy" | "live" | "idle" | "queue" | "clock" | "gather" | "party" | "skills" | "trade" | "rewound" | "kicked" | "art";
   clock?: WorldClock;
   gathering?: Gathering | null;
   invited?: string;
