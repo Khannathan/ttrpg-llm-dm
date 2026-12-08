@@ -71,7 +71,7 @@ def test_create_character_computes_the_sheet(world):
         assert pc["abilities"][a]["score"] == choice["base_scores"][a] + bonus[a]
         assert pc["abilities"][a]["mod"] == modifier(pc["abilities"][a]["score"])
     con = pc["abilities"]["CON"]["mod"]
-    assert pc["max_hp"] == max(1, klass["data"]["hit_die"] + con) == pc["hp"]
+    assert pc["max_hp"] == max(1, klass["data"]["hit_die"] + con) * 4 == pc["hp"]  # the card HP scale
     assert pc["armor_class"] == 10 + pc["abilities"]["DEX"]["mod"]
     assert pc["skills"]["Perception"] == pc["abilities"]["WIS"]["mod"] + 2
     assert pc["skills"]["Athletics"] == pc["abilities"]["STR"]["mod"]

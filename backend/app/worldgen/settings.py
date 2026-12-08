@@ -51,9 +51,6 @@ class WorldSettings(BaseModel):
     offscreen_fall: bool = Field(
         False, description="Towns can be destroyed and named people can die while the player is away"
     )
-    combat: Literal["classic", "cards"] = Field(
-        "classic", description="Classic dice fights, or card fights (a deck-building battle)"
-    )
 
     @property
     def counts(self) -> dict[str, int]:

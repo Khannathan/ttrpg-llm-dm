@@ -1,4 +1,4 @@
-"""Card fights, stage 3: a world set to card fights plays them through the game."""
+"""Card fights played through the game, and worlds from before them moved over."""
 
 from tests.test_play import game, quiet_turn  # noqa: F401  (fixture)
 
@@ -7,8 +7,6 @@ BANDIT = {"name": "Bandit", "threat": "standard", "count": 2, "description": "A 
 
 
 def _cards_world(client, wid, pc):
-    r = client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"})
-    assert r.status_code == 200, r.text
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
 
 
@@ -21,14 +19,39 @@ def _me(state):
     return next(f for f in state["combat"]["fighters"] if f["id"] == state["combat"]["me"])
 
 
-def test_switching_a_world_to_cards_moves_hp_onto_the_card_scale(game):
+def test_new_heroes_count_hp_on_the_card_scale(game):
+    client, wid, pc, _ = game
+    assert pc["hp_scale"] == 4
+
+
+def test_a_world_from_before_card_fights_is_moved_over(game):
     client, wid, pc, _ = game
     _cards_world(client, wid, pc)
+    store = client.app.state.app.worlds.open(wid)
+    from conftest import as_hero
+
+    from app.play.cards import style
+    from app.rules.character import set_hp_scale
+
+    as_hero(pc["id"])
+
+    # Put it back the way an old classic world was: HP x1, the old setting, a dice fight on.
+    hero = store.get_character(pc["id"])
+    set_hp_scale(hero, 1)
+    hero["hp"] = old_hp = hero["max_hp"] // 2
+    style._save(store, hero)
+    store.set_meta("settings", {**(store.get_meta("settings") or {}), "combat": "classic"})
+    store.set_meta(style.SETTLED, None)
+    play = store.get_meta("play")
+    play.update(mode="combat", combat={"id": "old", "round": 2, "status": "active", "combatants": []})
+    store.set_meta("play", play)
+
+    state = client.get(f"/api/worlds/{wid}/play").json()
+    assert state["play"]["mode"] == "explore" and state["combat"] is None
+    assert "every fight is played with cards" in state["messages"][-1]["text"]
     hero = client.get(f"/api/worlds/{wid}/characters/{pc['id']}").json()
-    assert hero["max_hp"] == pc["max_hp"] * 4 and hero["hp_scale"] == 4
-    client.patch(f"/api/worlds/{wid}/settings", json={"combat": "classic"})
-    hero = client.get(f"/api/worlds/{wid}/characters/{pc['id']}").json()
-    assert hero["max_hp"] == pc["max_hp"] and hero["hp_scale"] == 1
+    assert hero["hp_scale"] == 4 and hero["hp"] == old_hp * 4  # same share of health
+    assert "combat" not in store.get_meta("settings")
 
 
 def test_a_card_fight_from_start_to_finish(game):
@@ -42,8 +65,6 @@ def test_a_card_fight_from_start_to_finish(game):
     assert len(me["hand"]) == 5 and me["actions"] == 3
     foes = [f for f in fight["fighters"] if f["side"] == "foe"]
     assert foes and all(f["intent_text"] for f in foes)
-    # The old fight buttons don't work here.
-    assert client.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack"}).status_code == 400
     for _ in range(80):
         if state["play"]["mode"] != "combat":
             break

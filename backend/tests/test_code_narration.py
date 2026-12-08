@@ -4,19 +4,18 @@ import random
 
 from conftest import as_hero
 
-from app.play import combat as cmb
 from app.play import narrate as nar
 from app.play import reputation as rep
 from app.play import session
 from app.rules.dice import Dice
-from tests.test_play import game, quiet_turn, sheet  # noqa: F401  (the fixture)
+from tests.test_play import card_fight, fight_on, game, quiet_turn, sheet  # noqa: F401  (the fixture)
 
 
 def foe(name, threat="minion", out="", hp=0):
-    return cmb.Combatant(
-        id=name, name=name, side="enemy", hp=hp, max_hp=5, ac=10, attack_bonus=2,
-        damage="1d4", attack_name="a club", init_bonus=0, threat=threat, out=out,
-    )  # fmt: skip
+    from app.play.cards.fight import Seat
+
+    return Seat(id=name, name=name, side="enemy", hp=hp, max_hp=5, threat=threat, out=out,
+                character_id=None, attack_name="a club", description="", controlled="ai")  # fmt: skip
 
 
 class Fight:
@@ -126,11 +125,7 @@ def test_an_ordinary_fight_ends_without_a_dm_call(game):
     dm.turns.append(quiet_turn("A rat!", start_combat=True, enemies=[rat]))
     state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I kick the crate"}).json()
     asked = spy_on(dm)
-    for _ in range(60):
-        if state["play"]["mode"] == "explore":
-            break
-        target = next(c["id"] for c in state["combat"]["combatants"] if c["side"] == "enemy" and c["hp"] > 0)
-        state = client.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack", "target_id": target}).json()
+    state = fight_on(client, wid, state)
     assert state["play"]["mode"] == "explore"
     assert "Aftermath" not in asked and "PartyAftermath" not in asked
     last = [m for m in state["messages"] if m["kind"] != "loot"][-1]
@@ -146,11 +141,11 @@ def test_a_boss_fight_still_gets_the_dm(game):
     character = store.get_character(pc["id"])
     boss = {"name": "Ogre chief", "threat": "boss", "count": 1, "description": "Big",
             "attack_name": "a great maul", "ranged": False}  # fmt: skip
-    fight = cmb.start_combat(Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [boss])
-    for c in fight.combatants:
-        if c.side == "enemy":
-            c.hp = 0
-    fight.status = "victory"
+    fight = card_fight(sheet(level=41, hp=200, max_hp=200), [boss])
+    for f in fight.battle["fighters"]:
+        if f["side"] == "foe":
+            f["hp"] = 0
+    fight.battle["status"] = "victory"
     asked = spy_on(dm)
     client.portal.call(session._end_combat, dm, store, play, character, fight, Dice(random.Random(1)))
     assert "Aftermath" in asked

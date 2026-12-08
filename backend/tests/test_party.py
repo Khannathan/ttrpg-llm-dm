@@ -1,13 +1,9 @@
 """A party of two: reactions from both, their view of each other, personal quests revealed
 at camp, and orders and tactics in a fight."""
 
-import random
 
-from app.play import combat as cmb
 from app.play import companion as comp
 from tests.test_play import game, quiet_turn, recruit  # noqa: F401  (the fixture)
-from tests.test_tactics import Loaded, fight, fighter
-from app.rules.dice import Dice
 
 
 def two(client, wid, pc):
@@ -117,55 +113,3 @@ def test_a_companion_who_leaves_takes_their_quest(game):  # noqa: F811
 
 
 # ---- tactics and orders ---------------------------------------------------------------
-
-
-def ally(**kw):
-    return fighter("ally1", controlled="ai", character_id="pc:ally", **kw)
-
-
-def test_hold_back_keeps_a_companion_out_of_it():
-    hero, friend, foe = fighter(), ally(), fighter("e1", "enemy")
-    f = fight(hero, friend, foe)
-    cmb.set_order(f, "pc:ally", "hold")
-    cmb._ally_turn(Dice(Loaded(15)), f, friend)
-    assert friend.dodging and f.log[-1]["type"] == "dodge" and foe.hp == foe.max_hp
-
-
-def test_focus_sends_them_after_one_foe():
-    hero, friend = fighter(), ally()
-    weak, tough = fighter("e1", "enemy", hp=3), fighter("e2", "enemy", hp=30)
-    f = fight(hero, friend, weak, tough)
-    try:
-        cmb.set_order(f, "ally1", "focus", "nobody")
-        raise AssertionError("needs a living foe")
-    except ValueError:
-        pass
-    cmb.set_order(f, "ally1", "focus", "e2")
-    cmb._ally_turn(Dice(Loaded(15)), f, friend)
-    assert tough.hp < 30 and weak.hp == 3
-    # Once their mark falls they go back to their own judgment.
-    tough.hp = 0
-    cmb._ally_turn(Dice(Loaded(15)), f, friend)
-    assert friend.order == "free" and weak.hp <= 0
-
-
-def test_fighters_guard_the_wounded():
-    hero = fighter(hp=5, max_hp=30)
-    friend = ally(role="martial")
-    foe = fighter("e1", "enemy")
-    f = fight(hero, friend, foe)
-    cmb._ally_turn(Dice(random.Random(1)), f, friend)
-    assert friend.guarding == "pc"
-    assert cmb._attack_mods(f, foe, hero, ranged=False)[1] is True
-    cmb._begin_turn(Dice(Loaded(10)), f, friend)
-    assert friend.guarding is None
-
-
-def test_orders_only_go_to_companions():
-    f = fight(fighter(), fighter("e1", "enemy"))
-    for who in ("pc", "e1", "ghost"):
-        try:
-            cmb.set_order(f, who, "hold")
-            raise AssertionError(who)
-        except ValueError:
-            pass

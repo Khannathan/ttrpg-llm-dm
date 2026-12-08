@@ -1,17 +1,13 @@
-"""A balance simulator: heroes of each role and level fight typical encounters, run by the
-same code the game uses, with the hero played by the companion AI."""
+"""Test heroes of each role and level, and the typical encounters the card balance
+simulator (tests/card_balance.py) runs them through."""
 
 from __future__ import annotations
 
-import copy
-import random
 from typing import Any
 
-from app.play import combat as cmb
 from app.rules import abilities as abl
 from app.rules import leveling as lvl
 from app.rules.character import CharacterChoices, build_sheet
-from app.rules.dice import Dice
 from app.rules.items import starting_kit
 from app.rules.templates import apply_class_template
 
@@ -87,35 +83,3 @@ ENCOUNTERS = [
 
 ORDINARY = ENCOUNTERS[:3]
 BOSS = ENCOUNTERS[3:]
-
-
-def win_rate(
-    role: str,
-    level: int,
-    fights: int = 200,
-    seed: int = 1,
-    difficulty: str = "normal",
-    encounters: list[list[dict[str, Any]]] = ENCOUNTERS,
-    pool_left: float = 1.0,
-) -> float:
-    """How often a lone hero of this role and level wins, played by the companion AI.
-    ``pool_left`` starts them with that share of their technique pool (0 = spent earlier)."""
-    rng = random.Random(seed)
-    sheet = hero(role, level)
-    pool = sheet["resources"].get("pool")
-    if pool:
-        pool["points"] = int(pool["max"] * pool_left)
-    wins = 0
-    for i in range(fights):
-        dice = Dice(random.Random(rng.random()))
-        f = cmb.start_combat(
-            dice,
-            copy.deepcopy(sheet),
-            encounters[i % len(encounters)],
-            difficulty=difficulty,
-        )
-        f.get("pc").controlled = "ai"
-        f.get("pc").potions = 0  # the baseline: a hero who doesn't reach for potions
-        cmb.advance_to_player(dice, f)
-        wins += f.status == "victory"
-    return wins / fights

@@ -1,6 +1,6 @@
-"""Conditions and enemy special attacks: the tables behind deeper combat.
+"""Enemy special attacks and morale: tables the card fights' foes draw on.
 
-Kept apart from the turn engine in combat.py so the rules read as data. Everything here
+Kept apart from the card engine so the rules read as data. Everything here
 is code-set; the DM only ever names a foe and its attack, and the special it gets is
 picked from those words (a "venomous bite" poisons, a "net" restrains).
 """
@@ -9,26 +9,6 @@ from __future__ import annotations
 
 import random
 from typing import Any
-
-# name: what it does, in the words the UI shows.
-CONDITIONS: dict[str, str] = {
-    "poisoned": "Disadvantage on attacks.",
-    "frightened": "Disadvantage on attacks.",
-    "blinded": "Disadvantage on attacks; attacks against it have advantage.",
-    "restrained": "Disadvantage on attacks; attacks against it have advantage.",
-    "prone": "Disadvantage on attacks; melee attacks against it have advantage, ranged ones disadvantage. Stands up on its turn.",
-    "stunned": "Loses its turn and fails Strength and Dexterity saves; attacks against it have advantage.",
-    "burning": "Takes 1d6 fire damage at the start of each turn.",
-}
-DURATION = {"stunned": 1, "prone": 1}  # rounds; others last 2
-ATTACK_DISADVANTAGE = {"poisoned", "frightened", "blinded", "restrained", "prone"}
-TARGET_ADVANTAGE = {"stunned", "blinded", "restrained"}
-FAIL_PHYSICAL_SAVES = {"stunned"}
-
-
-def duration(name: str) -> int:
-    return DURATION.get(name, 2)
-
 
 # Special attacks for tougher foes.
 #   active: used on the foe's turn instead of attacking, then recharges on a 5-6

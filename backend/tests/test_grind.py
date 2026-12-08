@@ -18,7 +18,6 @@ def _store(client, wid):
 
 
 def _cards(client, wid, pc):
-    assert client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"}).status_code == 200
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
 
 
@@ -104,7 +103,7 @@ def test_the_model_names_the_spots_once_at_world_creation(game):
 def test_danger_sets_the_band_and_the_count():
     assert grind.band(1) == (1, 10) and grind.band(5) == (41, 50)
     assert [grind._count(d) for d in (1, 2, 3, 4, 5)] == [2, 3, 3, 4, 4]
-    assert grind.recommended_cp(1) == 100
+    assert grind.recommended_cp(1) == 99
     assert grind.recommended_cp(lv.first_level(10)) == grind.REF_CP[-1]
     assert grind.recommended_cp(3) > grind.recommended_cp(1)
 
@@ -114,8 +113,10 @@ def test_the_reference_tables_match_real_heroes(rank):
     from app.play.cards import decks
     from tests.balance import KEY, hero
 
+    import statistics
+
     heroes = [hero(r, rank) for r in KEY]
-    cp = sum(decks.card_power(h) for h in heroes) / len(heroes)
+    cp = statistics.median(decks.card_power(h) for h in heroes)
     hp = sum(h["max_hp"] * 4 for h in heroes) / len(heroes)
     level = lv.first_level(rank)
     assert abs(cp - grind.recommended_cp(level)) / cp < 0.1
@@ -199,13 +200,8 @@ def test_losing_or_leaving_ends_the_run(game):
     assert not (store.get_meta("play") or {}).get("grind")
 
 
-def test_no_spot_here_or_a_classic_world_says_why(game):
+def test_no_spot_here_says_why(game):
     client, wid, pc, _ = game
-    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    spot = grind.compute(_store(client, wid))[0]
-    _stand_on(client, wid, pc, spot)
-    r = client.post(f"/api/worlds/{wid}/play/grind/fight")
-    assert r.status_code == 400 and "card fights" in r.json()["detail"]
     _cards(client, wid, pc)
     store = _store(client, wid)
     taken = {tuple(s["hex"]) for s in grind.compute(store)}

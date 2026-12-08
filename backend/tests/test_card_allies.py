@@ -87,7 +87,6 @@ def test_a_faction_helper_is_extra_help_not_a_reason_for_more_foes():
 
 def test_orders_through_the_game(game):
     client, wid, pc, dm = game
-    client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"})
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     recruit(client, wid)
     dm.turns.append(quiet_turn("Bandits!", start_combat=True, enemies=[

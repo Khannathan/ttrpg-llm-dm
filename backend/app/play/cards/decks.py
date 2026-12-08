@@ -136,6 +136,18 @@ def passives(sheet: dict[str, Any]) -> list[dict[str, Any]]:
 # Card power: the average card in the active deck (with the gear's passives counted as
 # cards), as a share of a level 1 hero's average card. A new hero is about 100.
 CP_UNIT = 7.5  # average card value (passives counted) of a new hero's deck, measured over the roles
+# A card that spends a slot or pool points counts mostly at the strength it has once they're
+# gone: card power says what a deck does fight after fight (a grind spot's run), and the
+# balance pass found spell-heavy decks running dry long before their full-strength card
+# power said they would.
+SPEND_SHARE = 0.25
+
+
+def _cp_value(c: dict[str, Any], level: int, factor: float) -> float:
+    v = cat.value(c, level)
+    if any(e["do"] in cat.DEFENSIVE for e in c["effects"]):
+        v = cat.value(cat.scale_defense(cat.copy_card(c), 1 / factor), level)
+    return max(0.0, v)
 
 
 def card_power(sheet: dict[str, Any]) -> int:
@@ -146,10 +158,11 @@ def card_power(sheet: dict[str, Any]) -> int:
     factor = defense_factor(sheet) or 1.0
     total = 0.0
     for c in deck:
-        v = cat.value(c, level)
-        if any(e["do"] in cat.DEFENSIVE for e in c["effects"]):
-            v = cat.value(cat.scale_defense(cat.copy_card(c), 1 / factor), level)
-        total += max(0.0, v)
+        v = _cp_value(c, level, factor)
+        if c.get("spend") and c.get("fallback") is not None:
+            dry = {**cat.copy_card(c), "effects": c["fallback"], "spend": None, "tier": 0}
+            v = SPEND_SHARE * v + (1 - SPEND_SHARE) * _cp_value(dry, level, factor)
+        total += v
     for p in passives(sheet):
         n = p["n"] / factor if p["kind"] in ("ward_start", "guard_first") else p["n"]
         total += gear.passive_value({**p, "n": n}, level)

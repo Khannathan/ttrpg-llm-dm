@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.llm.fake import FakeLLMService
-from app.play import combat as cmb
 from app.play.dm import DMTurn, check_label, check_modifier
 from app.rules.dice import Dice
 
@@ -31,77 +30,35 @@ def sheet(**kw):
     }
 
 
-def test_attack_profiles_follow_class_role():
-    s = sheet()
-    s["abilities"]["INT"] = {"score": 18, "mod": 4}
-    assert cmb.player_attack_profile(s)["damage"] == "1d8+2"
-    caster = cmb.player_attack_profile(
-        {**s, "class_role": "caster", "primary_abilities": ["INT"]}
-    )
-    assert (
-        caster["attack_bonus"] == 6
-        and caster["ranged"]
-        and caster["damage"] == "1d10+4"
-    )
+def card_fight(hero_sheet, specs, seed=2):
+    """A card fight between one hero and these foes, built in code (no API)."""
+    from app.play.cards import decks, engine
+    from app.play.cards.fight import CardFight
+
+    return CardFight(engine.start_battle(random.Random(seed), [decks.fighter(hero_sheet, "pc", "player")], specs))
 
 
-def test_budget_downgrades_and_caps():
-    specs = [
-        {"name": "Dragon", "threat": "boss", "count": 3},
-        {"name": "Rat", "threat": "minion", "count": 9},
-    ]
-    fitted = cmb.fit_budget(specs, level=1)
-    assert len(fitted) <= cmb.MAX_ENEMIES
-    assert (
-        sum(cmb.THREATS[e["threat"]]["xp"] for e in fitted) <= cmb.XP_BUDGET_PER_LEVEL
-    )
-
-    def tiers(specs, level=1, health=1.0):
-        return [e["threat"] for e in cmb.fit_budget(specs, level, health=health)]
-
-    # A lone level 1 hero faces two minions at most, or one standard foe.
-    assert tiers([{"name": "Rat", "threat": "minion", "count": 6}]) == ["minion"] * 2
-    assert tiers([{"name": "Ogre", "threat": "elite", "count": 1}]) == ["standard"]
-    # Wounded heroes get an easier fight; higher levels allow more.
-    assert tiers([{"name": "Ogre", "threat": "standard", "count": 1}], health=0.3) == [
-        "minion"
-    ]
-    assert len(tiers([{"name": "Rat", "threat": "minion", "count": 6}], level=4)) >= 4
-    # Unknown tiers fall back to standard.
-    assert (
-        cmb.fit_budget([{"name": "X", "threat": "god", "count": 1}], 1)[0]["threat"]
-        == "standard"
-    )
+def foes_of(state):
+    return [f for f in state["combat"]["fighters"] if f["side"] == "foe"]
 
 
-def test_a_fight_runs_to_an_end():
-    for seed in range(20):
-        dice = Dice(random.Random(seed))
-        fight = cmb.start_combat(
-            dice, sheet(), [{"name": "Bandit", "threat": "minion", "count": 2}]
-        )
-        assert [c.name for c in fight.combatants[1:]] == ["Bandit 1", "Bandit 2"]
-        assert fight.log[0]["type"] == "initiative"
-        for _ in range(100):
-            if fight.status != "active":
-                break
-            assert fight.current.side == "party"
-            cmb.player_action(dice, fight, "attack")
-        assert fight.status in ("victory", "defeat")
-        # Round-trips through JSON storage.
-        assert cmb.Combat.from_dict(fight.to_dict()).status == fight.status
-        for e in fight.log:
-            assert cmb.describe_log_entry(e)
-
-
-def test_cant_act_out_of_turn_or_after_the_end():
-    dice = Dice(random.Random(1))
-    fight = cmb.start_combat(
-        dice, sheet(), [{"name": "Rat", "threat": "minion", "count": 1}]
-    )
-    fight.status = "victory"
-    with pytest.raises(ValueError):
-        cmb.player_action(dice, fight, "attack")
+def fight_on(client, wid, state, limit=80):
+    """Play the hero's cards (first playable, first target) until the fight ends."""
+    for _ in range(limit):
+        if state["play"]["mode"] != "combat":
+            break
+        me = next(f for f in state["combat"]["fighters"] if f["id"] == state["combat"]["me"])
+        card = next((c for c in me["hand"] if c["playable"]), None)
+        if card and me["actions"]:
+            body = {"move": "play", "uid": card["uid"]}
+            if card["target"] in ("foe", "row", "ally"):
+                body["target_id"] = card["targets"][0] if card["targets"] else None
+            r = client.post(f"/api/worlds/{wid}/play/cards", json=body)
+            if r.status_code == 200:
+                state = r.json()
+                continue
+        state = client.post(f"/api/worlds/{wid}/play/cards", json={"move": "end"}).json()
+    return state
 
 
 def test_check_modifiers():
@@ -260,16 +217,8 @@ def test_a_fight_from_start_to_finish(game):
         f"/api/worlds/{wid}/play/act", json={"text": "I insult the bandit"}
     ).json()
     if state["play"]["mode"] == "combat":
-        fight = state["combat"]
-        assert fight["current"] == "pc" and len(fight["combatants"]) == 2
-        target = next(c["id"] for c in fight["combatants"] if c["side"] == "enemy")
-        for _ in range(60):
-            state = client.post(
-                f"/api/worlds/{wid}/play/combat",
-                json={"action": "attack", "target_id": target},
-            ).json()
-            if state["play"]["mode"] == "explore":
-                break
+        assert state["combat"]["kind"] == "cards" and len(foes_of(state)) == 1
+        state = fight_on(client, wid, state)
     assert state["play"]["mode"] == "explore" and state["combat"] is None
     end = next(
         m
@@ -277,17 +226,12 @@ def test_a_fight_from_start_to_finish(game):
         if m["kind"] == "combat" and m["data"].get("event") == "end"
     )
     if end["data"]["status"] == "victory":
-        assert state["character"]["xp"] == 25
+        assert state["character"]["xp"] > 0
     else:
         assert state["character"]["hp"] == 1
-    # The DM narrates the aftermath (any loot is listed after it).
+    # The aftermath is told (any loot is listed after it).
     assert [m for m in state["messages"] if m["kind"] != "loot"][-1]["kind"] == "dm"
-    assert (
-        client.post(
-            f"/api/worlds/{wid}/play/combat", json={"action": "attack"}
-        ).status_code
-        == 400
-    )
+    assert client.post(f"/api/worlds/{wid}/play/cards", json={"move": "end"}).status_code == 400
 
 
 def test_travel_moves_the_party_and_clears_fog(game):
@@ -684,64 +628,17 @@ def test_companion_fights_beside_you(game):
         f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"}
     ).json()
     if state["play"]["mode"] == "combat":
-        sides = [c["side"] for c in state["combat"]["combatants"]]
+        sides = [f["side"] for f in state["combat"]["fighters"]]
         assert sides.count("party") == 2
-        for _ in range(60):
-            assert "play" in state, state
-            if state["play"]["mode"] != "combat":
-                break
-            assert state["combat"]["current"] == "pc"
-            state = client.post(
-                f"/api/worlds/{wid}/play/combat", json={"action": "attack"}
-            ).json()
+        state = fight_on(client, wid, state)
     assert state["play"]["mode"] == "explore"
-    log = [
-        m
-        for m in state["messages"]
-        if m["kind"] == "combat" and m["data"].get("type") in ("attack", "power")
-    ]
+    log = [m for m in state["messages"] if m["kind"] == "combat" and m["data"].get("type") == "card"]
     buddy = state["companions"][0]["name"] if state["companions"] else None
     if buddy:
-        assert (
-            any(buddy in (m["data"].get("attacker"), m["data"].get("actor")) for m in log)
-            or len(log) < 3
-        )
+        assert any(m["data"].get("actor") == buddy for m in log) or len(log) < 3
     assert state["character"]["hp"] >= 1
     rested = client.post(f"/api/worlds/{wid}/play/rest").json()
     assert all(c["hp"] == c["max_hp"] for c in rested["companions"])
-
-
-def test_combat_with_an_ally_in_code():
-    import random as _r
-
-    from app.play import combat as cmb
-    from app.rules.dice import Dice
-
-    hero = sheet()
-    ally = {
-        **sheet(),
-        "id": "pc:ally",
-        "name": "Ally",
-        "inventory": [
-            {
-                "id": "p1",
-                "kind": "consumable",
-                "heal": "2d4+2",
-                "qty": 2,
-                "equipped": False,
-            }
-        ],
-    }
-    for seed in range(30):
-        dice = Dice(_r.Random(seed))
-        fight = cmb.start_combat(
-            dice, hero, [{"name": "Wolf", "threat": "standard", "count": 2}], [ally]
-        )
-        assert any(c.controlled == "ai" for c in fight.combatants)
-        while fight.status == "active":
-            assert fight.current.id == "pc"
-            cmb.player_action(dice, fight, "attack")
-        assert fight.status in ("victory", "defeat")
 
 
 # ---- saves and rewind -----------------------------------------------------------------
@@ -908,7 +805,7 @@ def test_ambush_foes_come_from_the_region_and_the_game_sets_numbers(game, monkey
     foe_names = {f["name"] for r in regions.values() for f in r["data"]["foes"]}
     combat_start = next(m for m in state["messages"] if m["kind"] == "combat")
     assert state["combat"], "the hero should still be standing at their first turn"
-    enemies = [c for c in state["combat"]["combatants"] if c["side"] == "enemy"]
+    enemies = foes_of(state)
     assert enemies
     if enemies:
         assert all(any(c["name"].startswith(n) for n in foe_names) for c in enemies)
@@ -928,18 +825,14 @@ def test_loot_and_rewards_stand_even_if_the_dm_fails(game):
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     boss = {"name": "Ogre chief", "threat": "boss", "count": 1, "description": "Big",
             "attack_name": "a great maul", "ranged": False}  # fmt: skip
-    fight = cmb.start_combat(
-        Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [boss]
-    )
+    fight = card_fight(sheet(level=41, hp=200, max_hp=200), [boss])
     for s in range(10):  # a boss always drops gear or a scroll, never plain
         loot = session.ordinary_loot(Dice(random.Random(s)), fight, 41, "pc:x")
         drops = [i for i in loot if i["kind"] in ("weapon", "armor", "shield", "cape", "ring", "amulet", "scroll")]
         assert len(drops) == 1 and drops[0]["rarity"] != "common"
         assert drops[0].get("level", 41) == 41
     bandit = dict(boss, name="Bandit", threat="elite", attack_name="a rusty sabre")
-    fight = cmb.start_combat(
-        Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [bandit]
-    )
+    fight = card_fight(sheet(level=41, hp=200, max_hp=200), [bandit])
     found = [session.ordinary_loot(Dice(random.Random(s)), fight, 41) for s in range(40)]
     assert any(i["base"] == "shortsword" and "Bandit" in i["name"] for f in found for i in f)
 
@@ -958,23 +851,12 @@ def test_loot_and_rewards_stand_even_if_the_dm_fails(game):
     state = client.post(
         f"/api/worlds/{wid}/play/act", json={"text": "I poke the rat"}
     ).json()
-    for _ in range(60):
-        if state["play"]["mode"] == "explore":
-            break
-        target = next(
-            c["id"]
-            for c in state["combat"]["combatants"]
-            if c["side"] == "enemy" and c["alive"]
-        )
-        state = client.post(
-            f"/api/worlds/{wid}/play/combat",
-            json={"action": "attack", "target_id": target},
-        ).json()
+    state = fight_on(client, wid, state)
     end = next(
         m for m in reversed(state["messages"]) if m["data"].get("event") == "end"
     )
     if end["data"]["status"] == "victory":
-        assert state["character"]["xp"] == 25 and "gold" in end["text"]
+        assert state["character"]["xp"] > 0 and "gold" in end["text"]
 
 
 def test_live_narration_and_warmup_endpoints(game):

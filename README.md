@@ -7,7 +7,7 @@ Master runs your adventure in it.
 
 > **Status:** version 1 is feature complete (stages 1–9): world generation, the browser
 > UI (world creation, hex map, story), an editable lore codex, character creation, play
-> with the AI DM (skill checks, turn-based combat, travel), items with shops, an AI
+> with the AI DM (skill checks, card fights, travel), items with shops, an AI
 > companion, reputation, and saves with rewind.
 
 ## Requirements
@@ -42,15 +42,16 @@ In the game:
 - A world opens on **Play**. Pick your hero and the DM reads the opening scene. Type
   what you do; the DM answers. When an outcome is uncertain the DM names a check
   ("Stealth, DC 15") and you press **Roll the d20**: the game rolls it with your bonus
-  and the DM narrates success or failure. When a fight breaks out, the game runs it turn
-  by turn with initiative and HP (attack, dodge or flee), and the DM tells the aftermath.
+  and the DM narrates success or failure. When a fight breaks out it's a card fight: each round
+  you draw a hand from your deck (built from your class, abilities and gear), spend your
+  Actions playing cards, and see what each foe means to do next; the DM tells the aftermath.
   Losing a fight leaves you at 1 HP and robbed of half your gold, not dead. **Take a long
   rest** heals you and passes a day. Codex entries for people and places appear as the
   story reaches them.
 - **Your pack** holds your gear. New heroes start with the kit of their calling (a
   fighter gets mail, sword and shield; a mage a staff and dagger) plus a healing potion.
-  Wear and wield gear to change your armor class and attacks, and drink potions, even
-  mid-fight. The DM can hand you things it describes ("your grandmother's knife"), and
+  Wear and wield gear to change the cards in your deck, and drink potions (in a fight,
+  from your belt). The DM can hand you things it describes ("your grandmother's knife"), and
   beaten foes drop gold and sometimes gear; the game decides what each item actually does.
 - **Look for a companion** in any settlement. The DM writes someone who lives there, from
   the world's own peoples and classes, with a goal of their own, things they approve of
@@ -157,13 +158,12 @@ check. **Table talk** sends a word to the party without asking the DM. XP, quest
 and rests count for everyone. **Leave the party** takes your hero back to their own story,
 standing where the party stood, with what the party explored added to your map; when the
 leader leaves, the party breaks up. Other heroes show on your map as small markers on
-tiles you've explored. **Fighting together:** every player takes their own hero's turns, in initiative order,
-and the foes are sized for the whole party at its average level. With friends in the
-fight each turn has a timer (60 seconds, in Settings); when it runs out, the hero takes cover
-(the Dodge action). A hero whose player is away is played by the game until they're back
-(it never flees and drinks a potion when badly hurt). The DM sums up each round in a line or two. After a win the gold is split evenly,
-and each item goes to **need or pass**: those who need it roll a d100 and the highest
-takes it; if nobody needs it, the party leader carries it to sell.
+tiles you've explored. **Fighting together:** every player plays their own hand at the same time, then the foes
+act; the foes are sized for the whole party. With friends in the fight each round has a
+timer (60 seconds, in Settings); when it runs out, the game finishes the turn for whoever is
+still choosing. A hero whose player is away is played by the game until they're back. The
+DM sums up each round in a line or two. After a win the gold is split evenly, and every
+hero rolls their own loot.
 
 **Skills.** Twelve trades, trained by doing and separate from spells and abilities:
 Mining, Woodcutting, Fishing, Herbalism and Hunting (gathering); Smithing, Cooking, Crafting,

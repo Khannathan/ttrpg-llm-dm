@@ -54,7 +54,6 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
           <p className="muted">
             {info.active} of {info.cards.length} cards in the deck (it holds {info.min} to {info.max}). Each turn: draw {info.hand},{" "}
             {info.actions} Actions.
-            {info.style === "classic" && " This world uses classic fights; switch to card fights in Edit > World settings."}
           </p>
         </div>
         <button className="btn" onClick={onClose}>

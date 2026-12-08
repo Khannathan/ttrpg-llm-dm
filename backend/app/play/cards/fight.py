@@ -1,6 +1,5 @@
-"""A card fight seen through the same window as a classic one, so the rest of the game
-(results, loot, the aftermath line, the DM's aftermath) reads it without caring which kind
-it is. ``CardFight`` wraps the battle dict from ``engine``; ``describe`` turns its log into
+"""A card fight seen through a simple window, so the rest of the game (results, loot, the
+aftermath line, the DM's aftermath) reads it without knowing the engine's insides. ``CardFight`` wraps the battle dict from ``engine``; ``describe`` turns its log into
 the lines the story shows.
 """
 
@@ -14,11 +13,11 @@ from app.play.cards import engine as eng
 
 @dataclass
 class Seat:
-    """One fighter, with the fields classic combatants have that the rest of the game reads."""
+    """One fighter, with the fields the rest of the game reads."""
 
     id: str
     name: str
-    side: str  # "party" or "enemy" (classic's word for a foe)
+    side: str  # "party" or "enemy" (the engine says "foe")
     hp: int
     max_hp: int
     threat: str | None

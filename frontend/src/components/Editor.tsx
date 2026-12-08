@@ -867,7 +867,7 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
     editor.history(worldId).then(setHistory).catch(() => undefined);
   }, [worldId]);
   useEffect(load, [load]);
-  const change = async (c: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number; combat?: "classic" | "cards" }) => {
+  const change = async (c: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) => {
     setError(null);
     try {
       setSettings(await editor.settings(worldId, c));
@@ -910,19 +910,6 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
             <option value={2}>Quick (double XP)</option>
             <option value={5}>Very quick (five times)</option>
           </select>
-        </div>
-      )}
-      {settings && (
-        <div className="field">
-          <label htmlFor="combat-edit">Fights</label>
-          <select id="combat-edit" value={settings.combat ?? "classic"} onChange={(e) => change({ combat: e.target.value as "classic" | "cards" })}>
-            <option value="classic">Classic: attack rolls against armor</option>
-            <option value="cards">Cards: play a hand from your deck each round</option>
-          </select>
-          <span className="hint">
-            Takes effect from the next fight. Card fights use four times the hit points; switching rescales every hero, keeping how hurt
-            they are.
-          </span>
         </div>
       )}
       <SkillNames worldId={worldId} />

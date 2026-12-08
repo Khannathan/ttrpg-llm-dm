@@ -59,7 +59,6 @@ def test_prices_grow_with_level():
 
 def test_deck_changes_through_the_game(game):
     client, wid, pc, dm = game
-    client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"})
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     info = client.get(f"/api/worlds/{wid}/play/deck").json()
     assert info["cards"] and "where" in info and info["prices"]["upgrade"] > 0
@@ -89,7 +88,6 @@ def test_a_trainer_takes_gold(game, monkeypatch):
     from app.skills import jobs
 
     client, wid, pc, dm = game
-    client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"})
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     monkeypatch.setattr(shop, "settlement_here", lambda store: {"id": "t", "name": "Brindle", "kind": "city"})
     monkeypatch.setattr(jobs, "has_guild", lambda town: True)

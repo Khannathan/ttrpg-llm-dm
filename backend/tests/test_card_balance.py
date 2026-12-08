@@ -55,3 +55,46 @@ def test_a_bigger_party_meets_tougher_foes(size):
     party = fights("martial", 4, n=40, encounters=ORDINARY, party=size)
     assert party["win"] >= 0.85
     assert party["rounds"] >= 0.6 * solo["rounds"], "foes should grow with the party"
+
+
+# ---- the card power pass: levels 1-50, party sizes, rarity, grind spots ---------------
+
+
+@pytest.mark.parametrize("rank", [1, 5, 10])
+@pytest.mark.parametrize("size", [1, 2, 3, 4])
+def test_parties_of_every_size_win_ordinary_fights_at_every_level(rank, size):
+    r = fights("hybrid", rank, n=24, encounters=ORDINARY, party=size)
+    assert r["win"] >= 0.85 and r["rounds"] <= 9, f"party of {size} at rank {rank}: {r}"
+
+
+@pytest.mark.parametrize("rank", [5, 8])
+def test_better_gear_helps_against_a_boss(rank):
+    from tests.balance import hero
+    from tests.card_balance import geared, run_sheet
+
+    common = run_sheet(geared(hero("martial", rank), "common"), BOSS, n=40)
+    rare = run_sheet(geared(hero("martial", rank), "rare"), BOSS, n=40)
+    assert rare >= common + 0.1, f"rare {rare:.0%} vs common {common:.0%}"
+
+
+@pytest.mark.parametrize("role", ["martial", "hybrid"])
+@pytest.mark.parametrize("danger", [1, 3, 5])
+def test_a_hero_at_a_spots_level_can_grind_it(role, danger):
+    from app.play import grind as grd
+    from app.rules import levels as lv
+    from tests.balance import hero
+    from tests.card_balance import grind_run
+
+    level = grd.band(danger)[1]
+    runs = [grind_run(hero(role, lv.rank(level)), level, fights_max=15, seed=s)[0] for s in range(4)]
+    assert sorted(runs)[1] >= 10, f"{role} at a danger {danger} spot: {runs}"
+
+
+def test_card_power_counts_what_a_deck_does_fight_after_fight():
+    """Spell-heavy decks run dry over a run of fights, so their card power mustn't run far
+    ahead of the weapon roles' (it did before the balance pass: 482 against 314 at level 41)."""
+    from app.play.cards import decks
+    from tests.balance import hero
+
+    caster, martial = decks.card_power(hero("caster", 9)), decks.card_power(hero("martial", 9))
+    assert caster <= martial * 1.4, (caster, martial)

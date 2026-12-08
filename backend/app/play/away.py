@@ -25,7 +25,6 @@ from app.play import grind as grd
 from app.play import loot as loot_
 from app.play import session as ses
 from app.play.cards import engine as ceng
-from app.play.cards import style as cstyle
 from app.rules.dice import Dice
 from app.storage.world_store import WorldStore
 
@@ -69,8 +68,6 @@ def start(store: WorldStore, adventure: str, now: float | None = None) -> dict[s
         raise AwayError("Finish this fight first")
     if (play.get("away") or {}).get("status") == "active":
         raise AwayError("Your party is already set to grind while you're away")
-    if cstyle.combat_style(store) != "cards":
-        raise AwayError("Grind spots use card fights: switch this world's Fights setting to Cards")
     spot = grd.spot_at(store, ses._party_hex(store))
     if not spot:
         raise AwayError("There's no grind spot here")

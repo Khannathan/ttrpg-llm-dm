@@ -1,10 +1,7 @@
-import random
 
 import pytest
 
-from app.play import combat as cmb
 from app.rules import items as itm
-from app.rules.dice import Dice
 
 
 def hero(role="martial", training="heavy", dex=2, str_=3):
@@ -79,29 +76,6 @@ def test_gear_needs_a_level():
     itm.equip(h, old["id"])  # items from before requirements need none
 
 
-def test_weapons_drive_attacks():
-    h = hero()
-    sword = itm.add_item(h, itm.make_item("longsword", rarity="uncommon"))
-    itm.equip(h, sword["id"])
-    p = cmb.player_attack_profile(h)
-    assert (
-        p["attack_bonus"] == 3 + 2 + 1
-        and p["damage"] == "1d8+4"
-        and p["attack_name"] == "Longsword +1"
-    )
-    bow = itm.add_item(h, itm.make_item("longbow"))
-    itm.equip(h, bow["id"])
-    assert (
-        cmb.player_attack_profile(h)["ability"] == "DEX"
-        and cmb.player_attack_profile(h)["ranged"]
-    )
-    # A caster keeps their spell when it beats the staff.
-    mage = hero(role="caster", training="none")
-    staff = itm.add_item(mage, itm.make_item("quarterstaff"))
-    itm.equip(mage, staff["id"])
-    assert cmb.player_attack_profile(mage)["attack_name"] == "a spell"
-
-
 def test_stacking_and_removing():
     h = hero()
     a = itm.add_item(h, itm.make_item("healing_potion", qty=2))
@@ -133,21 +107,3 @@ def test_starting_kits_are_equipped(role, training):
         assert itm.equipped(h["inventory"], "armor")["base"] == "chain_mail"
     if training == "none":
         assert itm.equipped(h["inventory"], "armor") is None
-
-
-def test_potion_in_combat_heals_and_passes_the_turn():
-    dice = Dice(random.Random(3))
-    h = {
-        **hero(),
-        "id": "pc:x",
-        "name": "X",
-        "level": 1,
-        "hp": 3,
-        "max_hp": 12,
-        "initiative": 2,
-    }
-    fight = cmb.start_combat(dice, h, [{"name": "Rat", "threat": "minion", "count": 1}])
-    if fight.status == "active":
-        healed = cmb.use_item(dice, fight, "Potion of healing", "2d4+2")
-        assert healed >= 1 and fight.log[-1]["type"] in ("item", "attack")
-        assert any(e["type"] == "item" for e in fight.log)
