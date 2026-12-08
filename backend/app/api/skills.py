@@ -27,11 +27,13 @@ class TrainRequest(BaseModel):
     skill: str
     tier: int = Field(ge=0, le=cat.TIERS - 1)
     minutes: int = Field(10, ge=1, le=trn.MAX_MINUTES)
+    away: bool = True  # keep going (at half speed, up to 6 hours) after you leave
 
 
 class MakeRequest(BaseModel):
     recipe: str
     count: int = Field(10, ge=1, le=500)
+    away: bool = True
 
 
 class JobRequest(BaseModel):
@@ -124,7 +126,7 @@ def train(world_id: str, body: TrainRequest, request: Request) -> dict[str, Any]
     _ready_to_work(store)
     service.settle(store, hero["id"])
     hero = store.get_character(hero["id"])
-    _call(lambda: trn.start(store, hero, parties.hex_of(store, hero["id"]), body.skill, body.tier, body.minutes))
+    _call(lambda: trn.start(store, hero, parties.hex_of(store, hero["id"]), body.skill, body.tier, body.minutes, away=body.away))
     service.save(store, hero)
     return _view(request, store, hero)
 
@@ -137,7 +139,7 @@ def make(world_id: str, body: MakeRequest, request: Request) -> dict[str, Any]:
     service.settle(store, hero["id"])
     hero = store.get_character(hero["id"])
     town = bool(shop.settlement_here(store))
-    _call(lambda: trn.start_make(store, hero, parties.hex_of(store, hero["id"]), town, body.recipe, body.count))
+    _call(lambda: trn.start_make(store, hero, parties.hex_of(store, hero["id"]), town, body.recipe, body.count, away=body.away))
     service.save(store, hero)
     return _view(request, store, hero)
 

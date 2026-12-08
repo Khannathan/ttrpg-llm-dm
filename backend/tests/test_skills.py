@@ -120,10 +120,11 @@ def test_generated_skills_rename_the_twelve_templates(game):
 # --- training -----------------------------------------------------------------------------
 
 
-def _train_somewhere(client, wid, pc, store, skill_id="mining", minutes=5):
+def _train_somewhere(client, wid, pc, store, skill_id="mining", minutes=5, away=True):
     hex_, _ = _land_with(store, skill_id)
     _put(store, pc["id"], hex_)
-    r = client.post(f"/api/worlds/{wid}/skills/train", json={"skill": skill_id, "tier": 0, "minutes": minutes})
+    body = {"skill": skill_id, "tier": 0, "minutes": minutes, "away": away}
+    r = client.post(f"/api/worlds/{wid}/skills/train", json=body)
     assert r.status_code == 200, r.text
     return r.json(), hex_
 
@@ -213,14 +214,44 @@ def test_thieving_pays_in_gold_and_getting_caught_costs_standing():
     assert any(e["type"] == "caught" for e in events) and sheet["training"]["status"] == "stopped"
 
 
-def test_no_training_while_logged_out(game):
+def test_training_not_set_to_go_on_stops_when_you_leave(game):
     client, wid, pc, store = _started(game)
-    view, _ = _train_somewhere(client, wid, pc, store)
+    view, _ = _train_somewhere(client, wid, pc, store, away=False)
     host = client.app.state.app.accounts.host()["id"]
     out = service.tick_world(store, set(), host, now=view["training"]["started"] + 60)
     assert out[pc["id"]][0]["reason"] == "left"
     hero = store.get_character(pc["id"])
     assert hero["training"]["status"] == "stopped" and hero["training"]["made"] == 0
+
+
+def test_training_goes_on_at_half_speed_for_six_hours_while_you_are_away(game):
+    client, wid, pc, store = _started(game)
+    view, _ = _train_somewhere(client, wid, pc, store, minutes=5)
+    host = client.app.state.app.accounts.host()["id"]
+    start = view["training"]["started"]
+    left = start + 10
+    service.tick_world(store, set(), host, now=left, rng=_always(0.1))
+    t = store.get_character(pc["id"])["training"]
+    assert t["status"] == "active" and t["offline"] and t["until"] == left + trn.AWAY_HOURS * 3600
+    tries = t["tries"]
+    # An hour away, ticked every minute: half as many tries as an hour here would make.
+    for minute in range(1, 61):
+        service.tick_world(store, set(), host, now=left + minute * 60, rng=_always(0.1))
+    t = store.get_character(pc["id"])["training"]
+    from app.skills import catalog as cat
+
+    here_tries = 3600 / cat.interval(0)
+    assert abs((t["tries"] - tries) - here_tries / trn.AWAY_SLOWER) <= 2
+    # The server is off for two hours: that time doesn't count.
+    before = t["tries"]
+    service.tick_world(store, set(), host, now=left + 3 * 3600, rng=_always(0.1))
+    t = store.get_character(pc["id"])["training"]
+    assert t["tries"] - before <= 1 and t["until"] > left + trn.AWAY_HOURS * 3600
+    # Coming back stops it, with the summary in the log.
+    out = service.tick_world(store, {host}, host, now=left + 3 * 3600 + 30, rng=_always(0.1))
+    assert out[pc["id"]][-1]["reason"] == "back"
+    hero = store.get_character(pc["id"])
+    assert hero["training"]["status"] == "stopped" and "while you were away" in hero["training"]["reason"]
 
 
 def test_the_ticker_trains_heroes_whose_players_are_here(game):

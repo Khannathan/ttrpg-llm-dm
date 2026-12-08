@@ -144,6 +144,25 @@ export interface GrindView {
   cards: boolean;
   spots: GrindSpot[];
   boss_every: number;
+  away: AwayRun | null;
+  away_hours: number;
+}
+
+/** A party left grinding while its players are away, and afterwards its report. */
+export interface AwayRun {
+  status: "active" | "done";
+  spot: string;
+  name: string;
+  began: number | null;
+  until: number | null;
+  fights: number;
+  won: number;
+  bosses: number;
+  wells: number;
+  xp: number;
+  gold: number;
+  items: { name: string; rarity: Rarity; hero: string }[];
+  reason: string;
 }
 
 /** Where a quest points: a town, place or region, named by the DM, the giver's home, or the player. */
@@ -744,6 +763,7 @@ export interface PlayState {
     over?: boolean;
     loot?: LootShare[];
     grind?: { spot: string; name: string; streak: number; well: boolean; won: number } | null;
+    away?: AwayRun | null;
   } | null;
   character: (Character & { class_role?: string }) | null;
   combat: CombatState | CardFightState | null;
@@ -1220,6 +1240,9 @@ export const api = {
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
   grind: (worldId: string) => call<GrindView>(`/api/worlds/${worldId}/play/grind`),
   grindFight: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/fight`, { method: "POST" }),
+  awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
+  awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
+  awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
   grindWell: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/well`, { method: "POST" }),
   shortRest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/short-rest`, { method: "POST" }),
   passTime: (worldId: string, days: number) =>
@@ -1229,15 +1252,15 @@ export const api = {
   saveSettings: (s: AppSettings) => call<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),
   llmStatus: () => call<LLMStatus>("/api/llm/status"),
   skills: (worldId: string) => call<SkillsView>(`/api/worlds/${worldId}/skills`),
-  train: (worldId: string, skill: string, tier: number, minutes: number) =>
-    call<SkillsView>(`/api/worlds/${worldId}/skills/train`, { method: "POST", body: JSON.stringify({ skill, tier, minutes }) }),
+  train: (worldId: string, skill: string, tier: number, minutes: number, away = true) =>
+    call<SkillsView>(`/api/worlds/${worldId}/skills/train`, { method: "POST", body: JSON.stringify({ skill, tier, minutes, away }) }),
   stopTraining: (worldId: string) => call<SkillsView>(`/api/worlds/${worldId}/skills/stop`, { method: "POST" }),
   bank: (worldId: string, way: "deposit" | "withdraw", itemId: string, qty?: number) =>
     call<SkillsView>(`/api/worlds/${worldId}/skills/bank/${way}`, { method: "POST", body: JSON.stringify({ item_id: itemId, qty: qty ?? null }) }),
   spots: (worldId: string, col: number, row: number) =>
     call<Spot[]>(`/api/worlds/${worldId}/skills/spots?col=${col}&row=${row}`),
-  make: (worldId: string, recipe: string, count: number) =>
-    call<SkillsView>(`/api/worlds/${worldId}/skills/make`, { method: "POST", body: JSON.stringify({ recipe, count }) }),
+  make: (worldId: string, recipe: string, count: number, away = true) =>
+    call<SkillsView>(`/api/worlds/${worldId}/skills/make`, { method: "POST", body: JSON.stringify({ recipe, count, away }) }),
   handIn: (worldId: string, jobId: string) =>
     call<SkillsView>(`/api/worlds/${worldId}/skills/jobs`, { method: "POST", body: JSON.stringify({ job_id: jobId }) }),
   playerTrade: (worldId: string) => call<{ trade: Trade | null; done?: boolean }>(`/api/worlds/${worldId}/play/trade`),

@@ -1,6 +1,8 @@
 """Timed training, run by code: pick an action on your tile and it repeats every few
 seconds until the time you queued runs out (30 minutes at most), your pack is full, you
-move, a fight starts, or you leave the game. There's no training while logged out.
+move, or a fight starts. Training started with ``away`` keeps going when you leave the game:
+at half speed, for up to 6 hours after you go, and only while the host's PC is on. Coming
+back stops it, with the usual summary.
 
 Training state lives on the hero's sheet (``skill_xp`` and ``training``), so it follows
 them in and out of parties. ``advance`` settles every try due up to now; the world's
@@ -19,6 +21,9 @@ from app.skills import catalog as cat
 from app.skills.spots import spots_at
 
 MAX_MINUTES = 30
+AWAY_HOURS = 6  # training carries on this long after its player leaves
+AWAY_SLOWER = 2  # at half speed
+OFF_GAP_S = 120.0  # a longer gap between settles while away: the server was off
 INTERRUPT_ODDS = 0.003  # per try: something on the road needs your attention
 CAUGHT_ODDS = 0.35  # a failed Thieving try that gets you noticed
 
@@ -76,7 +81,16 @@ def options(store: Any, sheet: dict[str, Any], hex_: list[int] | None) -> list[d
     return out
 
 
-def start(store: Any, sheet: dict[str, Any], hex_: list[int] | None, skill_id: str, tier: int, minutes: int, now: float | None = None) -> dict[str, Any]:
+def start(
+    store: Any,
+    sheet: dict[str, Any],
+    hex_: list[int] | None,
+    skill_id: str,
+    tier: int,
+    minutes: int,
+    now: float | None = None,
+    away: bool = False,
+) -> dict[str, Any]:
     now = now or time.time()
     choice = next((o for o in options(store, sheet, hex_) if o["skill"] == skill_id and o["tier"] == tier), None)
     if not choice:
@@ -102,15 +116,66 @@ def start(store: Any, sheet: dict[str, Any], hex_: list[int] | None, skill_id: s
         "gold": 0,
         "status": "active",
         "reason": "",
+        "away": bool(away),
     }
     return sheet["training"]
+
+
+def away_on(sheet: dict[str, Any]) -> bool:
+    """Training that's carrying on while its player is away."""
+    t = sheet.get("training") or {}
+    return t.get("status") == "active" and bool(t.get("offline"))
+
+
+def go_away(sheet: dict[str, Any], now: float) -> bool:
+    """The player has left. Training they asked to keep going carries on at half speed for
+    up to AWAY_HOURS; anything else stops. Returns whether it carries on."""
+    t = sheet.get("training") or {}
+    if t.get("status") != "active":
+        return False
+    if not t.get("away"):
+        stop(sheet, "You stopped when you left.")
+        return False
+    if not t.get("offline"):
+        t["offline"] = True
+        t["left_at"] = now
+        t["seen"] = now
+        t["until"] = now + AWAY_HOURS * 3600
+        t["next_at"] = max(t["next_at"], now)
+    gap = now - float(t.get("seen") or now)
+    if gap > OFF_GAP_S:  # the server was off: that time doesn't count
+        t["next_at"] += gap
+        t["until"] += gap
+    t["seen"] = now
+    return True
+
+
+def come_back(sheet: dict[str, Any]) -> bool:
+    """The player is back: training that went on while they were away stops, with its summary."""
+    t = sheet.get("training") or {}
+    if t.get("status") == "active" and t.get("offline"):
+        return stop(sheet, "You're back: that's what you did while you were away.")
+    return False
+
+
+def _interval(t: dict[str, Any], tier: int) -> float:
+    return cat.interval(tier) * (AWAY_SLOWER if t.get("offline") else 1)
 
 
 def levels(sheet: dict[str, Any]) -> dict[str, int]:
     return {sid: level_of(sheet, sid) for sid in cat.SKILL_IDS}
 
 
-def start_make(store: Any, sheet: dict[str, Any], hex_: list[int] | None, in_town: bool, recipe_id: str, count: int, now: float | None = None) -> dict[str, Any]:
+def start_make(
+    store: Any,
+    sheet: dict[str, Any],
+    hex_: list[int] | None,
+    in_town: bool,
+    recipe_id: str,
+    count: int,
+    now: float | None = None,
+    away: bool = False,
+) -> dict[str, Any]:
     """Make something from a recipe, ``count`` times (or until the materials run out)."""
     from app.skills import recipes as rcp
 
@@ -141,6 +206,7 @@ def start_make(store: Any, sheet: dict[str, Any], hex_: list[int] | None, in_tow
         "status": "active",
         "reason": "",
     }
+    sheet["training"]["away"] = bool(away)
     return sheet["training"]
 
 
@@ -211,7 +277,7 @@ def advance(store: Any, sheet: dict[str, Any], now: float | None = None, rng: ra
         t["tries"] += 1
         if t.get("recipe"):
             _make_once(store, sheet, t, rng, events)
-            t["next_at"] += cat.interval(tier)
+            t["next_at"] += _interval(t, tier)
             continue
         before = cat.level_for(xp_map.get(s["id"], 0))
         if rng.random() < INTERRUPT_ODDS:
@@ -241,7 +307,7 @@ def advance(store: Any, sheet: dict[str, Any], now: float | None = None, rng: ra
             stop(sheet, "A hand closes on your wrist: you're caught, and the town won't forget it.")
             events.append({"type": "caught", "skill": s["id"]})
             break
-        t["next_at"] += cat.interval(tier)
+        t["next_at"] += _interval(t, tier)
     if t["status"] == "active" and t["next_at"] > t["until"]:
         stop(sheet, "You finish what you set out to do.")
     if t["status"] == "stopped":

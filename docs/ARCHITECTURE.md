@@ -814,3 +814,19 @@ the DM. `play["grind"]` holds the run (spot, name, streak, won, well): every fif
 row is the spot's boss, and beating it fills the well; POST play/grind/well is a short rest
 (`session._breather`) that doesn't use the day's two. Losing, fleeing or travelling ends the
 run. GET play/grind (Grind panel), map `grind` markers, `GrindBar` under the story.
+
+Stage 5 (offline progress): `app/play/away.py`. POST play/away leaves the party grinding the
+spot it stands on (needs average card power ≥ the spot's offline figure); DELETE calls it
+back; POST play/away/seen clears the report. The run (`play["away"]`) waits until none of
+the adventure's players is present, then the ticker plays one fight every 4 minutes for up
+to 12 hours: every hero `auto`, belts empty, drops at half chance (`roll_drops(chance=)`),
+the well drunk as soon as it fills, no fight started while anyone is under a quarter of
+their HP, and a lost fight leaves everyone on a quarter with their gold. A gap of over two
+minutes between ticks means the server was off, and pushes the run's times on by it. A
+player coming back, or the party travelling, ends the run; the report stays on the play
+view ("While you were away") until read. World meta `away_runs` lists adventures with a run.
+Skills: training started with `away` (the default) carries on when its player leaves
+(`training.go_away`): at half speed, for up to 6 hours, with the same server-off rule;
+coming back stops it with its summary line (`come_back`). The ticker's `background` set
+holds worlds with either kind of work, found at start-up, so they're ticked (without their
+clock) while nobody is in them.

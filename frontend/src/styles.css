@@ -3619,3 +3619,34 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .grind-bar > span {
   flex: 1 1 auto;
 }
+.grind-away {
+  margin-top: 0.9rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(236, 230, 214, 0.12);
+}
+.grind-away h4 {
+  margin: 0 0 0.3rem;
+}
+.away-report {
+  border: 1px solid #c9a646;
+  border-radius: 6px;
+  padding: 0.8rem 1rem;
+  margin: 0.6rem 0;
+  background: rgba(201, 166, 70, 0.08);
+}
+.away-report h3 {
+  margin: 0 0 0.3rem;
+}
+.away-items {
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+}
+.away-items .rarity-uncommon { color: var(--r-uncommon); }
+.away-items .rarity-rare { color: var(--r-rare); }
+.away-items .rarity-epic { color: var(--r-epic); }
+.away-items .rarity-legendary { color: var(--r-legendary); }
+.away-items .rarity-unique { color: var(--r-unique); }
+.keep-going {
+  display: block;
+  margin: 0.4rem 0;
+}

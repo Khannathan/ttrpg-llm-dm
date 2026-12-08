@@ -11,7 +11,7 @@ import { SavesView } from "./Saves";
 import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
-import { GrindBar, GrindPanel } from "./Grind";
+import { AwayReport, GrindBar, GrindPanel } from "./Grind";
 import { NewsView } from "./News";
 import { CardBattle } from "./CardBattle";
 import { DeckBuilder } from "./DeckBuilder";
@@ -408,6 +408,19 @@ export function Play({ worldId }: { worldId: string }) {
                 onMove={(move, opts) => run(move === "end" ? "The foes move…" : "Playing…", () => api.cardMove(worldId, move, opts))}
                 onOrder={(ally, order, target) => run("Giving orders…", () => api.combatOrder(worldId, ally, order, target))}
               />
+            )}
+            {state.play?.away?.status === "done" && (
+              <AwayReport run={state.play.away} busy={busy} onSeen={() => run("…", () => api.awaySeen(worldId))} />
+            )}
+            {state.play?.away?.status === "active" && (
+              <p className="notice">
+                {state.play.away.began
+                  ? `The party is grinding at ${state.play.away.name}.`
+                  : `The party will grind at ${state.play.away.name} once you've gone.`}{" "}
+                <button className="btn btn-small" disabled={!!busy} onClick={() => run("Calling the party back…", () => api.awayStop(worldId))}>
+                  Call them back
+                </button>
+              </p>
             )}
             {!over && !state.combat && state.play?.grind && (
               <GrindBar worldId={worldId} grind={state.play.grind} busy={busy} onRun={run} onOpen={() => setPanel("grind")} />

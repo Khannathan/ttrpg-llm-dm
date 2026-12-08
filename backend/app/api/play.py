@@ -630,6 +630,41 @@ async def grind_well(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, go, store)
 
 
+@router.post("/away")
+def away_start(world_id: str, request: Request) -> dict[str, Any]:
+    """Leave the party grinding this spot once every player has gone."""
+    from app.play import away
+
+    store = _ready(request, world_id)
+    app = _state(request)
+    try:
+        away.start(store, ADVENTURE.get())
+    except (away.AwayError, session.PlayError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if app.ticker is not None:
+        app.ticker.background.add(world_id)
+    return session.view(store)
+
+
+@router.delete("/away")
+def away_stop(world_id: str, request: Request) -> dict[str, Any]:
+    from app.play import away
+
+    store = _ready(request, world_id)
+    away.stop(store, ADVENTURE.get())
+    return session.view(store)
+
+
+@router.post("/away/seen")
+def away_seen(world_id: str, request: Request) -> dict[str, Any]:
+    """The player has read the "While you were away" report."""
+    from app.play import away
+
+    store = _ready(request, world_id)
+    away.seen(store)
+    return session.view(store)
+
+
 class PassTimeRequest(BaseModel):
     days: int = Field(ge=1, le=14)
 

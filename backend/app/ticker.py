@@ -4,6 +4,10 @@ Every few seconds each world someone is in (a browser open on it, or a request i
 last two minutes) moves on by the real time that passed, capped so a PC waking from sleep
 doesn't fast-forward the world. Each new game day runs the world's daily turn. A world in
 the middle of a DM answer is left alone and catches up on the next tick.
+
+A world nobody is in still gets its background work while the server is up (``background``):
+skill training that carries on while its player is away, and parties left grinding (see
+``app/play/away.py``). Its clock stays still.
 """
 
 from __future__ import annotations
@@ -34,10 +38,29 @@ class Ticker:
         self._task: asyncio.Task | None = None
         self.rng = random.Random()  # the world's daily turns (tests seed it)
         self.started = time.time()  # the first backup of each world after a start is a daily one
+        self.background: set[str] = set()  # worlds with work to do while nobody's in them
 
     def start(self) -> None:
         if TICK_S > 0 and self._task is None:
+            self.find_background()
             self._task = asyncio.create_task(self._loop())
+
+    def find_background(self) -> None:
+        """At start-up: the worlds left with work for while their players are away."""
+        for w in self.app.worlds.list():
+            try:
+                if self.has_background(self.app.worlds.open(w["id"])):
+                    self.background.add(w["id"])
+            except Exception:
+                log.exception("Couldn't look at %s", w["id"])
+
+    def has_background(self, store: Any) -> bool:
+        from app.play import away
+        from app.skills import training as trn
+
+        if away.has_runs(store):
+            return True
+        return any(trn.away_on(h) for h in store.list_characters(owner="player"))
 
     async def stop(self) -> None:
         if self._task:
@@ -65,6 +88,12 @@ class Ticker:
         from app.api.play import world_busy
 
         now = now or time.time()
+        for world_id in list(self.background):
+            if world_id in self.app.visits and self.awake(world_id, now):
+                continue  # the full tick below does it
+            if not self.app.worlds.exists(world_id) or world_busy(world_id):
+                continue
+            self.run_background(world_id, now)
         for world_id in list(self.app.visits):
             if not self.awake(world_id, now) or not self.app.worlds.exists(world_id):
                 self.last.pop(world_id, None)  # asleep: the clock doesn't count this time
@@ -85,11 +114,48 @@ class Ticker:
         if days:
             clock.new_days(store, days, self.rng)
         self.train(world_id, store, now)
+        self.grind(world_id, store, now)
         self.back_up(world_id, store)
         if days or now - self.announced.get(world_id, 0.0) >= ANNOUNCE_EVERY_S:
             self.announced[world_id] = now
             self.app.events.publish(world_id, "clock", {"clock": clock.read(store), "new_day": bool(days)})
         return days
+
+    def run_background(self, world_id: str, now: float | None = None) -> None:
+        """A world nobody is in: only the work that goes on while players are away."""
+        now = now or time.time()
+        store = self.app.worlds.open(world_id)
+        if store.get_world_meta("status") != "ready":
+            return
+        self.train(world_id, store, now)
+        self.grind(world_id, store, now)
+
+    def grind(self, world_id: str, store: Any, now: float) -> None:
+        """Parties left grinding: play the fights due, or stop the run for a player who's back."""
+        from app.play import adventures, away, parties
+
+        accounts = self.app.accounts
+        online = {a["id"] for a in accounts.online(self.app.events.connected())}
+        host = accounts.host()["id"]
+        for adventure in list(store.get_world_meta(away.RUNS) or []):
+            present = False
+            for hero_id in parties.players(store, adventure):
+                hero = store.get_character(hero_id) or {}
+                account = hero.get("account_id") or host
+                if account in online and adventures.active_hero(store, account) == hero_id:
+                    present = True
+            try:
+                with adventures.playing(adventure):
+                    changed = away.tick(store, adventure, present, now, self.rng)
+            except Exception:
+                log.exception("Grinding in %s failed", world_id)
+                continue
+            if changed:
+                self.app.events.publish(world_id, "changed", {"area": "play", "by": "", "who": "the game", "hero": adventure})
+        if self.has_background(store):
+            self.background.add(world_id)
+        else:
+            self.background.discard(world_id)
 
     def back_up(self, world_id: str, store: Any) -> None:
         from app.play import saves
