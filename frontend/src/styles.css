@@ -1609,12 +1609,21 @@ button.combatant[aria-pressed="true"] {
   border-bottom: 1px solid var(--line);
   border-left: 3px solid transparent;
 }
-.item.uncommon {
-  border-left-color: #8fc79a;
+/* Rarity colours: common grey, uncommon green, rare blue, epic purple, legendary orange,
+   unique gold. The same six edge item rows and gear cards. */
+:root {
+  --r-common: #9aa39a;
+  --r-uncommon: #8fc79a;
+  --r-rare: #8aa6d8;
+  --r-epic: #b58ae0;
+  --r-legendary: #e5a05a;
+  --r-unique: #e8cc6a;
 }
-.item.rare {
-  border-left-color: #8aa6d8;
-}
+.item.uncommon { border-left-color: var(--r-uncommon); }
+.item.rare { border-left-color: var(--r-rare); }
+.item.epic { border-left-color: var(--r-epic); }
+.item.legendary { border-left-color: var(--r-legendary); }
+.item.unique { border-left-color: var(--r-unique); }
 .item-name {
   font-weight: 700;
 }
@@ -1623,9 +1632,10 @@ button.combatant[aria-pressed="true"] {
   font-size: var(--t-sm);
   color: #8fc79a;
 }
-.item.rare .rarity {
-  color: #8aa6d8;
-}
+.item.rare .rarity { color: var(--r-rare); }
+.item.epic .rarity { color: var(--r-epic); }
+.item.legendary .rarity { color: var(--r-legendary); }
+.item.unique .rarity { color: var(--r-unique); }
 .item .item-level {
   font-weight: 400;
   font-size: var(--t-sm);
@@ -3367,6 +3377,14 @@ button.combatant[aria-pressed="true"] {
 .game-card.type-technique { border-top-color: var(--brass); }
 .game-card.type-junk { border-top-color: var(--line); opacity: 0.8; }
 .game-card.left-out { opacity: 0.45; }
+.game-card.rarity-common { box-shadow: 0 0 0 1px var(--r-common); }
+.game-card.rarity-uncommon { box-shadow: 0 0 0 2px var(--r-uncommon); }
+.game-card.rarity-rare { box-shadow: 0 0 0 2px var(--r-rare); }
+.game-card.rarity-epic { box-shadow: 0 0 0 2px var(--r-epic); }
+.game-card.rarity-legendary { box-shadow: 0 0 0 2px var(--r-legendary); }
+.game-card.rarity-unique { box-shadow: 0 0 0 2px var(--r-unique), 0 0 8px var(--r-unique); }
+.card-power { font-variant-numeric: tabular-nums; color: var(--brass); font-weight: 700; }
+.passive-list { margin: 0.3rem 0 0.6rem; padding-left: 1.1rem; }
 .card-cost {
   position: absolute;
   top: -0.7rem;

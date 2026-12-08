@@ -147,14 +147,14 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "active": bool(play),
         "adventure": adventure,
         "players": [
-            {k: h.get(k) for k in ("id", "name", "level", "hp", "max_hp", "armor_class")}
+            {**{k: h.get(k) for k in ("id", "name", "level", "hp", "max_hp", "armor_class")}, "card_power": cdecks.power_of(h)}
             for h in (_fellows(store, character) if character else [])
         ],
         "play": play and {k: v for k, v in play.items() if k != "combat"},
         "character": character,
         "combat": (card_view(combat, character) if cfight.is_cards(combat) else combat_view(combat)) if combat else None,
         "party": store.get_meta("party"),
-        "companions": _party(store, play) if play else [],
+        "companions": [{**c, "card_power": cdecks.power_of(c)} for c in _party(store, play)] if play else [],
         "candidate": store.get_character(play["candidate_id"])
         if play and play.get("candidate_id")
         else None,
@@ -162,6 +162,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "long_rest_ready": long_rest_ready(store),
         "short_rests_left": short_rests_left(store),
         "leveling": {**lvl.status(character), "subclass_due": sub_.due(character)} if character else None,
+        "card_power": cdecks.power_of(character),
         "recap": (store.get_meta("summary") or {}).get("text") if play else None,
         "quests": qst.visible(store) if play else [],
         "titles": rep_.titles(store) if play else [],
@@ -2253,12 +2254,12 @@ async def _camp_scene(
 # ---- gear ------------------------------------------------------------------------------
 
 
-def equip(store: WorldStore, item_id: str, on: bool) -> dict[str, Any]:
+def equip(store: WorldStore, item_id: str, on: bool, slot: str | None = None) -> dict[str, Any]:
     play, character = _require(store)
     if play["mode"] == "combat":
         raise PlayError("No time to change gear in the middle of a fight")
     try:
-        note = itm.equip(character, item_id, on)
+        note = itm.equip(character, item_id, on, slot)
     except ValueError as exc:
         raise PlayError(str(exc)) from exc
     _save_character(store, character)

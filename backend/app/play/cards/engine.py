@@ -57,8 +57,10 @@ def hero(
     level: int = 1,
     resources: dict[str, Any] | None = None,
     belt: list[dict[str, Any]] | None = None,
+    passives: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """A party fighter: a player's hero or a companion (``controlled="ai"``)."""
+    """A party fighter: a player's hero or a companion (``controlled="ai"``). ``passives``
+    come from their cape, ring, amulet and unique gear (see ``cards.gear``)."""
     return {
         "id": uid,
         "name": name,
@@ -83,6 +85,7 @@ def hero(
         "gained": {"action": 0, "draw": 0},
         "resources": copy.deepcopy(resources or {}),
         "belt": copy.deepcopy(belt or []),
+        "passives": [{"kind": p["kind"], "n": int(p["n"]), "source": p.get("source", "")} for p in passives or []],
         "ready": False,
         "order": "free",  # companions: free / focus / hold
         "focus_id": None,
@@ -141,7 +144,9 @@ def start_battle(
         # Opening cards go on top, so they're in the first hand.
         h["draw"].sort(key=lambda c: "opening" not in c.get("keywords", []))
     battle: dict[str, Any] = {
-        "id": uuid.uuid4().hex[:8],
+        # From the fight's own dice, so a seeded fight (the simulator, tests) plays the same
+        # every time: the morale roll is seeded by it.
+        "id": f"{rng.getrandbits(32):08x}",
         "kind": "cards",
         "round": 0,
         "status": "active",
@@ -158,6 +163,15 @@ def start_battle(
     _log(battle, "start", foes=[f["name"] for f in foes])
     for h in helpers or []:
         _log(battle, "reinforcement", actor=h["name"])
+    for h in party:
+        for p in h.get("passives") or []:
+            if p["kind"] == "ward_start":
+                h["ward"] += p["n"]
+            elif p["kind"] == "might_start":
+                st.add(h["statuses"], "might", p["n"])
+            else:
+                continue
+            _log(battle, "passive", actor=h["name"], source=p["source"], kind=p["kind"], n=p["n"])
     if ambush == "party":
         _log(battle, "ambush", by="foes")
         _set_intents(battle, rng)
@@ -257,6 +271,12 @@ def _start_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -
     if h["statuses"].pop("stunned", 0):
         h["actions"] -= 1
     size = HAND_SIZE - (1 if st.has(h["statuses"], "restrained") else 0)
+    if battle["round"] == 1:
+        for p in h.get("passives") or []:
+            if p["kind"] == "guard_first":
+                h["guard"] += p["n"]
+            elif p["kind"] == "draw_first":
+                size += p["n"]
     _draw(h, max(0, size - len(h["hand"])), rng)
 
 

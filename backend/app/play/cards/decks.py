@@ -19,7 +19,8 @@ from app.play.cards import catalog as cat
 from app.play.cards import engine as eng
 from app.rules import abilities as abl
 from app.rules.character import CARD_HP_SCALE, hp_scale
-from app.rules.items import equipped
+from app.play.cards import gear
+from app.rules.items import TRINKETS, equipped, offhand
 
 HP_SCALE = CARD_HP_SCALE
 BACK_ROW_ROLES = ("caster", "support")
@@ -66,6 +67,8 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         ],
         level=level,
         mod=key_mod(sheet),
+        offhand=offhand(inv),
+        trinkets=[t for t in (equipped(inv, k) for k in TRINKETS) if t],
     )
     rec = sheet.get("deck") or {}
     upgraded = set(rec.get("upgraded") or [])
@@ -119,6 +122,50 @@ def build_deck(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     return active[:MAX_DECK]
 
 
+def passives(sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """The passives the hero's gear gives, Ward and Guard sized to their HP like cards."""
+    factor = defense_factor(sheet)
+    out = []
+    for p in gear.passives_of(sheet):
+        if p["kind"] in ("ward_start", "guard_first") and abs(factor - 1) >= 0.01:
+            p = {**p, "n": max(1, round(p["n"] * factor))}
+        out.append({**p, "text": gear.passive_text(p)})
+    return out
+
+
+# Card power: the average card in the active deck (with the gear's passives counted as
+# cards), as a share of a level 1 hero's average card. A new hero is about 100.
+CP_UNIT = 7.5  # average card value (passives counted) of a new hero's deck, measured over the roles
+
+
+def card_power(sheet: dict[str, Any]) -> int:
+    deck = build_deck(sheet)
+    if not deck:
+        return 0
+    level = int(sheet.get("level", 1))
+    factor = defense_factor(sheet) or 1.0
+    total = 0.0
+    for c in deck:
+        v = cat.value(c, level)
+        if any(e["do"] in cat.DEFENSIVE for e in c["effects"]):
+            v = cat.value(cat.scale_defense(cat.copy_card(c), 1 / factor), level)
+        total += max(0.0, v)
+    for p in passives(sheet):
+        n = p["n"] / factor if p["kind"] in ("ward_start", "guard_first") else p["n"]
+        total += gear.passive_value({**p, "n": n}, level)
+    return round(100 * total / len(deck) / CP_UNIT)
+
+
+def power_of(sheet: dict[str, Any] | None) -> int | None:
+    """Card power for lists and sheets; None for a sheet that can't build a deck."""
+    if not sheet or not sheet.get("abilities"):
+        return None
+    try:
+        return card_power(sheet)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def deck_view(sheet: dict[str, Any]) -> dict[str, Any]:
     """The hero's cards for the character sheet: each with its rules text and whether it's in
     the active deck, plus the belt."""
@@ -137,6 +184,8 @@ def deck_view(sheet: dict[str, Any]) -> dict[str, Any]:
         "actions": eng.ACTIONS,
         "hand": eng.HAND_SIZE,
         "row": "back" if (sheet.get("class_role") or "martial") in BACK_ROW_ROLES else "front",
+        "passives": passives(sheet),
+        "card_power": card_power(sheet),
     }
 
 
@@ -181,6 +230,7 @@ def fighter(
         level=int(sheet.get("level", 1)),
         resources=sheet.get("resources") or {},
         belt=belt(sheet),
+        passives=passives(sheet),
     )
 
 

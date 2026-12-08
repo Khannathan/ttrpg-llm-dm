@@ -29,10 +29,10 @@ STOCK: dict[int, list[tuple[str, int]]] = {
     1: [("dagger", 2), ("spear", 2), ("quarterstaff", 1), ("padded", 1), ("leather", 1),
         ("healing_potion", 2), ("rations", 20), ("rope", 3), ("torch", 10)],
     2: [("mace", 1), ("shortsword", 2), ("shortbow", 1), ("hide", 1), ("shield", 2),
-        ("healing_potion", 1), ("tools", 1)],
+        ("healing_potion", 1), ("tools", 1), ("cloak", 1)],
     3: [("longsword", 2), ("rapier", 1), ("warhammer", 1), ("crossbow", 1), ("greataxe", 1),
         ("studded_leather", 1), ("chain_shirt", 1), ("scale_mail", 1), ("chain_mail", 1),
-        ("greater_healing_potion", 1)],
+        ("greater_healing_potion", 1), ("ring", 1), ("amulet", 1)],
     4: [("greatsword", 1), ("longbow", 1), ("plate", 1), ("greater_healing_potion", 2), ("healing_potion", 3)],
 }  # fmt: skip
 SHOP_WORDS = (
@@ -87,7 +87,7 @@ def _stock(settlement: dict[str, Any], day: int) -> list[dict[str, Any]]:
     for t in range(1, tier + 1):
         for base, qty in STOCK[t]:
             if (
-                BASES[base]["kind"] in ("weapon", "armor", "shield")
+                BASES[base]["kind"] in ("weapon", "armor", "shield", "cape", "ring", "amulet")
                 and rng.random() < 0.15
             ):
                 continue  # sold out this week

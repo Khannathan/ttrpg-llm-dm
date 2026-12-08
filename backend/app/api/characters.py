@@ -218,7 +218,9 @@ def get_character(world_id: str, character_id: str, request: Request) -> dict[st
     character = _open(request, world_id).get_character(character_id)
     if not character:
         raise HTTPException(404, "No such character")
-    return {**character, "leveling": status(character)}
+    from app.play.cards.decks import power_of
+
+    return {**character, "leveling": status(character), "card_power": power_of(character)}
 
 
 @router.get("/worlds/{world_id}/characters/{character_id}/deck")

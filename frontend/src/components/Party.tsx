@@ -88,6 +88,7 @@ export function PartyPanel({
                 <span className="party-name">{m.name}</span>
                 <span className="muted small">
                   {m === leader ? "leads · " : ""}L{m.level} {m.class}
+                  {m.card_power != null ? ` · CP ${m.card_power}` : ""}
                   {m.hp != null && m.max_hp ? ` · ${m.hp}/${m.max_hp} HP` : ""}
                 </span>
                 {onTrade && m.id !== roster.me && m.online && (

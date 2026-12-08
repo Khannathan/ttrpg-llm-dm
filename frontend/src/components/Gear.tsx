@@ -14,12 +14,18 @@ export function itemStats(i: Item): string {
   }
   if (i.kind === "shield") return `+${(i.ac ?? 0) + i.bonus} AC · needs ${i.training} training`;
   if (i.kind === "consumable") return `Heals ${i.heal} HP`;
+  if (i.kind === "cape") return i.signature ? "Cape · its own cards and two passives" : "Cape · a card or two and a passive";
+  if (i.kind === "ring" || i.kind === "amulet") return `${i.type_label} · a card and a passive`;
   return i.type_label === i.name ? "" : i.type_label;
 }
 
+const WEARABLE = ["weapon", "armor", "shield", "cape", "ring", "amulet"];
+const SLOT_ORDER = ["weapon", "offhand", "shield", "armor", "cape", "ring", "amulet"];
+const slotOf = (i: Item) => (i.offhand ? "offhand" : i.kind);
+
 const GROUPS: [string, (i: Item) => boolean][] = [
   ["Worn and wielded", (i) => i.equipped],
-  ["Weapons and armor", (i) => !i.equipped && ["weapon", "armor", "shield"].includes(i.kind)],
+  ["Weapons, armor and trinkets", (i) => !i.equipped && WEARABLE.includes(i.kind)],
   ["Potions", (i) => i.kind === "consumable"],
   ["Other things", (i) => i.kind === "gear"],
 ];
@@ -44,6 +50,7 @@ function ItemLine({ item, heroLevel, children }: { item: Item; heroLevel?: numbe
         <div className="item-name">
           {item.name}
           {item.qty > 1 && <span className="qty num"> × {item.qty}</span>}
+          {item.offhand && <span className="muted small"> (off hand)</span>}
           {item.rarity !== "common" && <span className="rarity"> {item.rarity}</span>}
           <LevelNeed item={item} heroLevel={heroLevel} />
           {item.source === "favoured" && (
@@ -106,6 +113,7 @@ export function Pack({
       {inv.length === 0 && <p className="muted">You carry nothing but the clothes on your back.</p>}
       {GROUPS.map(([label, test]) => {
         const items = inv.filter(test);
+        if (label === "Worn and wielded") items.sort((a, b) => SLOT_ORDER.indexOf(slotOf(a)) - SLOT_ORDER.indexOf(slotOf(b)));
         if (!items.length) return null;
         return (
           <section key={label}>
@@ -113,7 +121,7 @@ export function Pack({
             <ul className="item-list">
               {items.map((i) => (
                 <ItemLine key={i.id} item={i} heroLevel={pc.level}>
-                  {["weapon", "armor", "shield"].includes(i.kind) && (
+                  {WEARABLE.includes(i.kind) && (
                     <button
                       className="btn"
                       disabled={busy || inCombat || (!i.equipped && pc.level < (i.level ?? 1))}
@@ -121,6 +129,16 @@ export function Pack({
                       onClick={() => act(() => api.equip(worldId, i.id, !i.equipped))}
                     >
                       {i.equipped ? "Take off" : i.kind === "weapon" ? "Wield" : "Wear"}
+                    </button>
+                  )}
+                  {!i.equipped && i.kind === "weapon" && (i.props ?? []).includes("light") && (
+                    <button
+                      className="btn btn-quiet"
+                      disabled={busy || inCombat || pc.level < (i.level ?? 1)}
+                      title="Carry it in your off hand, beside your main weapon (instead of a shield)"
+                      onClick={() => act(() => api.equip(worldId, i.id, true, "offhand"))}
+                    >
+                      Off hand
                     </button>
                   )}
                   {i.kind === "consumable" && (
