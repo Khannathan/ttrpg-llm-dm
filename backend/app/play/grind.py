@@ -22,10 +22,11 @@ from app.play.cards import decks as cdecks
 from app.rules import levels as lv
 from app.worldgen.hexmap import neighbors
 
-# A hero at the start of each rank (levels 1, 6, 11 ... 46), averaged over the five roles,
-# with the starting kit: their card power, and their HP in a card fight. Measured with
-# tests/balance.py (tests/test_grind.py checks the table still matches).
-REF_CP = (100, 118, 137, 157, 189, 213, 250, 269, 361, 386)
+# A hero at the start of each rank (levels 1, 6, 11 ... 46) with the starting kit (common
+# gear): the median card power of the five roles (a mean let the spell-heavy roles pull it
+# up), and their average HP in a card fight. Measured with tests/balance.py
+# (tests/test_grind.py checks the tables still match).
+REF_CP = (99, 114, 129, 147, 164, 186, 203, 218, 262, 268)
 REF_HP = (40, 68, 96, 124, 152, 180, 208, 264, 296, 328)
 OFFLINE_FACTOR = 1.5  # an offline party needs this much more card power
 BOSS_EVERY = 5  # every fifth fight in a row is the boss, and charges the well

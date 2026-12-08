@@ -852,3 +852,13 @@ breaks off a classic fight left half-finished in a saved adventure. New heroes a
 companions go straight onto the card scale (`style.fit`). `tactics.py` keeps only what card
 foes use (specials, morale). `tests/balance.py` keeps the test heroes and encounter lists;
 `tests/card_balance.py` is the simulator.
+
+Stage 7 balance pass (simulator: `tests/card_balance.py` `fights`, `run_sheet`, `geared`,
+`grind_run`; guard rails in `tests/test_card_balance.py`): ordinary fights are won at every
+rank 1-10 (levels 1-46) by parties of 1-4; rare gear beats common against a boss; a martial
+or hybrid hero at a spot's top level grinds 10+ fights in a row with the well. Card power
+now counts a card that spends slots or pool points mostly at its fallback strength
+(`decks.SPEND_SHARE` 0.25): spell-heavy decks ran dry in a run of fights long before their
+old card power said (caster 482 vs martial 314 at level 41; now 347 vs 262).
+`grind.REF_CP` is the five roles' median, not their mean, so recommended card power is a
+typical common-geared hero of that level.
