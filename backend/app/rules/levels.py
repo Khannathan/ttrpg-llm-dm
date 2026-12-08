@@ -1,0 +1,58 @@
+"""Hero levels 1-50 (100 later) over the game's ten "ranks".
+
+Classes, abilities, spell tiers, subclasses and resources were designed for ten levels.
+Those ten steps are now *ranks*, and each rank spans five levels: rank N starts at level
+5×(N−1)+1, so what used to come at level 3 (a subclass) arrives at level 11 and what came
+at level 5 (a second attack) at level 21. Levels inside a rank give a fifth of a rank's
+hit points each, and card and foe strength grow smoothly with ``span`` (a rank count
+with fractions).
+
+XP: hours to reach level L ≈ 150 × ((L−1)/99)², about 150 hours of active play from 1 to
+100, so level 50 (today's cap) comes at about 37 hours. With a quadratic curve each fight
+is worth about the same XP at every level; fights simply take more of them as you rise.
+"""
+
+from __future__ import annotations
+
+LEVELS_PER_RANK = 5
+MAX_LEVEL = 50  # the cap for now; the curve is laid out for FULL_LEVEL
+FULL_LEVEL = 100
+XP_STEP = 70  # XP to reach level L = XP_STEP × (L−1)²; a fight of about 2 minutes gives ~150 XP
+HOURS_TO_FULL = 150
+
+
+def rank(level: int) -> int:
+    """The old-scale level (1-10 for levels 1-50) that classes and abilities are written for."""
+    return (max(1, int(level)) - 1) // LEVELS_PER_RANK + 1
+
+
+def span(level: int) -> float:
+    """Rank with fractions: 1.0 at level 1, 1.2 at level 2, 10.8 at level 50."""
+    return 1 + (max(1, int(level)) - 1) / LEVELS_PER_RANK
+
+
+def first_level(rank_: int) -> int:
+    """The level a rank starts at: rank 3 → level 11."""
+    return LEVELS_PER_RANK * (max(1, int(rank_)) - 1) + 1
+
+
+def xp_for(level: int) -> int:
+    """Total XP needed to reach this level."""
+    return XP_STEP * (max(1, int(level)) - 1) ** 2
+
+
+# XP to reach each level, index 0 = level 1.
+XP_TABLE = [xp_for(lv) for lv in range(1, MAX_LEVEL + 1)]
+
+
+def hours_to(level: int) -> float:
+    """Roughly how many hours of active play reaching this level takes."""
+    return HOURS_TO_FULL * ((max(1, int(level)) - 1) / (FULL_LEVEL - 1)) ** 2
+
+
+def share_of_rank(total: int, level: int) -> int:
+    """A rank's worth of something (hit points) handed out over its five levels: what the
+    level-up to ``level`` adds. The five shares add up to ``total`` exactly."""
+    step = (max(1, int(level)) - 2) % LEVELS_PER_RANK  # 0..4 within the rank being filled
+    base, extra = divmod(int(total), LEVELS_PER_RANK)
+    return base + (1 if step < extra else 0)

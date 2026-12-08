@@ -53,7 +53,8 @@ def test_one_free_camp_upgrade_a_day():
 
 
 def test_prices_grow_with_level():
-    assert bld.upgrade_price(5) > bld.upgrade_price(1) and bld.remove_price(5) > bld.remove_price(1)
+    assert bld.upgrade_price(21) > bld.upgrade_price(5) == bld.upgrade_price(1)  # by rank
+    assert bld.remove_price(21) > bld.remove_price(1)
 
 
 def test_deck_changes_through_the_game(game):

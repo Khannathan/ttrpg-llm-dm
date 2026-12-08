@@ -11,6 +11,13 @@ export const ABILITY_NAMES: Record<string, string> = {
   CHA: "Charisma",
 };
 
+/** Classes and abilities are written for ten ranks; each rank spans five hero levels. */
+export const LEVELS_PER_RANK = 5;
+/** The hero level a rank starts at: rank 3 is level 11. */
+export const levelOfRank = (rank: number) => LEVELS_PER_RANK * (Math.max(1, rank) - 1) + 1;
+/** The rank (1-10) a hero level falls in. */
+export const rankOf = (level: number) => Math.floor((Math.max(1, level) - 1) / LEVELS_PER_RANK) + 1;
+
 export const modifier = (score: number) => Math.floor((score - 10) / 2);
 export const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 

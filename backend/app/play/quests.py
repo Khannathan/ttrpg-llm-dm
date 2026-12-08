@@ -23,6 +23,7 @@ from typing import Any
 from app.play import companion as comp
 from app.play import reputation as rep_
 from app.rules import items as itm
+from app.rules import levels as lv
 from app.play.dm import NewPerson, QuestOffer, QuestStep, QuestUpdate, RepChange
 from app.storage.world_store import WorldStore
 from app.worldgen.pipeline import NameMatcher
@@ -36,8 +37,8 @@ GIVER_KINDS = ("npc", "faction", "settlement")
 
 def reward(size: str, level: int) -> dict[str, int]:
     size = size if size in XP_PER_LEVEL else "small"
-    level = max(1, int(level))
-    return {"xp": XP_PER_LEVEL[size] * level, "gold": GOLD_PER_LEVEL[size] * level}
+    s = lv.span(level)  # grows a little every level, a rank's worth every five
+    return {"xp": round(XP_PER_LEVEL[size] * s), "gold": round(GOLD_PER_LEVEL[size] * s)}
 
 
 def all_quests(store: WorldStore) -> list[dict[str, Any]]:
@@ -322,7 +323,10 @@ def _complete(
             c["warned"] = False
         k = q.get("keepsake")
         if k and k.get("base") in itm.BASES:
-            item = itm.make_item(k["base"], k.get("name"), "rare", k.get("description", ""), source=q["giver"])
+            item = itm.make_item(
+                k["base"], k.get("name"), "rare", k.get("description", ""), source=q["giver"],
+                level=int(character.get("level", 1)),
+            )
             itm.add_item(character, item)
             gift = f" {q['giver']} gives you {item['name']}."
     store.add_message(

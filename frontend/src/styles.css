@@ -1626,6 +1626,14 @@ button.combatant[aria-pressed="true"] {
 .item.rare .rarity {
   color: #8aa6d8;
 }
+.item .item-level {
+  font-weight: 400;
+  font-size: var(--t-sm);
+  color: var(--ink-dim, #a9b3a6);
+}
+.item .item-level.too-high {
+  color: #e08a6c;
+}
 .item .qty {
   font-weight: 400;
   color: var(--ink-dim);

@@ -38,7 +38,7 @@ def test_subclass_opens_at_level_three(game):  # noqa: F811
     url = f"/api/worlds/{wid}/play/subclass"
     assert client.get(url).json()["due"] is False
     assert client.post(url, json={"form": FORM}).status_code == 400
-    _hero(client, wid, pc, 3)
+    _hero(client, wid, pc, 11)
     state = client.get(f"/api/worlds/{wid}/play").json()
     assert state["leveling"]["subclass_due"] is True
 
@@ -46,7 +46,7 @@ def test_subclass_opens_at_level_three(game):  # noqa: F811
 def test_draft_then_choose_a_new_subclass(game):  # noqa: F811
     client, wid, pc, _ = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    _hero(client, wid, pc, 3)
+    _hero(client, wid, pc, 11)
     url = f"/api/worlds/{wid}/play/subclass"
     draft = client.post(url + "/draft", json={"concept": "keepers of lighthouses"})
     assert draft.status_code == 200, draft.text
@@ -75,21 +75,21 @@ def test_draft_then_choose_a_new_subclass(game):  # noqa: F811
 def test_subclass_abilities_arrive_on_level_up(game):  # noqa: F811
     client, wid, pc, _ = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    _hero(client, wid, pc, 3)
+    _hero(client, wid, pc, 11)
     client.post(f"/api/worlds/{wid}/play/subclass", json={"form": FORM})
     store = client.app.state.app.worlds.open(wid)
     hero = store.get_character(pc["id"])
     from app.rules.leveling import XP_TABLE
 
-    hero["xp"] = XP_TABLE[5]
+    hero["xp"] = XP_TABLE[25]
     store.put_character(hero["name"], {k: v for k, v in hero.items() if k not in ("id", "owner", "name", "created_at")}, owner=hero["owner"], character_id=hero["id"])
-    for _ in range(3):
+    for _ in range(15):
         body = {"hp": "average"}
         nxt = client.get(f"/api/worlds/{wid}/play/level-up").json()["next"]
         if nxt["increase"]:
             body["increases"] = {"CON": 2}
         state = client.post(f"/api/worlds/{wid}/play/level-up", json=body).json()
-    assert state["character"]["level"] == 6
+    assert state["character"]["level"] == 26  # rank 6, where Hearthward arrives
     assert "Hearthward" in [p["name"] for p in state["character"]["powers"]]
 
 
@@ -98,7 +98,7 @@ def test_picking_an_existing_subclass(game):  # noqa: F811
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     store = client.app.state.app.worlds.open(wid)
     made = sub_.save(store, pc["class"]["id"], FORM)
-    _hero(client, wid, pc, 3)
+    _hero(client, wid, pc, 11)
     url = f"/api/worlds/{wid}/play/subclass"
     assert [s["id"] for s in client.get(url).json()["subclasses"]] == [made["id"]]
     other = next(c for c in store.list_entities("class") if c["id"] != pc["class"]["id"])
@@ -110,7 +110,7 @@ def test_picking_an_existing_subclass(game):  # noqa: F811
 @pytest.mark.parametrize(
     "change, message",
     [
-        (lambda f: f["abilities"][0].update(level=2), "between levels 3 and 10"),
+        (lambda f: f["abilities"][0].update(level=2), "between levels 11 and 46"),
         (lambda f: f["abilities"][0].update(tier=5), "tier"),
         (lambda f: f["abilities"][1].update(condition="stunned", effect="blast", tier=1), "stunning"),
         (lambda f: f.update(features=[]), "feature"),
@@ -150,11 +150,11 @@ def _every_class_has_a_path(store):
 def test_companion_who_joins_at_level_three_takes_an_existing_path(game):  # noqa: F811
     client, wid, pc, _ = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    _hero(client, wid, pc, 3)
+    _hero(client, wid, pc, 11)
     store = client.app.state.app.worlds.open(wid)
     _every_class_has_a_path(store)
     ally = recruit(client, wid)["companions"][0]
-    assert ally["level"] == 3 and ally["subclass"]["name"] == f"Path of {ally['class']['name']}"
+    assert ally["level"] == 11 and ally["subclass"]["name"] == f"Path of {ally['class']['name']}"
     assert "Beacon" in [p["name"] for p in ally["powers"]]
     assert "Steady Flame" in [f["name"] for f in ally["features"]]
 
@@ -162,7 +162,7 @@ def test_companion_who_joins_at_level_three_takes_an_existing_path(game):  # noq
 def test_companion_with_no_path_gets_one_written_at_the_next_rest(game):  # noqa: F811
     client, wid, pc, _ = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    _hero(client, wid, pc, 3)
+    _hero(client, wid, pc, 11)
     ally = recruit(client, wid)["companions"][0]
     assert ally.get("subclass") is None and ally["subclass_pending"] is True
     state = client.post(f"/api/worlds/{wid}/play/rest").json()
@@ -190,8 +190,8 @@ def test_companion_reaching_level_three_takes_a_path(game):  # noqa: F811
     ally = store.get_character(ally["id"])
     from app.rules.leveling import XP_TABLE
 
-    ally["xp"] = XP_TABLE[2]
+    ally["xp"] = XP_TABLE[10]
     play = store.get_meta("play")
     session._companion_levels(store, play, ally)
-    assert ally["level"] == 3 and ally["subclass"]["id"] == other["id"]  # shared when it's the only one
+    assert ally["level"] == 11 and ally["subclass"]["id"] == other["id"]  # shared when it's the only one
     assert "Beacon" in [p["name"] for p in ally["powers"]]

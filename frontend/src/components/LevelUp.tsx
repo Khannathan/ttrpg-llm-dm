@@ -1,4 +1,4 @@
-// The level-up screen: hit points (average or rolled), ability increases at 4 and 8,
+// The level-up screen: hit points (average or rolled), ability increases at 16 and 36,
 // and the class feature that arrives. The game does the math; this only collects choices.
 import { useEffect, useState } from "react";
 import { api, type LevelPreview, type PlayState } from "../api";

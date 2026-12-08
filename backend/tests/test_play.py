@@ -929,7 +929,7 @@ def test_loot_and_rewards_stand_even_if_the_dm_fails(game):
     boss = {"name": "Ogre chief", "threat": "boss", "count": 1, "description": "Big",
             "attack_name": "a great maul", "ranged": False}  # fmt: skip
     fight = cmb.start_combat(
-        Dice(random.Random(2)), sheet(level=9, hp=200, max_hp=200), [boss]
+        Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [boss]
     )
     loot = session.ordinary_loot(Dice(random.Random(3)), fight)
     assert (
@@ -937,7 +937,7 @@ def test_loot_and_rewards_stand_even_if_the_dm_fails(game):
     )  # a boss always carries something
     bandit = dict(boss, name="Bandit", threat="elite", attack_name="a rusty sabre")
     fight = cmb.start_combat(
-        Dice(random.Random(2)), sheet(level=9, hp=200, max_hp=200), [bandit]
+        Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [bandit]
     )
     found = [session.ordinary_loot(Dice(random.Random(s)), fight) for s in range(20)]
     assert any(f and f[0]["base"] == "shortsword" for f in found)

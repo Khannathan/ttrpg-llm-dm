@@ -2,6 +2,7 @@
 // while exploring. The game works out every number; these only show and send choices.
 import { useState } from "react";
 import { api, type Character, type PlayState, type Power, type Resources } from "../api";
+import { levelOfRank } from "../rules";
 
 const TIER = ["at will", "1st", "2nd", "3rd", "4th", "5th"];
 
@@ -84,7 +85,7 @@ export function PowerList({ pc }: { pc: Character }) {
             <div className="power-head">
               <strong>{p.name}</strong>
               <span className="muted small">
-                {p.kind === "spell" ? "Spell" : "Technique"} · level {p.level}
+                {p.kind === "spell" ? "Spell" : "Technique"} · level {levelOfRank(p.level)}
                 {p.tier > 0 ? ` · tier ${p.tier}` : ""}
                 {usesLeft(p, pc.resources) ? ` · ${usesLeft(p, pc.resources)}` : ""}
               </span>

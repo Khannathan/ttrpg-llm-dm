@@ -22,6 +22,7 @@ from typing import Any
 
 from app.play.cards import catalog as cat
 from app.play.cards import decks
+from app.rules import levels as lv
 
 UPGRADE_BASE, UPGRADE_PER_LEVEL = 20, 10
 REMOVE_BASE, REMOVE_PER_LEVEL = 30, 15
@@ -32,11 +33,11 @@ class DeckError(ValueError):
 
 
 def upgrade_price(level: int) -> int:
-    return UPGRADE_BASE + UPGRADE_PER_LEVEL * max(1, level)
+    return UPGRADE_BASE + UPGRADE_PER_LEVEL * lv.rank(level)
 
 
 def remove_price(level: int) -> int:
-    return REMOVE_BASE + REMOVE_PER_LEVEL * max(1, level)
+    return REMOVE_BASE + REMOVE_PER_LEVEL * lv.rank(level)
 
 
 def places(town: dict[str, Any] | None, trainer: bool, camp: bool, fighting: bool) -> dict[str, Any]:

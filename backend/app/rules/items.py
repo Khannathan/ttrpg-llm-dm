@@ -17,6 +17,9 @@ RARITIES: list[str] = ["common", "uncommon", "rare"]
 MAGIC_BONUS = {"common": 0, "uncommon": 1, "rare": 2}
 RARITY_PRICE = {"common": 0, "uncommon": 150, "rare": 900}
 SELL_RATE = 0.5
+WEARABLE = ("weapon", "armor", "shield")
+# The lowest level that can use gear of each rarity, wherever it came from.
+RARITY_LEVEL = {"common": 1, "uncommon": 3, "rare": 6}
 ARMOR_TRAINING = ["none", "light", "medium", "heavy"]
 
 # kind: weapon | armor | shield | consumable | gear
@@ -71,8 +74,12 @@ def make_item(
     description: str = "",
     qty: int = 1,
     source: str = "",
+    level: int = 1,
 ) -> dict[str, Any]:
-    """A concrete item: the base type's numbers plus a name, rarity and story."""
+    """A concrete item: the base type's numbers plus a name, rarity and story.
+
+    ``level`` is the level of whoever earned it (the fight, quest or hero it came from):
+    gear needs that level, or its rarity's floor, to equip."""
     if base not in BASES:
         raise ValueError(f"Unknown item type {base!r}")
     b = BASES[base]
@@ -94,10 +101,21 @@ def make_item(
         "price": item_price(base, rarity),
         "source": source,
     }
+    if b["kind"] in WEARABLE:
+        item["level"] = required_level(rarity, level)
     for k in ("damage", "props", "ac", "dex_cap", "training", "heal"):
         if k in b:
             item[k] = b[k]
     return item
+
+
+def required_level(rarity: str, level: int = 1) -> int:
+    return max(RARITY_LEVEL.get(rarity, 1), max(1, int(level or 1)))
+
+
+def level_of(item: dict[str, Any]) -> int:
+    """The level an item needs (items from before level requirements need none)."""
+    return max(1, int(item.get("level") or 1))
 
 
 def item_price(base: str, rarity: str) -> int:
@@ -153,12 +171,15 @@ def equip(sheet: dict[str, Any], item_id: str, on: bool = True) -> str:
     item = next((i for i in inv if i["id"] == item_id), None)
     if item is None:
         raise ValueError("You don't have that")
-    if item["kind"] not in ("weapon", "armor", "shield"):
+    if item["kind"] not in WEARABLE:
         raise ValueError("That isn't something you wear or wield")
     if not on:
         item["equipped"] = False
         recompute(sheet)
         return f"You put away {item['name']}."
+    need = level_of(item)
+    if int(sheet.get("level", 1)) < need:
+        raise ValueError(f"{item['name']} needs level {need}")
     if not can_wear(sheet.get("armor_training", "none"), item):
         raise ValueError(
             f"You aren't trained to use {item['training']} armor or shields"

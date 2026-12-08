@@ -22,6 +22,7 @@ def hero(role="martial", training="heavy", dex=2, str_=3):
         "armor_training": training,
         "armor_class": 10 + dex,
         "inventory": [],
+        "level": 3,  # uncommon gear needs level 3
     }
 
 
@@ -60,6 +61,22 @@ def test_training_limits_armor():
     plate = itm.add_item(h, itm.make_item("plate"))
     with pytest.raises(ValueError, match="trained"):
         itm.equip(h, plate["id"])
+
+
+def test_gear_needs_a_level():
+    h = hero()
+    assert itm.make_item("longsword")["level"] == 1
+    assert itm.make_item("longsword", rarity="rare")["level"] == 6  # rarity sets a floor
+    loot = itm.add_item(h, itm.make_item("longsword", source="loot", level=12))
+    assert loot["level"] == 12  # loot needs the level it dropped at
+    assert "level" not in itm.make_item("healing_potion")
+    with pytest.raises(ValueError, match="needs level 12"):
+        itm.equip(h, loot["id"])
+    h["level"] = 12
+    itm.equip(h, loot["id"])
+    old = itm.add_item(h, {**itm.make_item("dagger"), "level": None})
+    h["level"] = 1
+    itm.equip(h, old["id"])  # items from before requirements need none
 
 
 def test_weapons_drive_attacks():

@@ -146,7 +146,7 @@ def test_a_boss_fight_still_gets_the_dm(game):
     character = store.get_character(pc["id"])
     boss = {"name": "Ogre chief", "threat": "boss", "count": 1, "description": "Big",
             "attack_name": "a great maul", "ranged": False}  # fmt: skip
-    fight = cmb.start_combat(Dice(random.Random(2)), sheet(level=9, hp=200, max_hp=200), [boss])
+    fight = cmb.start_combat(Dice(random.Random(2)), sheet(level=41, hp=200, max_hp=200), [boss])
     for c in fight.combatants:
         if c.side == "enemy":
             c.hp = 0

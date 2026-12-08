@@ -1,4 +1,4 @@
-// A class's ability book: every spell and ability from level 1 to 10, locked ones too, with
+// A class's ability book: every spell and ability from level 1 to 50, locked ones too, with
 // the numbers the game would use. "Review and tweak" edits the list within the balance
 // curve; the server checks every change and works out the numbers again.
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +7,7 @@ import {
   type AbilityBook as Book,
   type BookAbility,
 } from "../api";
-import { ABILITY_NAMES } from "../rules";
+import { ABILITY_NAMES, levelOfRank, rankOf } from "../rules";
 
 const TIER = ["At will", "Tier 1", "Tier 2", "Tier 3", "Tier 4", "Tier 5"];
 const EFFECT: Record<string, string> = {
@@ -122,6 +122,7 @@ export function AbilityBook({
 
   if (!draft) {
     const lvl = book.hero_level;
+    const rank = book.hero_rank ?? (lvl ? rankOf(lvl) : null);
     return (
       <div className="book">
         <p className="muted small">
@@ -132,7 +133,7 @@ export function AbilityBook({
           <p className="book-pool">
             Techniques draw on <strong>{book.pool.name}</strong>: one point per
             tier, {book.pool.by_level["1"]} points at level 1,{" "}
-            {book.pool.by_level["5"]} at 5 and {book.pool.by_level["10"]} at 10.
+            {book.pool.by_level["5"]} at {levelOfRank(5)} and {book.pool.by_level["10"]} at {levelOfRank(10)}.
             A short or long rest refills it.
           </p>
         )}
@@ -141,7 +142,7 @@ export function AbilityBook({
             <BookRow
               key={a.id ?? a.name}
               a={a}
-              locked={!!lvl && a.level > lvl}
+              locked={!!rank && a.level > rank}
             />
           ))}
         </ol>
@@ -153,7 +154,7 @@ export function AbilityBook({
             Review and tweak
           </button>
         )}
-        <SubclassList book={book} lvl={lvl} />
+        <SubclassList book={book} lvl={rank} />
       </div>
     );
   }
@@ -235,7 +236,7 @@ export function AbilityBook({
                 >
                   {Array.from({ length: 10 }, (_, n) => (
                     <option key={n + 1} value={n + 1}>
-                      {n + 1}
+                      {levelOfRank(n + 1)}
                     </option>
                   ))}
                 </select>
@@ -398,10 +399,10 @@ export function AbilityBook({
   );
 }
 
-/** The class's subclasses so far: each a path chosen at level 3, with its own abilities. */
+/** The class's subclasses so far: each a path chosen at level 11, with its own abilities. ``lvl`` is the hero's rank. */
 function SubclassList({ book, lvl }: { book: Book; lvl: number | null }) {
   const subs = book.subclasses ?? [];
-  const at = book.subclass_level ?? 3;
+  const at = book.subclass_hero_level ?? levelOfRank(book.subclass_level ?? 3);
   return (
     <section className="book-subclasses">
       <h4>Subclasses, chosen at level {at}</h4>
@@ -442,7 +443,7 @@ function BookRow({ a, locked }: { a: BookAbility; locked: boolean }) {
       <div className="power-head">
         <strong>{a.name}</strong>
         <span className="muted small">
-          {locked ? `Unlocks at level ${a.level}` : `Level ${a.level}`} ·{" "}
+          {locked ? `Unlocks at level ${levelOfRank(a.level)}` : `Level ${levelOfRank(a.level)}`} ·{" "}
           {a.kind === "technique" ? "Technique" : "Spell"} · {TIER[a.tier]}
         </span>
       </div>

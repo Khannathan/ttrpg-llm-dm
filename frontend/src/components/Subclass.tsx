@@ -1,8 +1,9 @@
-// Choosing a subclass at level 3: follow a path another hero of the class already made,
+// Choosing a subclass at level 11: follow a path another hero of the class already made,
 // or describe an idea, let the DM draft it, change what you like and take it up.
 // The game checks every ability against the class's balance curve when you take it.
 import { useEffect, useState } from "react";
 import { api, type BookAbility, type PlayState, type SubclassForm, type SubclassOptions } from "../api";
+import { levelOfRank } from "../rules";
 
 const TIER = ["At will", "Tier 1", "Tier 2", "Tier 3", "Tier 4", "Tier 5"];
 const EFFECT: Record<string, string> = {
@@ -80,7 +81,7 @@ export function SubclassView({
           <p className="muted">
             {opts.current
               ? `You follow the ${opts.current.name}.`
-              : `At level ${opts.level} a ${opts.class.name} takes up a subclass: two or three features and three abilities that arrive between levels ${opts.level} and 10, on top of the class's own. Spell slots and points stay the same.`}
+              : `At level ${opts.hero_level ?? levelOfRank(opts.level)} a ${opts.class.name} takes up a subclass: two or three features and three abilities that arrive between levels ${opts.hero_level ?? levelOfRank(opts.level)} and ${levelOfRank(10)}, on top of the class's own. Spell slots and points stay the same.`}
           </p>
         </div>
         <button className="btn" onClick={onClose}>
@@ -108,7 +109,7 @@ export function SubclassView({
                     <div className="power-head">
                       <strong>{a.name}</strong>
                       <span className="muted small">
-                        Level {a.level} · {TIER[a.tier]}
+                        Level {levelOfRank(a.level)} · {TIER[a.tier]}
                       </span>
                     </div>
                     <p className="power-what">{a.summary}</p>
@@ -182,7 +183,7 @@ export function SubclassView({
                           <select id={`sc-lvl-${i}`} value={a.level} onChange={(e) => putAbility(i, { level: Number(e.target.value) })}>
                             {Array.from({ length: 11 - opts.level }, (_, n) => n + opts.level).map((l) => (
                               <option key={l} value={l}>
-                                {l}
+                                {levelOfRank(l)}
                               </option>
                             ))}
                           </select>
