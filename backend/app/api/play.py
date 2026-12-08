@@ -39,12 +39,6 @@ class ActRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
-class CombatRequest(BaseModel):
-    action: Literal["attack", "dodge", "flee", "ability", "charge"]
-    target_id: str | None = None
-    ability_id: str | None = None
-
-
 class AbilityRequest(BaseModel):
     ability_id: str
     target_id: str | None = None
@@ -489,20 +483,6 @@ async def roll(world_id: str, request: Request) -> dict[str, Any]:
     )
 
 
-@router.post("/combat")
-async def combat(
-    world_id: str, body: CombatRequest, request: Request
-) -> dict[str, Any]:
-    store = _ready(request, world_id)
-    llm = _state(request).llm
-    return await _run(request,
-        world_id,
-        lambda: session.combat_action(
-            llm, dice, store, body.action, body.target_id, body.ability_id
-        ),
-    )
-
-
 class CardMove(BaseModel):
     move: Literal["play", "end", "flee", "surrender", "belt"]
     uid: str | None = None  # the card, for "play"
@@ -925,8 +905,8 @@ def fine(world_id: str, body: FineRequest, request: Request) -> dict[str, Any]:
 
 
 # ---- fights with friends ------------------------------------------------------------
-# Each player takes their own hero's turns. A hero whose player is away is played by the
-# game until they're back; with friends in the fight, a turn left too long is played too.
+# Each player plays their own hero's cards. A hero whose player is away is played by the
+# game until they're back; with friends in the fight, a round left too long ends for them.
 
 _turn_timers: dict[str, asyncio.Task] = {}
 
@@ -935,7 +915,7 @@ async def _fight_upkeep(app, world_id: str, store, result: Any) -> Any:
     """After anything that may start or move a fight: play the turns of heroes whose players
     are away, and start the turn timer."""
     adventure = ADVENTURE.get()
-    play = store.get_meta("play") or {}
+    play = session.get_play(store) or {}  # (a world from before card fights is moved over)
     if play.get("mode") != "combat" and not play.get("loot"):
         return result
     present = set(_present(app, store, adventure))
@@ -963,12 +943,8 @@ def _arm_turn_timer(app, world_id: str, adventure: str, store, present: set[str]
     if fight.get("turn_seconds") != seconds:
         fight["turn_seconds"] = seconds
         store.set_meta("play", play)
-    if fight.get("kind") == "cards":
-        heroes = [f for f in fight["fighters"] if f["side"] == "party" and f.get("controlled") == "player"]
-        started = fight.get("phase_started", 0)
-    else:
-        heroes = [c for c in fight["combatants"] if c["side"] == "party" and c.get("controlled") == "player"]
-        started = fight.get("turn_started", 0)
+    heroes = [f for f in fight["fighters"] if f["side"] == "party" and f.get("controlled") == "player"]
+    started = fight.get("phase_started", 0)
     if len([c for c in heroes if c.get("character_id") in present]) < 2:
         return
     stamp = _turn_stamp(fight)
@@ -977,10 +953,8 @@ def _arm_turn_timer(app, world_id: str, adventure: str, store, present: set[str]
 
 
 def _turn_stamp(fight: dict[str, Any]) -> tuple:
-    """Which turn (classic) or round (cards) the timer was set for."""
-    if fight.get("kind") == "cards":
-        return (fight["id"], fight["round"])
-    return (fight["id"], fight["round"], fight["order"][fight["turn_index"]])
+    """Which round the timer was set for."""
+    return (fight["id"], fight["round"])
 
 
 async def _turn_later(app, world_id: str, adventure: str, store, stamp, wait: float, present: set[str]) -> None:

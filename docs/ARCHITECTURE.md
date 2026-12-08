@@ -29,8 +29,8 @@ backend/app/
   rules/               dice engine, character sheet math, items (rules/items.py)
   play/
     dm.py              the DM's prompt, context builder, reply schema, rolling summary
-    combat.py          turn-based combat: threat tiers -> stat blocks, budget, initiative, attacks
-    cards/             card fights (being built; not wired into play yet): see "Card fights"
+    cards/             card fights, the only kind of fight: see "Card fights"
+    tactics.py         foe specials picked from a foe's words, and morale
     travel.py          routes over the stored map, days on the road, encounters, fog reveal
     narrate.py         lines the game writes itself: return trips, ordinary fight endings
     board.py           each settlement's notice board: code-made bounties, deliveries, errands
@@ -219,11 +219,9 @@ discoveries by scanning the narration for known names.
 - **Checks.** The check waits in `play.pending_check`. `POST /play/roll` rolls d20 + the
   character's skill bonus, logs the roll, and asks the DM to narrate exactly that success
   or failure (it can't ask for another check in the same reply).
-- **Combat** (`play/combat.py`) never calls the model mid-fight. The DM picks threat
-  tiers; the code turns them into stat blocks, trims the encounter to a budget (75 XP per
-  level per hero, more foes cost more, a wounded hero gets an easier fight), rolls
-  initiative, and runs enemy turns. The hero's attack comes from the class role until
-  items arrive in stage 6. Victory gives XP; defeat leaves the hero at 1 HP and takes half
+- **Combat** is a card fight (`play/cards/`, see "Card fights"; the classic dice fights of
+  V1/V2 were removed in the card power stage 7) and never calls the model mid-fight. The
+  DM picks threat tiers; the code sizes the foes for the party. Victory gives XP; defeat leaves the hero at 1 HP and takes half
   their gold (or, with one-life permadeath, kills them and ends the story); fleeing is a d20 + Athletics/Acrobatics roll against 10 + 2 per extra foe.
   The DM narrates the aftermath only when the fight mattered: an elite or boss foe, a
   surrender, a permadeath, or a fight tied to an active quest (its marker hex, or a foe
@@ -845,3 +843,12 @@ Thinking per job: `llm.thinking` {worldgen, drafts, names, art, play} over each 
 `reasoning` ("model" keeps it); calls pick their job with `llm.structured.job(...)`
 (default by role: worldgen or play). POST /api/llm/bench/art draws 20 designs with thinking
 off and low, keeps the setting the checker passes more often (faster on a tie) and saves it.
+
+Stage 7 (classic fights removed): `play/combat.py`, the Fights setting and the classic
+fight panel are gone; every fight is a card fight. `cards/style.settle` runs once per world
+(from `session.get_play`, world meta `cards_only`): every character moves onto the card HP
+scale (same share of health) and the old `combat` setting is dropped; `get_play` also
+breaks off a classic fight left half-finished in a saved adventure. New heroes and
+companions go straight onto the card scale (`style.fit`). `tactics.py` keeps only what card
+foes use (specials, morale). `tests/balance.py` keeps the test heroes and encounter lists;
+`tests/card_balance.py` is the simulator.

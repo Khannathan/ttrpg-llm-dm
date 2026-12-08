@@ -1,12 +1,9 @@
-import random
 
 import pytest
 
-from app.play import combat as cmb
 from app.rules import abilities as abl
 from app.rules import leveling as lvl
 from app.rules import levels as lv
-from app.rules.dice import Dice
 from tests.test_play import game, quiet_turn  # noqa: F401  (fixture)
 
 
@@ -100,9 +97,7 @@ def test_techniques_spend_the_class_pool():
         assert abl.spend(blow, s["resources"]) == "1 Grit"
     ok, why = abl.can_use(blow, s["resources"])
     assert not ok and "Grit" in why
-    # The pool carries into a fight (it doesn't reset per fight), and a short rest refills it.
-    member = cmb._party_member(s, "pc", "player")
-    assert not abl.can_use(blow, member.resources)[0]
+    # A short rest refills it.
     assert abl.short_rest(s["resources"]) == 4
     assert abl.can_use(blow, s["resources"])[0]
 
@@ -148,56 +143,6 @@ def test_leveling_adds_slots_and_new_spells():
     got = lvl.level_up(s, klass, lvl.LevelUpChoice())
     assert [p["name"] for p in got["powers"]] == ["Piercing Ray"]
     assert s["resources"]["slots"] == {"1": 1, "2": 2}  # spent slots stay spent; new ones arrive
-
-
-def fight_with(sheet, foes=2, seed=3):
-    dice = Dice(random.Random(seed))
-    f = cmb.start_combat(dice, sheet, [{"name": "Goblin", "threat": "minion", "count": foes}])
-    return dice, f
-
-
-def test_casting_in_a_fight():
-    s = caster(level=5)
-    s["hp"] = s["max_hp"] = 40
-    for seed in range(10):
-        dice, f = fight_with(s, foes=3, seed=seed)
-        if f.status != "active":
-            continue
-        pc = f.get("pc")
-        burst = next(p for p in pc.powers if p["name"] == "Firestorm")
-        cmb.player_action(dice, f, "ability", ability_id=burst["id"])
-        entry = next(e for e in f.log if e["type"] == "power")
-        assert entry["spent"] == "a 3rd-tier slot" and len(entry["targets"]) >= 2
-        assert all("saved" in t and t["dc"] == 8 + 3 + 3 for t in entry["targets"])
-        assert pc.resources["slots"]["3"] == 1
-        assert "uses Firestorm" in cmb.describe_log_entry(entry)
-        break
-    else:
-        pytest.fail("never got a turn")
-
-
-def test_wards_soak_damage_and_heals_cap():
-    a = cmb.Combatant(id="a", name="A", side="party", hp=5, max_hp=10, ac=10, attack_bonus=0, damage="1d4", attack_name="x", init_bonus=0, ward=4)
-    assert cmb._hurt(None, a, 6) == 4 and a.hp == 3 and a.ward == 0
-    s = caster(level=1, role="support")
-    dice, f = fight_with(s, foes=1)
-    pc = f.get("pc")
-    pc.hp = pc.max_hp - 1
-    heal = next(p for p in pc.powers if p["effect"] == "heal")
-    entry = cmb.use_power(dice, f, pc, heal["id"], "pc")
-    assert entry["targets"][0]["healed"] == 1 and pc.hp == pc.max_hp
-
-
-def test_companions_heal_the_wounded():
-    healer = caster(level=3, role="support")
-    healer["id"] = "pc:healer"
-    dice = Dice(random.Random(1))
-    f = cmb.start_combat(dice, caster(level=3), [{"name": "Rat", "threat": "minion", "count": 1}], allies=[healer])
-    ally = next(c for c in f.combatants if c.controlled == "ai")
-    pc = f.get("pc")
-    pc.hp = 1
-    pick = cmb._best_power(ally, f)
-    assert pick and pick[0]["effect"] == "heal" and pick[1] == "pc"
 
 
 # ---- through the API ---------------------------------------------------------------

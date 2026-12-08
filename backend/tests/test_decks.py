@@ -129,5 +129,5 @@ def test_the_deck_endpoint(game):
     client, wid, pc, _ = game
     view = client.get(f"/api/worlds/{wid}/characters/{pc['id']}/deck").json()
     assert view["cards"] and view["active"] >= decks.MIN_DECK
-    assert view["max_hp"] == pc["max_hp"] * CARD_HP_SCALE
+    assert view["max_hp"] == pc["max_hp"] and pc["hp_scale"] == CARD_HP_SCALE
     assert client.get(f"/api/worlds/{wid}/characters/nobody/deck").status_code == 404

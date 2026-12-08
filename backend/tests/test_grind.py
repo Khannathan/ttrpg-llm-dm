@@ -18,7 +18,6 @@ def _store(client, wid):
 
 
 def _cards(client, wid, pc):
-    assert client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"}).status_code == 200
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
 
 
@@ -199,13 +198,8 @@ def test_losing_or_leaving_ends_the_run(game):
     assert not (store.get_meta("play") or {}).get("grind")
 
 
-def test_no_spot_here_or_a_classic_world_says_why(game):
+def test_no_spot_here_says_why(game):
     client, wid, pc, _ = game
-    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    spot = grind.compute(_store(client, wid))[0]
-    _stand_on(client, wid, pc, spot)
-    r = client.post(f"/api/worlds/{wid}/play/grind/fight")
-    assert r.status_code == 400 and "card fights" in r.json()["detail"]
     _cards(client, wid, pc)
     store = _store(client, wid)
     taken = {tuple(s["hex"]) for s in grind.compute(store)}

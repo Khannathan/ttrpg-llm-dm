@@ -43,7 +43,7 @@ CARD_HP_SCALE = 4
 
 
 def hp_scale(sheet: dict[str, Any]) -> int:
-    """1 for classic sheets, CARD_HP_SCALE once a world plays card fights."""
+    """CARD_HP_SCALE for every sheet in play (1 only on sheets from before card fights)."""
     return max(1, int(sheet.get("hp_scale") or 1))
 
 

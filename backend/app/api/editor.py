@@ -69,7 +69,6 @@ class SettingsBody(BaseModel):
     world_pace: Literal["still", "slow", "normal", "fast"] | None = None
     offscreen_fall: bool | None = None
     skill_pace: float | None = None
-    combat: Literal["classic", "cards"] | None = None
 
 
 @router.get("/editor/schema")

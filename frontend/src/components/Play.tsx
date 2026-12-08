@@ -1,6 +1,6 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, listen, type WorldClock, type Character, type CombatActionKind, type CombatState, type CompanionOrder, type Difficulty, type Item, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
+import { api, listen, type WorldClock, type Character, type Difficulty, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
@@ -408,7 +408,7 @@ export function Play({ worldId }: { worldId: string }) {
                 onTakeBack={() => run("Taking it back…", () => api.takeBack(worldId))}
               />
             )}
-            {!over && state.combat && "kind" in state.combat && (
+            {!over && state.combat && (
               <CardBattle
                 fight={state.combat}
                 busy={!!busy}
@@ -520,12 +520,12 @@ export function Play({ worldId }: { worldId: string }) {
           <button className="btn" aria-pressed={panel === "skills"} onClick={() => setPanel(panel === "skills" ? "story" : "skills")}>
             Skills
           </button>
-          {state.combat_style === "cards" && !state.combat && !over && (
+          {!state.combat && !over && (
             <button className="btn" aria-pressed={panel === "deck"} onClick={() => setPanel(panel === "deck" ? "story" : "deck")}>
               Your deck
             </button>
           )}
-          {state.combat_style === "cards" && !over && (
+          {!over && (
             <button className="btn" aria-pressed={panel === "grind"} onClick={() => setPanel(panel === "grind" ? "story" : "grind")}>
               Grind spots
             </button>
@@ -564,18 +564,8 @@ export function Play({ worldId }: { worldId: string }) {
             </button>
           )}
         </div>
-        {over ? null : state.combat && "kind" in state.combat ? (
+        {over ? null : state.combat ? (
           <p className="muted small">A card fight is on: your hand is under the story.</p>
-        ) : state.combat ? (
-          <CombatPanel
-            fight={state.combat}
-            heroId={state.character.id}
-            busy={!!busy}
-            potion={(state.character.inventory ?? []).find((i) => i.kind === "consumable") ?? null}
-            onAction={(action, target, ability) => run("Resolving…", () => api.combatAction(worldId, action, target, ability))}
-            onOrder={(ally, order, target) => run("Giving orders…", () => api.combatOrder(worldId, ally, order, target))}
-            onPotion={(id) => run("Drinking…", () => api.useItem(worldId, id))}
-          />
         ) : (
           <div className="side-actions">
             <a className="btn" href={`#/world/${worldId}/map`}>
@@ -1192,9 +1182,7 @@ function Composer({
     return (
       <div className="composer">
         <p className="muted composer-note">
-          {state.combat && "kind" in state.combat
-            ? "You're in a fight. Play your cards above."
-            : "You're in a fight. Choose your action in the panel on the right."}
+          You're in a fight. Play your cards above.
         </p>
         {error && <div className="error">{error}</div>}
       </div>
@@ -1332,200 +1320,6 @@ function CharacterPanel({
   );
 }
 
-function CombatPanel({
-  fight,
-  heroId,
-  busy,
-  potion,
-  onAction,
-  onOrder,
-  onPotion,
-}: {
-  onOrder: (allyId: string, order: CompanionOrder, target?: string) => void;
-  fight: CombatState;
-  heroId: string;
-  busy: boolean;
-  potion: Item | null;
-  onAction: (action: CombatActionKind, target?: string, ability?: string) => void;
-  onPotion: (itemId: string) => void;
-}) {
-  const byId = Object.fromEntries(fight.combatants.map((c) => [c.id, c]));
-  // Foes in turn order, so the default target is the next one to act.
-  const enemies = fight.order.map((id) => byId[id]).filter((c) => c.side === "enemy" && c.alive);
-  const [target, setTarget] = useState<string | null>(enemies[0]?.id ?? null);
-  useEffect(() => {
-    if (!enemies.some((e) => e.id === target)) setTarget(enemies[0]?.id ?? null);
-  }, [enemies, target]);
-  // Each player plays their own hero; the others' turns are theirs.
-  const me = fight.combatants.find((c) => c.character_id === heroId && c.controlled === "player") ?? byId["pc"];
-  const myTurn = !!me && fight.current === me.id;
-  const now = byId[fight.current ?? ""];
-  const friends = fight.combatants.filter((c) => c.side === "party" && c.controlled === "player").length > 1;
-  const foe = target ? byId[target] : undefined;
-  const allies = fight.combatants.filter((c) => c.side === "party" && c.alive);
-  // Heals and wards go to whoever needs them most.
-  const hurt = allies.some((c) => c.hp < c.max_hp);
-  const neediest = allies.reduce((a, b) => (b.hp / b.max_hp < a.hp / a.max_hp ? b : a), me ?? allies[0]);
-
-  return (
-    <div className="combat-panel">
-      <h2>Round {fight.round}</h2>
-      {friends && now && !myTurn && (
-        <p className="turn-note" aria-live="polite">
-          {now.side === "enemy" ? "The foes are moving…" : `${now.name}'s turn${now.auto ? " (played by the game while they're away)" : ""}.`}
-          {now.side === "party" && now.controlled === "player" && fight.turn_started ? <TurnClock since={fight.turn_started} seconds={fight.turn_seconds ?? 60} /> : null}
-        </p>
-      )}
-      {friends && myTurn && fight.turn_started ? (
-        <p className="turn-note mine" aria-live="polite">
-          Your turn. <TurnClock since={fight.turn_started} seconds={fight.turn_seconds ?? 60} />
-        </p>
-      ) : null}
-      <ol className="initiative" aria-label="Turn order">
-        {fight.order.map((id) => {
-          const c = byId[id];
-          const isTarget = c.side === "enemy" && c.alive;
-          return (
-            <li key={id} className={`${c.side} ${c.alive ? "" : "down"} ${fight.current === id ? "current" : ""}`}>
-              {isTarget ? (
-                <button
-                  className="combatant"
-                  aria-pressed={target === id}
-                  onClick={() => setTarget(id)}
-                  title={c.description || undefined}
-                >
-                  <CombatantRow c={c} />
-                </button>
-              ) : (
-                <div className="combatant">
-                  <CombatantRow c={c} />
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      <div className="combat-actions">
-        {foe && !foe.reachable ? (
-          <button
-            className="btn btn-primary attack"
-            disabled={busy || !myTurn}
-            onClick={() => onAction("charge", foe.id)}
-            title="Push past the front line to reach them. This first blow has disadvantage."
-          >
-            Charge {foe.name}
-          </button>
-        ) : (
-          <button
-            className="btn btn-primary attack"
-            disabled={busy || !myTurn || !foe}
-            onClick={() => onAction("attack", foe?.id)}
-            title={me && me.attacks > 1 ? `You swing ${me.attacks} times; later swings move on if the first foe falls` : undefined}
-          >
-            Attack {foe?.name ?? ""}
-            {me && me.attacks > 1 ? <span className="muted"> ×{me.attacks}</span> : null}
-          </button>
-        )}
-        <button className="btn" disabled={busy || !myTurn} onClick={() => onAction("dodge")} title="Attacks against you have disadvantage until your next turn">
-          Dodge
-        </button>
-        <button className="btn" disabled={busy || !myTurn} onClick={() => onAction("flee")} title="Roll to break away; harder against more foes">
-          Flee
-        </button>
-        {(me?.powers ?? []).map((p) => {
-          const friendly = p.effect === "heal" || p.effect === "shield";
-          const who = friendly ? (p.area ? "everyone" : neediest?.name) : p.area ? "a group" : foe?.name ?? "";
-          return (
-            <button
-              key={p.id}
-              className="btn power-btn"
-              disabled={busy || !myTurn || !p.ready || (!friendly && !target) || (p.effect === "heal" && !hurt)}
-              title={p.effect === "heal" && !hurt ? "No one is hurt" : p.ready ? p.summary : p.why}
-              onClick={() => onAction("ability", friendly ? neediest?.id : target ?? undefined, p.id)}
-            >
-              {p.name}
-              {who ? <span className="muted"> → {who}</span> : null}
-            </button>
-          );
-        })}
-        {potion && (
-          <button className="btn potion" disabled={busy || !myTurn} onClick={() => onPotion(potion.id)} title={`Heals ${potion.heal} HP; uses your turn`}>
-            Drink {potion.name}
-            {potion.qty > 1 ? ` (${potion.qty})` : ""}
-          </button>
-        )}
-      </div>
-      {me?.resources && <ResourceLine res={me.resources} />}
-      {fight.combatants
-        .filter((c) => c.side === "party" && c.controlled === "ai" && c.alive)
-        .map((a) => (
-          <div key={a.id} className="orders" role="group" aria-label={`Orders for ${a.name}`}>
-            <span className="orders-who">{a.name}</span>
-            <button className="btn small" aria-pressed={a.order === "free"} disabled={busy} onClick={() => onOrder(a.id, "free")}>
-              Own judgment
-            </button>
-            <button
-              className="btn small"
-              aria-pressed={a.order === "focus"}
-              disabled={busy || !foe}
-              onClick={() => foe && onOrder(a.id, "focus", foe.id)}
-              title="Attack only this foe until it falls"
-            >
-              {a.order === "focus" && a.focus_id ? `Focus ${byId[a.focus_id]?.name ?? ""}` : `Focus ${foe?.name ?? ""}`}
-            </button>
-            <button className="btn small" aria-pressed={a.order === "hold"} disabled={busy} onClick={() => onOrder(a.id, "hold")} title="Only heal or ward; otherwise dodge">
-              Hold back
-            </button>
-          </div>
-        ))}
-      <p className="muted small">
-        Pick a foe in the list, then attack or use an ability. Foes behind the line can only be reached by a charge, a ranged weapon or a
-        spell. The game rolls every die; the DM tells the story when the fight ends.
-      </p>
-    </div>
-  );
-}
-
-function CombatantRow({ c }: { c: CombatState["combatants"][number] }) {
-  const state = c.out ? c.out : c.alive ? `${c.hp}/${c.max_hp}` : "down";
-  return (
-    <>
-      <span className="init num">{c.initiative}</span>
-      <span className="c-name">
-        {c.name}
-        {c.threat && <span className="threat"> {c.threat}</span>}
-        {c.alive && c.side === "enemy" && c.band === "back" && <span className="tag back"> behind the line</span>}
-        {c.alive && c.phase > 1 && <span className="tag phase"> enraged</span>}
-        {c.alive && c.special && <span className="tag special" title="A special attack this foe can use"> {c.special}</span>}
-        {c.dodging && <span className="tag"> dodging</span>}
-        {c.ward > 0 && <span className="tag"> ward {c.ward}</span>}
-        {c.alive && c.guarding && <span className="tag"> guarding</span>}
-        {c.alive &&
-          c.conditions.map((k) => (
-            <span key={k.name} className="tag condition" title={`${k.text} (${k.rounds} more ${k.rounds === 1 ? "round" : "rounds"})`}>
-              {" "}
-              {k.name}
-            </span>
-          ))}
-      </span>
-      <span className="c-hp num">{state}</span>
-      <HpBar hp={c.out ? 0 : c.hp} max={c.max_hp} label={`${c.name} hit points`} />
-    </>
-  );
-}
-
-/** Seconds left before the game takes the turn. */
-function TurnClock({ since, seconds }: { since: number; seconds: number }) {
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => window.clearInterval(t);
-  }, []);
-  const left = Math.max(0, Math.round(since + seconds - now));
-  return <span className="muted"> {left ? `${left}s left.` : "Time's up: the game plays it."}</span>;
-}
-
-/** Spoils the party shares: need or pass on each. */
 function LootShares({ state, worldId, onState }: { state: PlayState; worldId: string; onState: (s: PlayState) => void }) {
   const shares = state.play?.loot ?? [];
   const me = state.character?.id ?? "";

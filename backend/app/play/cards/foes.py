@@ -31,6 +31,7 @@ DIFFICULTY = {"story": 0.75, "normal": 1.0, "hard": 1.3}  # foe HP and damage
 # The encounter budget, in threat points: a hero at full health can take on this much.
 THREAT_POINTS = {"minion": 1, "standard": 2, "elite": 4, "boss": 7}
 TIER_ORDER = ["minion", "standard", "elite", "boss"]
+SAVE_BONUS = {"minion": 0, "standard": 1, "elite": 3, "boss": 5}
 POINTS_PER_HERO = 7
 CROWD = 0.5  # each foe after the first costs this much more
 MAX_FOES = 6
@@ -262,6 +263,4 @@ def build(
 
 
 def tac_save(threat: str, level: int) -> int:
-    from app.play.combat import SAVE_BONUS
-
     return SAVE_BONUS.get(threat, 1) + (lv.rank(level) - 1) // 4

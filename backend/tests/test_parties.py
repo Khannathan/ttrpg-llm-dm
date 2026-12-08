@@ -1,11 +1,9 @@
 """Parties: friends' heroes banding together on one tile, sharing one story and one DM."""
 
-import random
 
 import pytest
 
 from app.play import parties, session
-from app.rules.dice import Dice
 from tests.test_adventures import _friend_with_hero
 from tests.test_play import far_hex, game, quiet_turn  # noqa: F401  (the fixture)
 
@@ -167,54 +165,35 @@ def _fight(client, friend, wid, dm):
     return friend.post(f"/api/worlds/{wid}/play/act", json={"text": "I ready my bow"}).json()
 
 
-def _who(state):
-    fight = state["combat"]
-    return next(c for c in fight["combatants"] if c["id"] == fight["current"])
+def _phase(c, wid):
+    """One player's part of a round: play what they can, then end their turn."""
+    state = c.get(f"/api/worlds/{wid}/play").json()
+    for _ in range(10):
+        if not state["combat"]:
+            return state
+        me = next((f for f in state["combat"]["fighters"] if f["id"] == state["combat"]["me"]), None)
+        card = next((x for x in (me or {}).get("hand", []) if x["playable"]), None) if me and me["actions"] else None
+        if not card:
+            break
+        body = {"move": "play", "uid": card["uid"]}
+        if card["target"] in ("foe", "row", "ally"):
+            body["target_id"] = card["targets"][0] if card["targets"] else None
+        r = c.post(f"/api/worlds/{wid}/play/cards", json=body)
+        if r.status_code != 200:
+            break
+        state = r.json()
+    r = c.post(f"/api/worlds/{wid}/play/cards", json={"move": "end"})
+    return r.json() if r.status_code == 200 else c.get(f"/api/worlds/{wid}/play").json()
 
 
-def test_each_player_takes_their_own_turns(game):
-    client, wid, pc, dm = game
-    friend, hers, _ = _together(client, wid, pc, dm)
-    _sturdy(client, wid, pc, hers)
-    state = _fight(client, friend, wid, dm)
-    heroes = [c for c in state["combat"]["combatants"] if c["side"] == "party" and c["controlled"] == "player"]
-    assert {c["character_id"] for c in heroes} == {pc["id"], hers["id"]}
-    for _ in range(12):
+def _rounds(client, friend, wid, state, limit=40):
+    """Both players play rounds until the fight is over (or ``limit`` rounds pass)."""
+    for _ in range(limit):
         if not state["combat"]:
             break
-        current = _who(state)
-        mine, theirs = (client, friend) if current["character_id"] == pc["id"] else (friend, client)
-        r = theirs.post(f"/api/worlds/{wid}/play/combat", json={"action": "dodge"})
-        assert r.status_code == 400 and f"{current['name']}'s turn" in r.json()["detail"]
-        state = mine.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack"}).json()
-    # Each hero's sheet carries its own wounds.
-    for hero in (pc, hers):
-        sheet = client.get(f"/api/worlds/{wid}/characters/{hero['id']}").json()
-        assert sheet["hp"] <= sheet["max_hp"]
-
-
-def test_a_hero_whose_player_is_away_is_played_by_the_game(game, monkeypatch):
-    from app.api import play as play_api
-
-    client, wid, pc, dm = game
-    friend, hers, _ = _together(client, wid, pc, dm)
-    _sturdy(client, wid, pc, hers)
-    # Fixed dice: with real ones the host could win (or the bandits flee) before the
-    # friend's hero ever got a turn, leaving nothing to check.
-    monkeypatch.setattr(play_api, "dice", Dice(random.Random(2)))
-    # The friend walks away from the table; the host's hero gets into a fight.
-    real = play_api._present
-    monkeypatch.setattr(play_api, "_present", lambda app, store, adv: [h for h in real(app, store, adv) if h != hers["id"]])
-    dm.turns.append(quiet_turn("Bandits swing!", start_combat=True, enemies=[FOE]))
-    state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"}).json()
-    for _ in range(12):
-        if not state["combat"]:
-            break
-        assert _who(state)["character_id"] == pc["id"], "the friend's turns are played for them"
-        state = client.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack"}).json()
-    tamsin = next((c for c in (state["combat"] or {"combatants": []})["combatants"] if c.get("character_id") == hers["id"]), None)
-    assert tamsin is None or tamsin["auto"]
-    assert any("player is away" in m["text"] for m in state["messages"])
+        _phase(client, wid)
+        state = _phase(friend, wid)
+    return state
 
 
 def test_gold_is_split_and_each_hero_finds_their_own_loot(game, monkeypatch):
@@ -228,12 +207,7 @@ def test_gold_is_split_and_each_hero_finds_their_own_loot(game, monkeypatch):
     )
     _sturdy(client, wid, pc, hers)  # so the party wins
     gold = {h["id"]: client.get(f"/api/worlds/{wid}/characters/{h['id']}").json()["gold"] for h in (pc, hers)}
-    state = _fight(client, friend, wid, dm)
-    for _ in range(60):
-        if not state["combat"]:
-            break
-        mine = client if _who(state)["character_id"] == pc["id"] else friend
-        state = mine.post(f"/api/worlds/{wid}/play/combat", json={"action": "attack"}).json()
+    state = _rounds(client, friend, wid, _fight(client, friend, wid, dm))
     takes = [m for m in state["messages"] if m["kind"] == "loot" and "Notched dagger" in m["text"]]
     assert not state["play"].get("loot")  # nothing to need or pass: personal loot
     after = {h["id"]: client.get(f"/api/worlds/{wid}/characters/{h['id']}").json()["gold"] for h in (pc, hers)}
@@ -244,36 +218,15 @@ def test_gold_is_split_and_each_hero_finds_their_own_loot(game, monkeypatch):
         assert any(i["name"] == "Notched dagger" for i in client.get(f"/api/worlds/{wid}/characters/{h['id']}").json()["inventory"])
 
 
-def test_foes_are_sized_for_the_whole_party(game):
-    from app.play import combat as cmb
-    from app.rules.dice import Dice
-
-    import random
-
-    from tests.balance import hero
-
-    def sheet(level):
-        return {**hero("martial", level), "id": f"h{level}", "name": f"H{level}"}
-
-    specs = [{"name": "Ogre", "threat": "elite", "count": 4}]
-    alone = cmb.fit_budget(specs, 1, party_size=1)
-    four = cmb.fit_budget(specs, 1, party_size=4)
-    assert sum(cmb.THREATS[e["threat"]]["xp"] for e in four) > sum(cmb.THREATS[e["threat"]]["xp"] for e in alone)
-    fight = cmb.start_combat(Dice(random.Random(1)), sheet(1), [{"name": "Wolf", "threat": "minion", "count": 1}], players=[sheet(5)])
-    assert sum(c.side == "party" and c.controlled == "player" for c in fight.combatants) == 2
-
-
 def test_with_friends_the_dm_sums_up_each_round(game):
     client, wid, pc, dm = game
     friend, hers, _ = _together(client, wid, pc, dm)
     _sturdy(client, wid, pc, hers)
     state = _fight(client, friend, wid, dm)
     start_round = state["combat"]["round"] if state["combat"] else 1
-    for _ in range(12):
-        if not state["combat"] or state["combat"]["round"] > start_round:
-            break
-        mine = client if _who(state)["character_id"] == pc["id"] else friend
-        state = mine.post(f"/api/worlds/{wid}/play/combat", json={"action": "dodge"}).json()
+    if state["combat"]:
+        client.post(f"/api/worlds/{wid}/play/cards", json={"move": "end"})
+        state = friend.post(f"/api/worlds/{wid}/play/cards", json={"move": "end"}).json()
     if state["combat"]:
         assert any(m["kind"] == "dm" and m["data"].get("round") == start_round for m in state["messages"])
 
@@ -285,26 +238,3 @@ def test_deleting_a_leader_breaks_up_the_party(game):
     parties.forget(store, pc["id"])
     assert parties.party_of(store, hers["id"]) is None
     assert friend.get(f"/api/worlds/{wid}/play").json()["adventure"] == hers["id"]
-
-
-def test_a_turn_left_too_long_is_played_by_the_game(game):
-    import asyncio
-
-    from app.play import session as ses
-    from app.rules.dice import Dice
-    from tests.conftest import as_hero
-
-    client, wid, pc, dm = game
-    friend, hers, _ = _together(client, wid, pc, dm)
-    _sturdy(client, wid, pc, hers)
-    state = _fight(client, friend, wid, dm)
-    if not state["combat"]:
-        return
-    before = _who(state)
-    store = client.app.state.app.worlds.open(wid)
-    as_hero(pc["id"])
-    after = asyncio.run(ses.combat_auto(client.app.state.app.llm, Dice(), store, None))
-    assert after is not None
-    fight = after["combat"]
-    assert not fight or fight["current"] != before["id"] or fight["round"] > state["combat"]["round"]
-    assert any(before["name"] + " hesitates too long" in m["text"] for m in after["messages"])

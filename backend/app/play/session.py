@@ -17,9 +17,7 @@ from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.play import clock as clk
-from app.play import combat as cmb
 from app.play import loot as loot_
-from app.play import tactics as tac
 from app.play import companion as comp
 from app.play import quests as qst
 from app.play import reputation as rep_
@@ -34,6 +32,7 @@ from app.play.cards import building as cbuild
 from app.play.cards import decks as cdecks
 from app.play.cards import engine as ceng
 from app.play.cards import fight as cfight
+from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
 from app.play.cards import style as cstyle
 from app.play.dm import (
     DMTurn,
@@ -76,7 +75,17 @@ def _times(sheet: dict[str, Any]) -> str:
 
 
 def get_play(store: WorldStore) -> dict[str, Any] | None:
-    return store.get_meta("play")
+    cstyle.settle(store)
+    play = store.get_meta("play")
+    if play and play.get("combat") and not cfight.is_cards(play["combat"]):
+        # A classic dice fight from before card fights took over: it breaks off.
+        play["combat"] = None
+        play["mode"] = "explore"
+        store.set_meta("play", play)
+        store.add_message(
+            "combat", "The old fight breaks off: from now on every fight is played with cards.", {"event": "end"}, play["turn"]
+        )
+    return play
 
 
 def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -155,7 +164,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         ],
         "play": play and {k: v for k, v in play.items() if k != "combat"},
         "character": character,
-        "combat": (card_view(combat, character, store) if cfight.is_cards(combat) else combat_view(combat)) if combat else None,
+        "combat": card_view(combat, character, store) if combat else None,
         "party": store.get_meta("party"),
         "companions": [{**c, "card_power": cdecks.power_of(c)} for c in _party(store, play)] if play else [],
         "candidate": store.get_character(play["candidate_id"])
@@ -171,16 +180,13 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "titles": rep_.titles(store) if play else [],
         "wanted": rep_.wanted_by(store) if play else [],
         "news_count": len(wld.news(store)) if play else 0,
-        "combat_style": cstyle.combat_style(store),
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
 
 
 def fight_busy(play: dict[str, Any]) -> str:
     """Why the story waits: there's a fight on."""
-    if cfight.is_cards(play.get("combat") or {}):
-        return "You're in a fight: play your cards, end your turn or flee"
-    return "You're in a fight: attack, dodge or flee"
+    return "You're in a fight: play your cards, end your turn or flee"
 
 
 def card_view(battle: dict[str, Any], character: dict[str, Any] | None, store: WorldStore | None = None) -> dict[str, Any]:
@@ -192,78 +198,6 @@ def card_view(battle: dict[str, Any], character: dict[str, Any] | None, store: W
         gallery.dress_foes(store, [f for f in out["fighters"] if f["side"] == "foe"])
         gallery.dress_cards(store, [c for f in out["fighters"] for c in f.get("hand") or []])
     return out
-
-
-def _load_fight(play: dict[str, Any]) -> Any:
-    c = play["combat"]
-    return cfight.CardFight.from_dict(c) if cfight.is_cards(c) else cmb.Combat.from_dict(c)
-
-
-def combat_view(c: dict[str, Any]) -> dict[str, Any]:
-    fight = cmb.Combat.from_dict(c)
-    cur = fight.current if fight.status == "active" else None
-    pc = cur if cur and cur.side == "party" and cur.controlled == "player" else next(
-        (x for x in fight.combatants if x.id == "pc"), None
-    )
-    return {
-        "id": fight.id,
-        "round": fight.round,
-        "status": fight.status,
-        "current": fight.current.id if fight.status == "active" else None,
-        "order": fight.order,
-        "turn_started": fight.turn_started,
-        "turn_seconds": fight.turn_seconds,
-        "combatants": [
-            {
-                "id": x.id,
-                "name": x.name,
-                "side": x.side,
-                "hp": x.hp,
-                "max_hp": x.max_hp,
-                "ac": x.ac,
-                "initiative": x.initiative,
-                "threat": x.threat,
-                "alive": x.alive,
-                "dodging": x.dodging,
-                "attack_name": x.attack_name,
-                "description": x.description,
-                "ward": x.ward,
-                "conditions": [
-                    {"name": c["name"], "rounds": c["rounds"], "text": tac.CONDITIONS.get(c["name"], "")}
-                    for c in x.conditions
-                ],
-                "reachable": x.side == "enemy" and pc is not None and cmb.reachable(fight, pc, x),
-                "attacks": x.attacks,
-                "controlled": x.controlled,
-                "order": x.order,
-                "focus_id": x.focus_id,
-                "guarding": x.guarding,
-                "band": x.band,
-                "ranged": x.ranged,
-                "out": x.out,
-                "phase": x.phase,
-                "special": x.special["label"] if x.special else None,
-                "powers": [
-                    {
-                        "id": p["id"],
-                        "name": p["name"],
-                        "effect": p["effect"],
-                        "area": p.get("area", False),
-                        "summary": p.get("summary", ""),
-                        "ready": abl.can_use(p, x.resources)[0],
-                        "why": abl.can_use(p, x.resources)[1],
-                    }
-                    for p in x.powers
-                ]
-                if x.controlled == "player" and x.side == "party"
-                else [],
-                "resources": x.resources if x.controlled == "player" and x.side == "party" else {},
-                "character_id": x.character_id,
-                "auto": x.auto,
-            }
-            for x in fight.combatants
-        ],
-    }
 
 
 # ---- discovery ---------------------------------------------------------------
@@ -354,7 +288,7 @@ async def start(
             "pending_check": None,
             "combat": None,
             "suggestions": hooks,
-            "difficulty": difficulty if difficulty in cmb.DIFFICULTY else "normal",
+            "difficulty": difficulty if difficulty in DIFFICULTIES else "normal",
             "permadeath": bool(permadeath),
             "over": False,
         },
@@ -383,7 +317,7 @@ def _apply_turn(
     *,
     allow_check: bool,
     allow_combat: bool,
-) -> cmb.Combat | None:
+) -> cfight.CardFight | None:
     """Store the DM's narration and act on its requests. Returns a fight that just started."""
     data: dict[str, Any] = {}
     play["pending_check"] = None
@@ -541,30 +475,9 @@ def _new_fight(
     character: dict[str, Any],
     specs: list[dict[str, Any]],
     dice: Dice,
-) -> cmb.Combat:
-    """Roll initiative for the party and the foes; the code sets how many foes there are."""
-    if cstyle.combat_style(store) == "cards":
-        return _new_card_fight(store, play, character, specs, dice)
-    allies = [_combat_sheet(store, c) for c in _party(store, play)]
-    players = [_combat_sheet(store, c) for c in _fellows(store, character)]
-    fight = cmb.start_combat(
-        dice,
-        _combat_sheet(store, character),
-        specs,
-        allies,
-        difficulty=play.get("difficulty", "normal"),
-        players=players,
-        advance=False,  # help that's coming arrives before anyone strikes
-    )
-    friends = rep_.allies(store)
-    rng = getattr(dice, "rng", None) or random.Random()
-    if friends and fight.status == "active" and rng.random() < rep_.ALLY_ODDS:
-        sender = friends[0]
-        cmb.add_reinforcement(
-            dice, fight, f"A sworn blade of {sender['faction']}", int(character.get("level", 1))
-        )
-    cmb.advance_to_player(dice, fight)
-    return fight
+) -> cfight.CardFight:
+    """Deal the party in against the foes; the code sets how many foes there are."""
+    return _new_card_fight(store, play, character, specs, dice)
 
 
 def _new_card_fight(
@@ -605,7 +518,7 @@ def _new_card_fight(
 
 def _guards(
     store: WorldStore, play: dict[str, Any], character: dict[str, Any], dice: Dice
-) -> cmb.Combat | None:
+) -> cfight.CardFight | None:
     """In a town that loathes the player, the watch comes for them (once a day)."""
     town = shop.settlement_here(store)
     day = int((store.get_meta("clock") or {}).get("day", 1))
@@ -634,7 +547,7 @@ def _guards(
     return fight
 
 
-def _foe_roster(fight: cmb.Combat) -> str:
+def _foe_roster(fight: cfight.CardFight) -> str:
     """'3 Ash wolves (snapping jaws)', as the DM must describe them."""
     counts: dict[str, list[Any]] = {}
     for c in fight.combatants:
@@ -652,7 +565,7 @@ def _open_fight(
     store: WorldStore,
     play: dict[str, Any],
     character: dict[str, Any],
-    fight: cmb.Combat,
+    fight: cfight.CardFight,
 ) -> None:
     play["mode"] = "combat"
     play["suggestions"] = []
@@ -806,45 +719,18 @@ def settle_loot(store: WorldStore, present: set[str], dice: Dice | None = None, 
 
 
 def _log_combat(
-    store: WorldStore, play: dict[str, Any], fight: cmb.Combat, start_at: int
+    store: WorldStore, play: dict[str, Any], fight: cfight.CardFight, start_at: int
 ) -> None:
-    if cfight.is_cards(fight):
-        for entry in fight.log[start_at:]:
-            text = cfight.describe(entry)
-            if text:
-                store.add_message("combat", text, {**entry, "cards": True}, play["turn"])
-        return
     for entry in fight.log[start_at:]:
-        store.add_message("combat", cmb.describe_log_entry(entry), entry, play["turn"])
+        text = cfight.describe(entry)
+        if text:
+            store.add_message("combat", text, {**entry, "cards": True}, play["turn"])
 
 
-def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cmb.Combat) -> None:
-    """Copy hit points, resources and potions drunk from the fight back to every sheet
+def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cfight.CardFight) -> None:
+    """Copy hit points, resources and belt items used from the fight back to every sheet
     (``character`` is updated in place and saved by the caller; the others are saved here)."""
-    if cfight.is_cards(fight):
-        _sync_cards(store, character, fight)
-        return
-    for c in fight.combatants:
-        if c.side != "party" or not c.character_id:
-            continue
-        mine = c.character_id == character["id"]
-        sheet = character if mine else store.get_character(c.character_id)
-        if not sheet:
-            continue
-        sheet["hp"] = c.hp
-        if c.resources:
-            sheet["resources"] = c.resources
-        while c.potions_used > 0:
-            potion = next(
-                (i for i in sheet.get("inventory", []) if i["kind"] == "consumable"),
-                None,
-            )
-            if not potion:
-                break
-            itm.remove_item(sheet, potion["id"], 1)
-            c.potions_used -= 1
-        if not mine:
-            _save_character(store, sheet)
+    _sync_cards(store, character, fight)
 
 
 def _sync_cards(store: WorldStore, character: dict[str, Any], fight: cfight.CardFight) -> None:
@@ -971,7 +857,7 @@ async def _end_combat(
     store: WorldStore,
     play: dict[str, Any],
     character: dict[str, Any],
-    fight: cmb.Combat,
+    fight: cfight.CardFight,
     dice: Dice | None = None,
 ) -> None:
     """Settle the fight's results in code, then let the DM narrate the aftermath."""
@@ -1285,99 +1171,14 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
     return await _finish(llm, store, play, character)
 
 
-async def combat_action(
-    llm: LLMService,
-    dice: Dice,
-    store: WorldStore,
-    action: str,
-    target_id: str | None,
-    ability_id: str | None = None,
-) -> dict[str, Any]:
-    play, character = _require(store)
-    if play["mode"] != "combat" or not play.get("combat"):
-        raise PlayError("You aren't in a fight")
-    if cfight.is_cards(play["combat"]):
-        raise PlayError("This is a card fight: play your cards")
-    fight = cmb.Combat.from_dict(play["combat"])
-    _my_turn(store, fight, character)
-    before = len(fight.log)
-    round_before = fight.round
-    flee_bonus = max(
-        character["skills"].get("Athletics", 0),
-        character["skills"].get("Acrobatics", 0),
-    )
-    try:
-        cmb.player_action(
-            dice, fight, action, target_id, flee_bonus=flee_bonus, ability_id=ability_id  # type: ignore[arg-type]
-        )
-    except ValueError as exc:
-        raise PlayError(str(exc)) from exc
-    play["turn"] += 1
-    _log_combat(store, play, fight, before)
-    _sync_hp(store, character, fight)
-    play["combat"] = fight.to_dict()
-    if fight.status != "active":
-        await _end_combat(llm, store, play, character, fight, dice)
-    else:
-        await _round_line(llm, store, play, character, fight, round_before)
-    return await _finish(llm, store, play, character)
-
-
-def _my_turn(store: WorldStore, fight: cmb.Combat, character: dict[str, Any]) -> cmb.Combatant:
-    """In a fight, each hero acts on their own turn."""
-    current = fight.current
-    if current.side != "party" or current.controlled != "player":
-        raise PlayError("It isn't your turn")
-    if current.character_id and current.character_id != character["id"]:
-        raise PlayError(f"It's {current.name}'s turn")
-    current.auto = False  # they're here: they play their own hero again
-    return current
-
-
 async def combat_auto(llm: LLMService, dice: Dice, store: WorldStore, away: set[str] | None = None) -> dict[str, Any] | None:
     """Let the game play heroes whose players are away (``away``: their hero ids, played
-    until they come back), or take the current hero's turn when they ran out of time
-    (``away`` None). Returns the new view, or None if there was nothing to do."""
+    until they come back), or end the round for heroes who ran out of time (``away``
+    None). Returns the new view, or None if there was nothing to do."""
     play = get_play(store)
     if not play or play.get("mode") != "combat" or not play.get("combat"):
         return None
-    if cfight.is_cards(play["combat"]):
-        return await _cards_auto(llm, dice, store, play, away)
-    fight = cmb.Combat.from_dict(play["combat"])
-    if fight.status != "active":
-        return None
-    changed = False
-    if away is not None:
-        for c in cmb.player_heroes(fight):
-            want = c.character_id in away
-            changed |= c.auto != want
-            c.auto = want
-    current = fight.current
-    timed_out = away is None and current.side == "party" and current.controlled == "player"
-    if not timed_out and not (current.side == "party" and current.auto):
-        if changed:
-            play["combat"] = fight.to_dict()
-            store.set_meta("play", play)
-        return None
-    character = store.get_character(current.character_id or "") or store.get_character(play["character_id"])
-    if not character:
-        return None
-    before = len(fight.log)
-    round_before = fight.round
-    if timed_out:  # out of time: the hero takes the Defend action (dodge)
-        fight.log.append({"type": "timeout", "actor": current.name})
-        cmb.player_action(dice, fight, "dodge")
-    else:
-        cmb.advance_to_player(dice, fight)  # runs the away heroes' turns
-    play["turn"] += 1
-    _log_combat(store, play, fight, before)
-    _sync_hp(store, character, fight)
-    play["combat"] = fight.to_dict()
-    if fight.status != "active":
-        await _end_combat(llm, store, play, character, fight, dice)
-    else:
-        await _round_line(llm, store, play, character, fight, round_before)
-    return await _finish(llm, store, play, character)
+    return await _cards_auto(llm, dice, store, play, away)
 
 
 CARD_MOVES = ("play", "end", "flee", "surrender", "belt")
@@ -1487,7 +1288,7 @@ async def _round_line(
     store: WorldStore,
     play: dict[str, Any],
     character: dict[str, Any],
-    fight: cmb.Combat,
+    fight: cfight.CardFight,
     round_before: int,
 ) -> None:
     """With several players in a fight, the DM sums up each round in a sentence or two."""
@@ -1513,23 +1314,12 @@ def combat_order(store: WorldStore, ally_id: str, order: str, focus_id: str | No
     play, _ = _require(store)
     if play["mode"] != "combat" or not play.get("combat"):
         raise PlayError("You aren't in a fight")
-    if cfight.is_cards(play["combat"]):
-        battle = play["combat"]
-        try:
-            ally = ceng.set_order(battle, ally_id, order, focus_id)
-        except ceng.CardError as exc:
-            raise PlayError(str(exc)) from exc
-        store.set_meta("play", play)
-        store.log_event("order", {"ally": ally["id"], "order": order, "focus": focus_id})
-        return view(store)
-    fight = cmb.Combat.from_dict(play["combat"])
     try:
-        ally = cmb.set_order(fight, ally_id, order, focus_id)
-    except ValueError as exc:
+        ally = ceng.set_order(play["combat"], ally_id, order, focus_id)
+    except ceng.CardError as exc:
         raise PlayError(str(exc)) from exc
-    play["combat"] = fight.to_dict()
     store.set_meta("play", play)
-    store.log_event("order", {"ally": ally.id, "order": order, "focus": focus_id})
+    store.log_event("order", {"ally": ally["id"], "order": order, "focus": focus_id})
     return view(store)
 
 
@@ -1997,7 +1787,6 @@ def deck_info(store: WorldStore) -> dict[str, Any]:
         "camp_upgrade_left": camp and not cbuild.camp_upgrade_used(character, day),
         "prices": {"upgrade": cbuild.upgrade_price(level), "remove": cbuild.remove_price(level)},
         "gold": int(character.get("gold", 0)),
-        "style": cstyle.combat_style(store),
     }
 
 
@@ -2165,7 +1954,6 @@ def grind_view(store: WorldStore) -> dict[str, Any]:
         "away": play.get("away"),
         "away_hours": away_.MAX_HOURS,
         "party_cp": grd.party_cp(party),
-        "cards": cstyle.combat_style(store) == "cards",
         "spots": seen,
         "boss_every": grd.BOSS_EVERY,
     }
@@ -2176,8 +1964,6 @@ async def grind_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[st
     play, character = _require(store)
     if play["mode"] == "combat":
         raise PlayError(fight_busy(play))
-    if cstyle.combat_style(store) != "cards":
-        raise PlayError("Grind spots use card fights: switch this world's Fights setting to Cards")
     spot = grd.spot_at(store, _party_hex(store))
     if not spot:
         raise PlayError("There's no grind spot here")
@@ -2402,23 +2188,10 @@ async def use_item(
         )
     if character["hp"] >= character["max_hp"]:
         raise PlayError("You're already at full health")
-    in_fight = play["mode"] == "combat" and play.get("combat")
-    if in_fight and cfight.is_cards(play["combat"]):
-        raise PlayError("In a card fight, use your belt from the fight panel")
-    if in_fight:
-        fight = cmb.Combat.from_dict(play["combat"])
-        _my_turn(store, fight, character)
+    if play["mode"] == "combat" and play.get("combat"):
+        raise PlayError("In a fight, use your belt from the fight panel")
     itm.remove_item(character, item_id, 1)
     play["turn"] += 1
-    if in_fight:
-        before = len(fight.log)
-        cmb.use_item(dice, fight, item["name"], item["heal"])
-        _log_combat(store, play, fight, before)
-        _sync_hp(store, character, fight)
-        play["combat"] = fight.to_dict()
-        if fight.status != "active":
-            await _end_combat(llm, store, play, character, fight, dice)
-        return await _finish(llm, store, play, character)
     roll = dice.roll(item["heal"])
     healed = min(roll.total * hp_scale(character), character["max_hp"] - character["hp"])
     character["hp"] += healed

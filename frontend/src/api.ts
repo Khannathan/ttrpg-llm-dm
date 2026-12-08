@@ -46,7 +46,6 @@ export interface WorldSettings {
   offscreen_fall?: boolean;
   skills?: "standard" | "generated";
   skill_pace?: number;
-  combat?: "classic" | "cards";
 }
 
 export interface Overview {
@@ -570,49 +569,6 @@ export interface PlayMessage {
   data: Record<string, any>;
 }
 
-export interface Combatant {
-  id: string;
-  name: string;
-  side: "party" | "enemy";
-  hp: number;
-  max_hp: number;
-  ac: number;
-  initiative: number;
-  threat: string | null;
-  alive: boolean;
-  dodging: boolean;
-  attack_name: string;
-  description: string;
-  ward: number;
-  conditions: { name: string; rounds: number; text: string }[];
-  band: "front" | "back";
-  ranged: boolean;
-  reachable: boolean;
-  out: "" | "fled" | "surrendered";
-  phase: number;
-  special: string | null;
-  attacks: number;
-  controlled: "player" | "ai";
-  character_id?: string | null;
-  auto?: boolean;
-  order: CompanionOrder;
-  focus_id: string | null;
-  guarding: string | null;
-  powers: { id: string; name: string; effect: Power["effect"]; area: boolean; summary: string; ready: boolean; why: string }[];
-  resources: Resources;
-}
-
-export interface CombatState {
-  id: string;
-  round: number;
-  status: "active" | "victory" | "defeat" | "fled";
-  current: string | null;
-  order: string[];
-  turn_started?: number;
-  turn_seconds?: number;
-  combatants: Combatant[];
-}
-
 /** A status on someone in a card fight: stacks and what it does. */
 export interface CardStatus {
   name: string;
@@ -737,7 +693,6 @@ export interface Quest {
 export type CompanionOrder = "free" | "focus" | "hold";
 
 export type Difficulty = "story" | "normal" | "hard";
-export type CombatActionKind = "attack" | "charge" | "dodge" | "flee" | "ability";
 
 /** The world's clock: a game day per real hour, running while someone is in the world. */
 export interface WorldClock {
@@ -767,7 +722,7 @@ export interface PlayState {
     away?: AwayRun | null;
   } | null;
   character: (Character & { class_role?: string }) | null;
-  combat: CombatState | CardFightState | null;
+  combat: CardFightState | null;
   companions: Character[];
   candidate: Character | null;
   party: { hex: [number, number] } | null;
@@ -782,7 +737,6 @@ export interface PlayState {
   titles?: Title[];
   wanted?: Wanted[];
   news_count?: number;
-  combat_style?: "classic" | "cards";
   messages: PlayMessage[];
 }
 
@@ -910,7 +864,6 @@ export interface DeckInfo extends DeckView {
   camp_upgrade_left: boolean;
   prices: { upgrade: number; remove: number };
   gold: number;
-  style: "classic" | "cards";
 }
 
 export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage";
@@ -1066,7 +1019,7 @@ export const editor = {
   links: (w: string) => call<LinkIssue[]>(`/api/worlds/${w}/editor/links`),
   fix: (w: string, issueId: string, choice: number) =>
     call<LinkIssue[]>(`/api/worlds/${w}/editor/links/fix`, { method: "POST", ...json({ issue_id: issueId, choice }) }),
-  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number; combat?: "classic" | "cards" }) =>
+  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) =>
     call<WorldSettings>(`/api/worlds/${w}/settings`, { method: "PATCH", ...json(changes) }),
   exportUrl: (w: string) => `/api/worlds/${w}/export`,
   importWorld: (file: File) =>
@@ -1174,11 +1127,6 @@ export const api = {
       body: JSON.stringify({ action }),
     }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
-  combatAction: (worldId: string, action: CombatActionKind, targetId?: string, abilityId?: string) =>
-    call<PlayState>(`/api/worlds/${worldId}/play/combat`, {
-      method: "POST",
-      body: JSON.stringify({ action, target_id: targetId ?? null, ability_id: abilityId ?? null }),
-    }),
   playDeck: (worldId: string) => call<DeckInfo>(`/api/worlds/${worldId}/play/deck`),
   changeDeck: (worldId: string, action: DeckAction, opts: { card_id?: string; left_out?: string[] } = {}) =>
     call<DeckInfo>(`/api/worlds/${worldId}/play/deck`, { method: "POST", body: JSON.stringify({ action, ...opts }) }),

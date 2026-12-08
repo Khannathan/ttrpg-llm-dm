@@ -15,7 +15,6 @@ def _no_ambushes(monkeypatch):
 
 
 def _setup(client, wid, pc, dm):
-    client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"})
     friend, hers, _ = _together(client, wid, pc, dm)
     dm.turns.append(quiet_turn("Bandits swing!", start_combat=True, enemies=[FOE]))
     client.post(f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"})
@@ -75,7 +74,6 @@ def test_an_away_friend_is_played_by_the_game(game, monkeypatch):
     from app.api import play as play_api
 
     client, wid, pc, dm = game
-    client.patch(f"/api/worlds/{wid}/settings", json={"combat": "cards"})
     friend, hers, _ = _together(client, wid, pc, dm)
     real = play_api._present
     monkeypatch.setattr(play_api, "_present", lambda app, store, adv: [h for h in real(app, store, adv) if h != hers["id"]])
