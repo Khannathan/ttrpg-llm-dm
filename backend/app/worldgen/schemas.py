@@ -55,7 +55,14 @@ def Text(limit: int):  # noqa: N802 - type factory
     def _trim(v):
         if isinstance(v, str):
             v = v.strip()
-            return v if len(v) <= limit else v[: limit - 1].rstrip() + "…"
+            if len(v) <= limit:
+                return v
+            head = v[:limit]
+            # End on a full sentence when one ends in the second half of the limit.
+            end = max(head.rfind(". "), head.rfind("! "), head.rfind("? "), head.rfind(".\n"))
+            if end >= limit // 2:
+                return head[: end + 1]
+            return v[: limit - 1].rstrip() + "…"
         return v
 
     return Annotated[str, BeforeValidator(_trim)]
@@ -186,7 +193,8 @@ class CharClass(BaseModel):
     key_ability: Ability = Field(description="The ability the class relies on most")
     uses_magic: bool
     magic_source: Short = Field(
-        description="Where their power comes from; empty if no magic"
+        default="",  # models leave it out for classes without magic
+        description="Where their power comes from; empty if no magic",
     )
     resource_name: Short = Field(
         default="",
@@ -335,7 +343,7 @@ class Settlement(BaseModel):
     ruling_faction: Short = Field(description="Name of the faction in charge, or empty")
     description: Para
     notable_places: list[Short] = Field(
-        min_length=1, max_length=4, description="Inns, temples, markets..."
+        default_factory=list, max_length=4, description="Inns, temples, markets..."
     )
     main_races: list[Short] = Field(
         min_length=1, max_length=3, description="Names of races living there"
@@ -461,8 +469,17 @@ class SkillSlot(str, Enum):
 
 class WorldSkill(BaseModel):
     slot: SkillSlot = Field(description="Which standard skill this one takes the place of")
-    name: Short = Field(description="Its name in this world, one or two words, e.g. 'Sand-sifting'")
+    name: Short = Field(
+        default="",  # Gemma once wrote "text" twice instead; the standard name stands in
+        description="Its name in this world, one or two words, e.g. 'Sand-sifting'",
+    )
     text: Text(240) = Field(description="One sentence: what you do and where")
+
+    @model_validator(mode="after")
+    def _named(self) -> "WorldSkill":
+        if not self.name:
+            self.name = self.slot.value.capitalize()
+        return self
 
 
 class SkillNames(BaseModel):

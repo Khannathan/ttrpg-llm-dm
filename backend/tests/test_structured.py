@@ -356,7 +356,8 @@ async def test_native_reply_that_hits_the_limit_gets_more_room():
     await svc.aclose()
     first, second = (json.loads(c.request.content) for c in native.calls)
     assert second["max_output_tokens"] > first["max_output_tokens"]
-    assert "YOUR EARLIER REPLY" in second["input"]
+    # The broken-off reply isn't shown back (the model would copy it); it's asked afresh.
+    assert "YOUR EARLIER REPLY" not in second["input"] and "cut off" in second["input"]
 
 
 def test_answers_wrapped_like_the_schema_are_unwrapped():

@@ -12,9 +12,9 @@ from app.worldgen.schemas import Text
 
 
 class BackstoryDraft(BaseModel):
-    backstory: Text(3000) = Field(description="2-3 short paragraphs in third person")
-    appearance: Text(500) = Field(description="One or two sentences")
-    personality: Text(500) = Field(description="Traits, an ideal, a bond and a flaw, briefly")
+    backstory: Text(3000) = Field(description="2-3 short paragraphs in third person, under 250 words in all")
+    appearance: Text(1000) = Field(description="One or two sentences, under 60 words")
+    personality: Text(1000) = Field(description="Traits, an ideal, a bond and a flaw, under 80 words")
 
 
 class BackstoryRequest(BaseModel):
