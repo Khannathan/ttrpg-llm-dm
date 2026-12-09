@@ -7,6 +7,7 @@ import { Editor } from "../components/Editor";
 import { HexMap, QuestFlag, GrindMark, TERRAIN_NAMES } from "../components/HexMap";
 import { Play } from "../components/Play";
 import { Players } from "../components/Players";
+import { WorldReview } from "../components/WorldReview";
 import { useIsHost } from "../account";
 import { go } from "../router";
 import { key } from "../hex";
@@ -47,6 +48,10 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
     );
   }
   if (!world) return <div className="page muted">Opening the world…</div>;
+
+  if (world.status === "review" && !(job && (job.status === "running" || job.status === "pending"))) {
+    return <WorldReview worldId={worldId} onFinished={load} />;
+  }
 
   if (world.status !== "ready") {
     const resume = async () => {

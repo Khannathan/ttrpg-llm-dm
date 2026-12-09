@@ -48,6 +48,9 @@ class WorldSettings(BaseModel):
         "standard", description="The standard twelve skills, or names the AI writes for this world"
     )
     skill_pace: float = Field(1.0, ge=0.25, le=10.0, description="Multiplies the XP every skill action gives")
+    review_steps: bool = Field(
+        False, description="Pause after each world-building step so the player can look it over, edit or redo it"
+    )
     offscreen_fall: bool = Field(
         False, description="Towns can be destroyed and named people can die while the player is away"
     )

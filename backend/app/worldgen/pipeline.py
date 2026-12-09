@@ -34,6 +34,15 @@ from app.worldgen.settings import WorldSettings
 log = logging.getLogger(__name__)
 
 PENDING = "npcs_pending"  # settlement data: its people are written on the first visit
+MAP_BUILT = "map_built"  # meta: the map is drawn; a resume keeps it (and the player's paint)
+
+
+class PausedForReview(Exception):
+    """Raised inside ``run`` when a step waits for the player to look it over."""
+
+    def __init__(self, step: str):
+        super().__init__(step)
+        self.step = step
 
 STEPS: list[tuple[str, str]] = [
     ("overview", "Imagining the world"),
@@ -109,6 +118,7 @@ class WorldGenerator:
         cached = self.store.get_meta(f"gen:{key}")
         if cached is not None:
             return cached
+        task = prompts.with_guidance(task, self.store.get_meta(f"guide:{key.split(':')[0]}"))
         content = (
             f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task
         )
@@ -118,8 +128,19 @@ class WorldGenerator:
         ]
         result = await self.llm.generate_json("worldgen", schema, messages)
         data = result.model_dump(mode="json")
+        self._trim(key, data)
         self.store.set_meta(f"gen:{key}", data)
         return data
+
+    async def _checkpoint(self, step: str) -> None:
+        """With "Review each step" on, stop after a step until the player approves it
+        (app/worldgen/review.py). Approved steps, and every step with review off, go on."""
+        if not self.settings.review_steps:
+            return
+        if self.store.get_meta(f"approved:{step}"):
+            return
+        await self._progress(step, "done", "waiting for your review")
+        raise PausedForReview(step)
 
     async def run(self) -> None:
         s = self.settings
@@ -176,8 +197,8 @@ class WorldGenerator:
                 await self._progress(key, "running")
                 context = prompts.brief(st, include=include) if include else ""
                 st[key] = await self._llm_step(key, schema, task(), context)
-                self._trim(key)
                 await self._progress(key, "done")
+                await self._checkpoint(key)
 
             await self._progress("opening", "running")
             names = [t["name"] for t in st["settlements"]["settlements"]]
@@ -190,47 +211,55 @@ class WorldGenerator:
                 ),
             )
             await self._progress("opening", "done")
+            await self._checkpoint("opening")
 
             # Only the starting town's people now; every other town's are written on the
             # party's first visit (app/worldgen/people.py).
             await self._progress("npcs", "running")
             st["npcs"] = await self._npcs()
             await self._progress("npcs", "done")
+            await self._checkpoint("npcs")
 
             await self._progress("materials", "running")
             await name_materials(self.llm, self.store, s, st)
             await self._progress("materials", "done")
+            await self._checkpoint("materials")
 
             await self._progress("map", "running")
-            ids = self.assemble()
-            self.build_map(ids)
+            if not self.store.get_meta(MAP_BUILT):
+                ids = self.assemble()
+                self.build_map(ids)
             await self._progress("map", "done")
+            await self._checkpoint("map")
 
             await self._progress("grind", "running")
             await name_grind_spots(self.llm, self.store, s, st)
             await self._progress("grind", "done")
+            await self._checkpoint("grind")
 
             await self._progress("codex", "running")
-            self.build_codex(ids)
+            self.build_codex({})
             await self._progress("codex", "done")
+        except PausedForReview as paused:
+            self.store.set_meta("status", "review")
+            self.store.set_meta("review", {"step": paused.step})
+            self.store.set_meta("error", None)
+            return
         except Exception as exc:
             self.store.set_meta("status", "failed")
             self.store.set_meta("error", str(exc))
             raise
         self.store.set_meta("status", "ready")
+        self.store.set_meta("review", None)
         self.store.set_meta("error", None)
         self.store.set_meta("generation_seconds", round(time.time() - started, 1))
         self.store.log_event("world_created", {"seed": self.seed})
 
-    def _trim(self, key: str) -> None:
-        """Drop extras if the model made more than asked (fewer is accepted)."""
-        limits = {"races": "races", "classes": "classes", "regions": "regions", "factions": "factions",
-                  "settlements": "settlements", "points": "points"}  # fmt: skip
-        if key in limits:
-            list_key = key
-            self.state[key][list_key] = self.state[key][list_key][
-                : self.settings.counts[limits[key]]
-            ]
+    def _trim(self, key: str, data: dict[str, Any]) -> None:
+        """Drop extras if the model made more than asked (fewer is accepted). Only fresh
+        replies are trimmed, so entries the player adds at a review stay."""
+        if key in ("races", "classes", "regions", "factions", "settlements", "points"):
+            data[key] = data[key][: self.settings.counts[key]]
 
     def _start_town(self) -> dict[str, Any]:
         towns = self.state["settlements"]["settlements"]
@@ -471,6 +500,7 @@ class WorldGenerator:
         )
         store.set_meta("party", {"hex": list(start)})
         store.set_meta("revealed", initial_reveal(hexmap, start))
+        store.set_meta(MAP_BUILT, True)
 
     def build_codex(self, ids: dict[str, dict[str, str]]) -> None:
         from app.worldgen.codex import build_codex
@@ -488,6 +518,7 @@ async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSett
         if cached is not None:
             return cached
         brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
+        task = prompts.with_guidance(task, store.get_meta("guide:materials"))
         messages = [
             {"role": "system", "content": prompts.system_prompt(settings)},
             {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{task}"},
@@ -519,7 +550,7 @@ async def name_grind_spots(
         brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
         messages = [
             {"role": "system", "content": prompts.system_prompt(settings)},
-            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{prompts.grind_task(spots)}"},
+            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{prompts.with_guidance(prompts.grind_task(spots), store.get_meta('guide:grind'))}"},
         ]
         with llm_job("names"):
             cached = (await llm.generate_json("worldgen", schemas.GrindNames, messages)).model_dump(mode="json")

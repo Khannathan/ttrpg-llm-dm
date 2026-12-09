@@ -21,6 +21,7 @@ const DEFAULTS: WorldSettings = {
   offscreen_fall: false,
   skills: "standard",
   skill_pace: 1,
+  review_steps: true,
 };
 
 const EXAMPLES = [
@@ -180,6 +181,14 @@ export function CreateWorld() {
               />
             </fieldset>
 
+            <label className="check-row">
+              <input type="checkbox" checked={!!s.review_steps} onChange={(e) => set("review_steps", e.target.checked)} />
+              <span>
+                <strong>Review each step.</strong> Creation pauses after each step so you can look it over, edit it, have parts rewritten or
+                redo it before going on. Turn it off to let the whole world build on its own.
+              </span>
+            </label>
+
             <details className="more">
               <summary>More options</summary>
               <div className="form">
@@ -297,6 +306,7 @@ export function CreateWorld() {
                 </>
               )}
               {generating && <p className="muted">You can leave this page; the world keeps building and you'll find it under Your worlds.</p>}
+              {generating && s.review_steps && <p className="muted">It will stop after the first step for you to review.</p>}
             </>
           ) : (
             <>

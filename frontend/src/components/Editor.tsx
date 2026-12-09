@@ -579,7 +579,7 @@ function HistoryList({ worldId, items, onUndone }: { worldId: string; items: Edi
 type Tool = "terrain" | "region" | "move" | "add" | "road";
 const PAINTABLE = Object.keys(TERRAIN_NAMES);
 
-function MapEditor({ worldId, entities, onChanged }: { worldId: string; entities: Entity[]; onChanged: () => void }) {
+export function MapEditor({ worldId, entities, onChanged }: { worldId: string; entities: Entity[]; onChanged: () => void }) {
   const [map, setMap] = useState<WorldMap | null>(null);
   const [tool, setTool] = useState<Tool>("terrain");
   const [terrain, setTerrain] = useState("forest");

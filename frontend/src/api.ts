@@ -24,7 +24,7 @@ export interface WorldSummary {
   id: string;
   name: string;
   tagline: string;
-  status: "generating" | "ready" | "failed" | "unknown";
+  status: "generating" | "review" | "ready" | "failed" | "unknown";
   created_at: number | null;
 }
 
@@ -46,6 +46,7 @@ export interface WorldSettings {
   offscreen_fall?: boolean;
   skills?: "standard" | "generated";
   skill_pace?: number;
+  review_steps?: boolean;
 }
 
 export interface Overview {
@@ -987,6 +988,68 @@ export const abilityBook = {
     call<AbilityBook>(bookUrl(w, classId), { method: "PUT", ...json({ abilities }) }),
   draft: (w: string, classId: string, guidance: string) =>
     call<{ abilities: BookAbility[] }>(bookUrl(w, classId) + "/draft", { method: "POST", ...json({ guidance }) }),
+};
+
+// ---- reviewing world creation step by step ------------------------------------------
+
+export type JsonSchema = {
+  type?: string;
+  enum?: string[];
+  $ref?: string;
+  anyOf?: JsonSchema[];
+  items?: JsonSchema;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  description?: string;
+  title?: string;
+  minimum?: number;
+  maximum?: number;
+  minItems?: number;
+  maxItems?: number;
+  $defs?: Record<string, JsonSchema>;
+};
+
+export interface ReviewPart {
+  key: string;
+  label: string;
+  data: Record<string, unknown>;
+  list: string | null;
+  can_add: boolean;
+  min_items: number;
+  schema: JsonSchema;
+}
+
+export interface ReviewState {
+  step: string;
+  label: string;
+  index: number;
+  total: number;
+  steps: { key: string; label: string; state: "done" | "current" | "later" }[];
+  parts: ReviewPart[];
+  map: boolean;
+  guidance: string;
+  reviewing: boolean;
+}
+
+export const review = {
+  get: (w: string) => call<ReviewState>(`/api/worlds/${w}/review`),
+  save: (w: string, part: string, data: Record<string, unknown>) =>
+    call<ReviewState>(`/api/worlds/${w}/review/parts/${encodeURIComponent(part)}`, { method: "PUT", ...json({ data }) }),
+  remove: (w: string, part: string, index: number) =>
+    call<ReviewState>(`/api/worlds/${w}/review/parts/${encodeURIComponent(part)}/${index}`, { method: "DELETE" }),
+  rewrite: (w: string, part: string, indices: number[], instructions: string) =>
+    call<{ job_id: string }>(`/api/worlds/${w}/review/parts/${encodeURIComponent(part)}/rewrite`, {
+      method: "POST",
+      ...json({ indices, instructions }),
+    }),
+  add: (w: string, part: string, description: string) =>
+    call<{ job_id: string }>(`/api/worlds/${w}/review/parts/${encodeURIComponent(part)}/add`, { method: "POST", ...json({ description }) }),
+  redo: (w: string, instructions: string) => call<{ job_id: string }>(`/api/worlds/${w}/review/redo`, { method: "POST", ...json({ instructions }) }),
+  back: (w: string, step: string, redo_later: boolean) =>
+    call<ReviewState>(`/api/worlds/${w}/review/back`, { method: "POST", ...json({ step, redo_later }) }),
+  rerollMap: (w: string) => call<ReviewState>(`/api/worlds/${w}/review/reroll-map`, { method: "POST" }),
+  go: (w: string, stop_reviewing = false) =>
+    call<{ job_id: string }>(`/api/worlds/${w}/review/continue`, { method: "POST", ...json({ stop_reviewing }) }),
 };
 
 export const editor = {

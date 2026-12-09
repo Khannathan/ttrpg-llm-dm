@@ -16,6 +16,17 @@ from app.llm.client import LLMError
 router = APIRouter(prefix="/api", tags=["editor"])
 
 
+def _map_ready(request: Request, world_id: str):
+    """A finished world, or one being reviewed at its map step (the map preview paints too)."""
+    from app.api.worlds import _open
+    from app.worldgen import review
+
+    store = _open(request, world_id)
+    if review.current(store) == "map" and not _state(request).jobs.active_for(world_id):
+        return store
+    return _ready(request, world_id)
+
+
 def _do(fn):
     try:
         return fn()
@@ -112,31 +123,31 @@ def undo(world_id: str, edit_id: int, request: Request) -> dict[str, Any]:
 
 @router.post("/worlds/{world_id}/editor/map/paint")
 def paint(world_id: str, body: PaintBody, request: Request) -> dict[str, Any]:
-    store = _ready(request, world_id)
+    store = _map_ready(request, world_id)
     return _do(lambda: mapedit.paint(store, list(body.hex), body.brush, body.terrain, body.region_id))
 
 
 @router.post("/worlds/{world_id}/editor/map/move")
 def move(world_id: str, body: MoveBody, request: Request) -> dict[str, Any]:
-    store = _ready(request, world_id)
+    store = _map_ready(request, world_id)
     return _do(lambda: mapedit.move_place(store, body.entity_id, list(body.hex)))
 
 
 @router.post("/worlds/{world_id}/editor/map/place", status_code=201)
 def place(world_id: str, body: PlaceBody, request: Request) -> dict[str, Any]:
-    store = _ready(request, world_id)
+    store = _map_ready(request, world_id)
     return _do(lambda: mapedit.add_place(store, body.kind, body.name, list(body.hex), body.place_kind))
 
 
 @router.post("/worlds/{world_id}/editor/map/roads")
 def add_road(world_id: str, body: RoadBody, request: Request) -> dict[str, Any]:
-    store = _ready(request, world_id)
+    store = _map_ready(request, world_id)
     return _do(lambda: mapedit.add_road(store, body.from_id, body.to_id))
 
 
 @router.delete("/worlds/{world_id}/editor/map/roads/{index}")
 def remove_road(world_id: str, index: int, request: Request) -> dict[str, Any]:
-    store = _ready(request, world_id)
+    store = _map_ready(request, world_id)
     return _do(lambda: mapedit.remove_road(store, index))
 
 
