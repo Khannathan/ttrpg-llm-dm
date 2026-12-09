@@ -21,6 +21,7 @@ export const CATEGORY_NAMES: Record<string, string> = {
   status: "Statuses",
   flora: "Plants",
   fauna: "Animals",
+  boss: "Great foes",
   player: "Your notes",
 };
 const CATEGORY_ORDER = Object.keys(CATEGORY_NAMES);

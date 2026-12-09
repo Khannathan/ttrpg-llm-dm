@@ -19,7 +19,7 @@ from app.worldgen.schemas import Short, Text
 # Categories a player can file entries under (the generated ones plus their own notes).
 CATEGORIES = [
     "world", "history", "legend", "deity", "race", "class", "region", "faction",
-    "settlement", "location", "npc", "rumor", "item", "status", "flora", "fauna", "player",
+    "settlement", "location", "npc", "rumor", "item", "status", "flora", "fauna", "boss", "player",
 ]  # fmt: skip
 
 CONTEXT_CHARS = 5000

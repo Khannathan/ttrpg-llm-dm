@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from app.play import bosses
 from app.play import grind as grind_spots
 from app.play.quests import markers as quest_markers
 from app.jobs import Job
@@ -153,6 +154,7 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
             {k: g[k] for k in ("id", "name", "hex", "level", "recommended", "offline", "hardest")}
             for g in grind_spots.visible(store, revealed or [])
         ],
+        "bosses": [bosses.marker(b) for b in bosses.visible(store, revealed or [])],
     }
 
 

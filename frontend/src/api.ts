@@ -127,6 +127,26 @@ export interface WorldMap {
   revealed: [number, number][];
   quests?: QuestMarker[];
   grind?: GrindMarker[];
+  bosses?: BossMarker[];
+}
+
+/** A great foe's lair on the map (one the party has seen): a region boss or a world boss. */
+export interface BossMarker {
+  id: string;
+  name: string;
+  title: string;
+  hex: [number, number];
+  level: number;
+  recommended: number;
+  world: boolean;
+  alive: boolean;
+  /** When an empty lair gets a new boss (unix seconds), or null. */
+  back_at: number | null;
+}
+
+export interface Lair extends BossMarker {
+  description: string;
+  region: string;
 }
 
 /** A grind spot on the map (one the party has seen). */
@@ -159,6 +179,8 @@ export interface GrindSpot extends GrindMarker {
 
 export interface GrindView {
   here: GrindSpot | null;
+  /** The great foe whose lair the party stands in. */
+  lair: Lair | null;
   run: { streak: number; won: number; well: boolean; next_boss: boolean; to_boss: number } | null;
   party_cp: number | null;
   spots: GrindSpot[];
@@ -1308,6 +1330,7 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  bossFight: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/boss/fight`, { method: "POST" }),
   grindWell: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/well`, { method: "POST" }),
   shortRest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/short-rest`, { method: "POST" }),
   passTime: (worldId: string, days: number) =>

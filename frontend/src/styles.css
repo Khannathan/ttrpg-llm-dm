@@ -3844,3 +3844,16 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .facts .upkeep { cursor: help; }
 .facts .upkeep.gain { color: #a9d0c2; }
 .facts .upkeep.loss { color: #e0a0a8; }
+
+/* A great foe's lair (world bosses: app/play/bosses.py) */
+.grind-here.lair {
+  border-color: #7a2e24;
+}
+.grind-here.lair-world {
+  border-color: #c9a646;
+  box-shadow: 0 0 0 1px #7a2e24 inset;
+}
+.lair-title {
+  font-weight: normal;
+  font-style: italic;
+}

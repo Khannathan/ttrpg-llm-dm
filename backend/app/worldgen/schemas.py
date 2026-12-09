@@ -508,6 +508,19 @@ class GrindNames(BaseModel):
     spots: list[GrindName] = Field(description="One per spot listed, in the same order")
 
 
+class BossName(BaseModel):
+    name: Short = Field(description="The boss's name, 1-4 words, e.g. 'Grandmother Rot' or 'Vael the Unburied'")
+    title: Short = Field(description="Its title, 2-5 words, e.g. 'Queen of the Sunken Wood'")
+    description: Short = Field(description="One or two sentences: what it is and what its lair is like")
+    attack_name: Short = Field(description="Its signature attack, e.g. 'a tide of black water'")
+
+
+class BossNames(BaseModel):
+    """The great foes in their lairs: one per region, then the world bosses."""
+
+    bosses: list[BossName] = Field(description="One per boss listed, in the same order")
+
+
 # ---- invented statuses (app/worldgen/statuses.py; the kit is app/play/cards/statuses.py) ----
 
 

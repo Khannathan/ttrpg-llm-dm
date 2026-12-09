@@ -108,6 +108,27 @@ export function GrindMark({ x, y, size, hardest }: { x: number; y: number; size:
   );
 }
 
+/** A horned skull: a great foe's lair. Red-gold for a world boss, grey when the lair is empty. */
+export function BossMark({ x, y, size, world, alive }: { x: number; y: number; size: number; world: boolean; alive: boolean }) {
+  const r = size / 2;
+  const ink = alive ? (world ? "#e0b84a" : "#ece6d6") : "#8a8478";
+  return (
+    <g className="boss-mark" pointerEvents="none" opacity={alive ? 1 : 0.6}>
+      <path
+        d={`M${x - r * 0.9},${y - r * 1.1} Q${x - r * 0.7},${y - r * 0.3} ${x - r * 0.4},${y - r * 0.4} M${x + r * 0.9},${y - r * 1.1} Q${x + r * 0.7},${y - r * 0.3} ${x + r * 0.4},${y - r * 0.4}`}
+        stroke={ink}
+        strokeWidth={size * 0.1}
+        fill="none"
+        strokeLinecap="round"
+      />
+      <circle cx={x} cy={y} r={r * 0.75} fill={world ? "#5a1414" : "#2a2417"} stroke={ink} strokeWidth={size * 0.08} />
+      <circle cx={x - r * 0.28} cy={y - r * 0.05} r={r * 0.16} fill={ink} />
+      <circle cx={x + r * 0.28} cy={y - r * 0.05} r={r * 0.16} fill={ink} />
+      <path d={`M${x - r * 0.25},${y + r * 0.4} H${x + r * 0.25}`} stroke={ink} strokeWidth={size * 0.07} />
+    </g>
+  );
+}
+
 /** One flag per hex: filled if any quest there is under way. */
 function questFlags(map: WorldMap): { hex: [number, number]; active: boolean }[] {
   const byHex = new Map<string, { hex: [number, number]; active: boolean }>();
@@ -503,6 +524,16 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus, others,
               <g key={g.id}>
                 <title>{`${g.name}: grind spot, level ${g.level}, recommended card power ${g.recommended}`}</title>
                 <GrindMark x={cx - HEX_SIZE * 0.3} y={cy - HEX_SIZE * 0.3} size={HEX_SIZE * 0.55} hardest={g.hardest} />
+              </g>
+            );
+          })}
+          {(map.bosses ?? []).map((b) => {
+            const [cx, cy] = hexCenter(...b.hex);
+            const what = b.world ? "world boss" : "region boss";
+            return (
+              <g key={b.id}>
+                <title>{`${b.name}, ${b.title}: ${what}, level ${b.level}${b.alive ? "" : " (the lair stands empty for now)"}`}</title>
+                <BossMark x={cx} y={cy + HEX_SIZE * 0.05} size={HEX_SIZE * (b.world ? 0.75 : 0.6)} world={b.world} alive={b.alive} />
               </g>
             );
           })}

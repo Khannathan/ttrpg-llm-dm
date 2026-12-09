@@ -600,6 +600,14 @@ async def grind_fight(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, lambda: session.grind_fight(llm, dice, store), store)
 
 
+@router.post("/boss/fight")
+async def boss_fight(world_id: str, request: Request) -> dict[str, Any]:
+    """Challenge the great foe whose lair the party stands in."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.boss_fight(llm, dice, store), store, "Before the boss")
+
+
 @router.post("/grind/well")
 async def grind_well(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

@@ -2,7 +2,7 @@
 // card fights there with no DM; every fifth in a row is the spot's boss, and beating it
 // fills the well, a short rest that doesn't count against the day's two.
 import { useEffect, useState } from "react";
-import { api, type AwayRun, type GrindSpot, type GrindView, type PlayState } from "../api";
+import { api, type AwayRun, type GrindSpot, type GrindView, type Lair, type PlayState } from "../api";
 
 type Run = (label: string, fn: () => Promise<PlayState>) => Promise<boolean>;
 
@@ -72,6 +72,10 @@ export function GrindPanel({
     api.grind(worldId).then(setView).catch(() => undefined);
   };
 
+  const challenge = async () => {
+    if (await onRun("Into the lair…", () => api.bossFight(worldId))) onClose();
+  };
+
   const here = view?.here ?? null;
   const run = view?.run ?? null;
   const others = (view?.spots ?? []).filter((s) => s.id !== here?.id);
@@ -121,7 +125,8 @@ export function GrindPanel({
           <AwaySection view={view} here={here} busy={busy} inFight={inFight} onLeave={leave} onCallBack={callBack} />
         </section>
       )}
-      {view && !here && <p className="muted">There's no grind spot on this tile. Travel to one you've seen on the map.</p>}
+      {view?.lair && <LairSection lair={view.lair} cp={view.party_cp} busy={busy} inFight={inFight} onFight={challenge} />}
+      {view && !here && !view.lair && <p className="muted">There's no grind spot on this tile. Travel to one you've seen on the map.</p>}
       {view && others.length > 0 && (
         <section>
           <h3>Spots you've seen</h3>
@@ -137,6 +142,52 @@ export function GrindPanel({
         </section>
       )}
     </div>
+  );
+}
+
+/** The great foe whose lair the party stands in: a big fight, no DM, a trophy for everyone. */
+function LairSection({
+  lair,
+  cp,
+  busy,
+  inFight,
+  onFight,
+}: {
+  lair: Lair;
+  cp: number | null;
+  busy: string | null;
+  inFight: boolean;
+  onFight: () => void;
+}) {
+  const verdict = cpVerdict(cp, { recommended: lair.recommended, offline: Infinity });
+  const back = lair.back_at ? Math.max(1, Math.round((lair.back_at * 1000 - Date.now()) / 3_600_000)) : 0;
+  return (
+    <section className={`grind-here lair${lair.world ? " lair-world" : ""}`}>
+      <h3>
+        {lair.name}, <span className="lair-title">{lair.title}</span>
+      </h3>
+      <p className="muted">{lair.world ? "A world boss" : `The great foe of ${lair.region}`}</p>
+      <p>{lair.description}</p>
+      <p className="grind-meta">
+        Level {lair.level} · recommended card power <strong>{lair.recommended}</strong> per hero ·{" "}
+        {lair.world ? "six" : "three"} times a boss's HP · every hero takes a trophy of {lair.world ? "epic" : "rare"} quality
+        or better
+      </p>
+      {verdict.word && (
+        <p className={`grind-verdict ${verdict.cls}`}>
+          Your party's card power is {cp}: {verdict.word}.
+        </p>
+      )}
+      {lair.alive ? (
+        <div className="begin-row">
+          <button className="btn btn-primary" disabled={!!busy || inFight} onClick={onFight}>
+            Challenge {lair.name}
+          </button>
+        </div>
+      ) : (
+        <p className="muted">The lair stands empty. In about {back} hours something new will claim it.</p>
+      )}
+    </section>
   );
 }
 
