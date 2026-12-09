@@ -140,7 +140,6 @@ export interface GrindView {
   here: GrindSpot | null;
   run: { streak: number; won: number; well: boolean; next_boss: boolean; to_boss: number } | null;
   party_cp: number | null;
-  cards: boolean;
   spots: GrindSpot[];
   boss_every: number;
   away: AwayRun | null;
