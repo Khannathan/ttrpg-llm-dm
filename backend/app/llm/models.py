@@ -47,9 +47,11 @@ def resolve_model_key(wanted: str, available: list[str]) -> str | None:
 
 
 class ModelManager:
-    def __init__(self, client: LMStudioClient, manage: bool = True):
+    def __init__(self, client: LMStudioClient, manage: bool = True, keep_others: bool = False):
         self.client = client
         self.manage = manage
+        # Two machines: each model has its own hardware, so loading one never unloads the other.
+        self.keep_others = keep_others
         self._lock = asyncio.Lock()
         self._supported: bool | None = None
 
@@ -75,7 +77,7 @@ class ModelManager:
             target: dict[str, Any] = next(m for m in llms if m["key"] == key)
             # Free VRAM first: unload every other loaded LLM.
             for m in llms:
-                if m["key"] == key:
+                if m["key"] == key or self.keep_others:
                     continue
                 for inst in m.get("loaded_instances") or []:
                     await self.client.unload_model(inst["id"])

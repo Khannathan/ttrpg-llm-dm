@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel, Field, model_validator
 
 from app.domain import ClampedInt
-from app.llm.structured import LLMService
+from app.llm.structured import LLMService, side_role
 from app.rules.character import ABILITIES, SKILLS
 from app.rules.items import BASES, describe_stats
 from app.storage.world_store import WorldStore
@@ -793,11 +793,12 @@ async def maybe_summarize(llm: LLMService, store: WorldStore) -> bool:
             "involved, promises, debts, enemies made, clues and unfinished business. Don't repeat the journal.",
         },
     ]
-    result = await llm.generate_json("dm", StorySummary, messages, temperature=0.3)
+    role = side_role(llm)  # with two machines the world model keeps the journal, freeing the DM
+    result = await llm.generate_json(role, StorySummary, messages, temperature=0.3)
     text = "\n".join(x for x in ((summary.get("text") or "").strip(), result.summary.strip()) if x)
     if len(text) > NOTES_LIMIT:
         condensed = await llm.generate_json(
-            "dm",
+            role,
             StorySummary,
             [
                 {"role": "system", "content": system},

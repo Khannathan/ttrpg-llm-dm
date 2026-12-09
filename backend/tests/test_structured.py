@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -500,3 +501,48 @@ async def test_warming_without_the_load_endpoint_sends_one_token():
     assert await svc.warm("dm") == "ready"
     await svc.aclose()
     assert json.loads(chat.calls[0].request.content)["max_tokens"] == 1
+
+
+@respx.mock
+async def test_two_machines_keeps_the_other_model_loaded():
+    respx.get(f"{BASE}/api/v1/models").mock(
+        return_value=httpx.Response(
+            200, json=models_payload({"google/gemma-4-26b-a4b": True, "google/gemma-4-12b": False})
+        )
+    )
+    unload = respx.post(f"{BASE}/api/v1/models/unload").mock(return_value=httpx.Response(200, json={}))
+    load = respx.post(f"{BASE}/api/v1/models/load").mock(
+        return_value=httpx.Response(200, json={"instance_id": "google/gemma-4-12b", "status": "loaded"})
+    )
+    respx.post(f"{BASE}/v1/chat/completions").mock(return_value=chat_reply("Welcome, traveler."))
+    svc = LMStudioService(settings(two_machines=True))
+    await svc.generate_text("dm", [{"role": "user", "content": "hi"}])
+    await svc.aclose()
+    assert load.called and not unload.called
+
+
+async def test_two_machines_lets_both_models_work_at_once():
+    svc = LMStudioService(settings(two_machines=True))
+    one = LMStudioService(settings())
+    assert svc.gate("dm") is not svc.gate("worldgen")
+    assert one.gate("dm") is one.gate("worldgen")
+    async with svc.gate("worldgen").use("google/gemma-4-26b-a4b"):
+        # World building holds its machine; the DM is not kept waiting.
+        await asyncio.wait_for(_enter(svc.gate("dm"), "google/gemma-4-12b"), 0.5)
+        assert svc.busy()
+    assert not svc.busy()
+    await svc.aclose()
+    await one.aclose()
+
+
+async def _enter(gate, model):
+    async with gate.use(model):
+        return True
+
+
+def test_background_writing_goes_to_the_world_model_only_with_two_machines():
+    from app.llm.structured import side_role
+
+    assert side_role(LMStudioService(settings())) == "dm"
+    assert side_role(LMStudioService(settings(two_machines=True))) == "worldgen"
+    assert side_role(object()) == "dm"  # the test model

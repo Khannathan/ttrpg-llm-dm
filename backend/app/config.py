@@ -44,6 +44,11 @@ class LLMSettings(BaseModel):
     # With 8 GB of VRAM only one model fits, so the app unloads the other model before
     # loading the one a task needs. Turn off to let LM Studio manage loading itself.
     manage_models: bool = True
+    # Two machines (LM Studio's LM Link, or two GPUs): the world model and the DM model each
+    # have their own hardware, so neither is ever unloaded for the other and both answer at
+    # the same time. World building, the editor, pictures, new towns' people and the
+    # campaign journal then go to the world model while the DM keeps playing.
+    two_machines: bool = False
     request_timeout_s: float = Field(900.0, ge=10)
     max_retries: int = Field(3, ge=1, le=10)
     worldgen: ModelProfile = ModelProfile(
