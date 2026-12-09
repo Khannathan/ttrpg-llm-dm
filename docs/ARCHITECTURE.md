@@ -76,6 +76,11 @@ rendered with a tiny markdown renderer that builds React elements, never raw HTM
   LM Studio builds without those endpoints fall back to LM Studio's own just-in-time
   loading. `manage_models: false` in settings turns swapping off.
 - One GPU means one generation at a time: the service holds a lock around each call.
+- **Two machines** (`two_machines`, for LM Studio's LM Link or two GPUs): each role gets
+  its own queue (`LMStudioService.gate`), loading a model never unloads the other, and
+  the two models answer at the same time. Background work goes to the world model
+  (`side_role`): the campaign journal, and card pictures as soon as the world model is
+  free, so world creation and the editor never hold up play.
 - **Thinking.** Each model profile has `reasoning` (`off` by default). Anything but
   `auto` sends the request to LM Studio's native `/api/v1/chat`, which takes `reasoning`
   (the OpenAI-compatible endpoint ignores thinking switches). That endpoint has no

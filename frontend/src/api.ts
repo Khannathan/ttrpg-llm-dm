@@ -773,6 +773,7 @@ export interface AppSettings {
     base_url: string;
     api_token: string | null;
     manage_models: boolean;
+    two_machines?: boolean;
     request_timeout_s: number;
     max_retries: number;
     worldgen: ModelProfile;

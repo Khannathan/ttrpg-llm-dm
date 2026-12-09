@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from app.art import frame, gallery, library
 from app.llm.client import LLMError
-from app.llm.structured import job
+from app.llm.structured import job, two_machines
 
 log = logging.getLogger(__name__)
 
@@ -107,8 +107,17 @@ class ArtWorker:
 
     def quiet(self, role: str, now: float) -> bool:
         llm = self.app.llm
+        if two_machines(llm):
+            # The drawing model has its own machine: draw whenever it has nothing else to
+            # do, and still wait a little after world building asked it something.
+            gate = llm.gate(role) if hasattr(llm, "gate") else None
+            if gate is not None and gate.locked():
+                return False
+            used = (getattr(llm, "last_used_by", None) or {}).get(role, 0.0)
+            return role == "dm" or now - float(used) >= QUIET_S
+        busy = getattr(llm, "busy", None)
         gate = getattr(llm, "_gpu", None)
-        if gate is not None and gate.locked():
+        if (busy() if busy else gate is not None and gate.locked()):
             return False
         if role == "dm":
             return True

@@ -56,6 +56,21 @@ def job_of(role: str) -> str:
     return LLM_JOB.get() or ("worldgen" if role == "worldgen" else "play")
 
 
+def two_machines(llm: Any) -> bool:
+    """Whether the world model and the DM model run on hardware of their own."""
+    flag = getattr(llm, "two_machines", None)
+    if flag is None:
+        flag = getattr(getattr(llm, "settings", None), "two_machines", False)
+    return bool(flag)
+
+
+def side_role(llm: Any) -> Role:
+    """Who writes background work nobody is waiting on (a new town's people, the journal):
+    the world model when it has a machine of its own, so the DM is free for the next turn;
+    otherwise the DM model, which is already loaded."""
+    return "worldgen" if two_machines(llm) else "dm"
+
+
 class StructuredOutputError(LLMError):
     """The model never produced JSON that matched the schema."""
 
@@ -475,14 +490,31 @@ class LMStudioService:
     ):
         self.settings = settings
         self.client = client or LMStudioClient(settings)
-        self.models = ModelManager(self.client, manage=settings.manage_models)
+        self.models = ModelManager(
+            self.client, manage=settings.manage_models, keep_others=settings.two_machines
+        )
         self.replies = reply_log or ReplyLog()
         # Roles whose reasoning setting LM Studio refused; they fall back to "auto".
         self._native_refused: set[str] = set()
         # One GPU: up to ``parallel`` generations at once on the loaded model, first come first served.
+        # Two machines: each role gets its own queue, so the models never wait for each other.
         self._gpu = GpuGate(settings.parallel)
+        self._gates: dict[str, GpuGate] = (
+            {"worldgen": GpuGate(settings.parallel), "dm": GpuGate(settings.parallel)}
+            if settings.two_machines
+            else {}
+        )
         self._loading = asyncio.Lock()
         self.last_used = 0.0  # when anything but art last asked the model
+        self.last_used_by: dict[str, float] = {}  # the same, per role
+
+    def gate(self, role: Role) -> GpuGate:
+        """The queue a role's requests wait in: one shared queue, or one per machine."""
+        return self._gates.get(role, self._gpu)
+
+    def busy(self) -> bool:
+        """Is any model working or has anything waiting?"""
+        return any(g.locked() for g in (self._gpu, *self._gates.values()))
 
     def profile(self, role: Role) -> ModelProfile:
         """The role's model, with the thinking its current job asks for."""
@@ -527,7 +559,8 @@ class LMStudioService:
         constrains the answer to ``json_schema`` itself."""
         profile = self.profile(role)
         if job_of(role) != "art":
-            self.last_used = time.time()  # the art worker waits for the model to go quiet
+            self.last_used = time.time()
+            self.last_used_by[role] = self.last_used  # the art worker waits for the model to go quiet
         if self._native(role):
             try:
                 return await self.client.native_chat(
@@ -564,10 +597,10 @@ class LMStudioService:
         Returns "ready", or "busy" when another generation holds the GPU (it will be
         loaded when that finishes and the turn needs it).
         """
-        if self._gpu.locked():
+        if self.gate(role).locked():
             return "busy"
         profile = self.profile(role)
-        async with self._gpu.use(profile.model):
+        async with self.gate(role).use(profile.model):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
             if not self.models.manage or self.models._supported is False:
@@ -588,7 +621,7 @@ class LMStudioService:
         temperature: float | None = None,
     ) -> str:
         profile = self.profile(role)
-        async with self._gpu.use(profile.model):
+        async with self.gate(role).use(profile.model):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
             reply = await self._chat(
@@ -649,7 +682,7 @@ class LMStudioService:
         use_format = True
         max_tokens = profile.max_tokens
         problems: list[str] = []
-        async with self._gpu.use(profile.model):
+        async with self.gate(role).use(profile.model):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
             for attempt in range(1, self.settings.max_retries + 1):

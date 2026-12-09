@@ -163,8 +163,21 @@ export function Settings() {
             onChange={(p) => setLlm({ dm: p })}
           />
           <label className="choice-line">
-            <input type="checkbox" checked={llm.manage_models} onChange={(e) => setLlm({ manage_models: e.target.checked })} /> Load and unload
-            models automatically, so only one uses video memory at a time
+            <input type="checkbox" checked={llm.two_machines ?? false} onChange={(e) => setLlm({ two_machines: e.target.checked })} /> Two
+            machines: the two models run on separate hardware (LM Studio's LM Link, or two graphics cards)
+          </label>
+          {llm.two_machines ? (
+            <p className="hint">
+              Both models stay loaded and answer at the same time. World creation, the world editor and card pictures use the world model
+              without holding up anyone's adventure, and the campaign journal is written by the world model so the DM is free for the next
+              turn.
+            </p>
+          ) : null}
+          <label className="choice-line">
+            <input type="checkbox" checked={llm.manage_models} onChange={(e) => setLlm({ manage_models: e.target.checked })} />{" "}
+            {llm.two_machines
+              ? "Load models automatically when they're needed (neither is unloaded for the other)"
+              : "Load and unload models automatically, so only one uses video memory at a time"}
           </label>
           <ParallelField value={llm.parallel ?? 1} onChange={(n) => setLlm({ parallel: n })} />
           <ThinkingFields

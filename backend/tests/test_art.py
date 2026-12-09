@@ -201,3 +201,22 @@ def test_the_art_bench_keeps_the_better_setting(game, n):
     assert [x["thinking"] for x in out["results"]] == ["off", "low"]
     assert all(x["passed"] + x["failed"] == n for x in out["results"])
     assert client.get("/api/settings").json()["llm"]["thinking"]["art"] == out["chosen"]
+
+
+def test_with_two_machines_the_world_model_draws_while_the_dm_plays():
+    book = Book()
+    gallery.want(book, [{"key": "foe:wolf", "name": "Wolf", "text": "", "kind": "foe"}])
+    llm = Artist(["  /\\_/\\", " ( o.o )", "  > ^ <"])
+    llm.two_machines = True
+    llm.last_used = time.time()  # the DM just answered: no matter, it's another machine
+    llm.last_used_by = {"dm": time.time()}
+    assert asyncio.run(draw.ArtWorker(FakeApp(book, llm)).tick()) == 1
+
+
+def test_with_two_machines_drawing_still_gives_way_to_world_building():
+    book = Book()
+    gallery.want(book, [{"key": "foe:wolf", "name": "Wolf", "text": "", "kind": "foe"}])
+    llm = Artist(["  /\\_/\\", " ( o.o )", "  > ^ <"])
+    llm.two_machines = True
+    llm.last_used_by = {"worldgen": time.time()}  # a world is being made
+    assert asyncio.run(draw.ArtWorker(FakeApp(book, llm)).tick()) == 0 and llm.calls == 0
