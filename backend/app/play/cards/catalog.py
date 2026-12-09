@@ -27,6 +27,8 @@ spend     {"kind": "spell" | "technique", "tier": n, "id": ability id}: also cos
 
 from __future__ import annotations
 
+from app.play.cards import statuses as _st
+
 import uuid
 from typing import Any
 
@@ -66,17 +68,12 @@ PRICE = {
     "might": 4.0,
     "draw": 3.5,
     "action": 5.0,
+    "cleanse": 3.0,
 }  # draw and action grow with level (they fetch or fuel stronger cards)
 AREA_FACTOR = 1.8  # damage to a row or every foe is worth this much more than to one
 ALLIES_FACTOR = 1.8  # the same for guard, ward or healing on every ally
-STATUS_PRICE = {  # per stack, as applied to a foe
-    "poisoned": 1.5,
-    "burning": 1.5,
-    "frightened": 3.0,
-    "blinded": 3.5,
-    "prone": 4.0,
-    "restrained": 3.0,
-    "stunned": 8.0,
+STATUS_PRICE = {  # per stack, as applied to a foe (the kit's tuned prices, statuses.BASE)
+    k: d["price"] for k, d in _st.BASE.items() if d["kind"] == "debuff"
 }
 KEYWORD_PRICE = {"reach": 0.5, "keep": 1.0, "opening": 0.5, "setup": 1.0, "taunt": 1.0}
 FADE_DISCOUNT = 0.7  # a card that Fades may be worth 1/0.7 of its budget
@@ -118,10 +115,12 @@ def value(card: dict[str, Any], level: int = 1) -> float:
             amount = float(e.get("amount", 0)) * PRICE[do]
             total += amount * (ALLIES_FACTOR if target == "all_allies" else 1.0)
         elif do == "status":
-            each = STATUS_PRICE.get(e["status"], 2.0) * int(e.get("stacks", 1))
+            each = float(e.get("price") or STATUS_PRICE.get(e["status"], 2.0)) * int(e.get("stacks", 1))
             total += each * (AREA_FACTOR if target in ("row", "all_foes") else 1.0)
         elif do == "might":
             total += float(e.get("amount", 0)) * PRICE["might"]
+        elif do == "cleanse":
+            total += PRICE["cleanse"]
         elif do in ("draw", "action"):
             total += int(e.get("n", 1)) * PRICE[do] * power(level)
     kws = card.get("keywords", [])
@@ -710,11 +709,15 @@ def _effect_text(e: dict[str, Any], target: str) -> str:
     if do == "heal":
         return f"Heal {e['amount']} HP{where}." if where else f"Heal yourself {e['amount']} HP."
     if do == "status":
-        name = STATUS_WORDS.get(e["status"], e["status"].title())
-        stacks = f" {e['stacks']}" if e["status"] not in ("prone", "stunned") else ""
+        name = e.get("label") or STATUS_WORDS.get(e["status"], e["status"].title())
+        once = e["status"] in ("prone", "stunned") or (e.get("label") and int(e.get("stacks", 1)) == 1)
+        stacks = "" if once else f" {e['stacks']}"
         return f"Apply {name}{stacks}."
     if do == "might":
         return f"Gain Might {e['amount']}."
+    if do == "cleanse":
+        tag = e.get("tag", "debuff")
+        return "Remove every harmful status." if tag == "debuff" else f"Remove every {tag} status."
     if do == "draw":
         n = int(e.get("n", 1))
         return f"Draw {n} card{'s' if n > 1 else ''}."

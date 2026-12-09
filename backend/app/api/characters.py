@@ -229,10 +229,13 @@ def get_deck(world_id: str, character_id: str, request: Request) -> dict[str, An
     its rules text. Read-only for now; building a deck comes later."""
     from app.play.cards import decks
 
-    character = _open(request, world_id).get_character(character_id)
+    from app.worldgen import statuses as wst
+
+    store = _open(request, world_id)
+    character = store.get_character(character_id)
     if not character:
         raise HTTPException(404, "No such character")
-    return decks.deck_view(character)
+    return decks.deck_view(character, wst.of(store))
 
 
 @router.delete("/worlds/{world_id}/characters/{character_id}", status_code=204)

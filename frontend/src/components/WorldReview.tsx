@@ -421,9 +421,32 @@ export function WorldReview({ worldId, onFinished }: { worldId: string; onFinish
               <MapEditor key={state.index + ":" + state.guidance} worldId={worldId} entities={entities} onChanged={() => undefined} />
             </section>
           ) : (
-            state.parts.map((p) => (
+            <>
+            {state.checks && (
+              <section className="panel review-checks">
+                <h3>What the game makes of them</h3>
+                <p className="muted small">The game writes each status's rules from its parts and sizes how much a card or foe applies.</p>
+                <ul>
+                  {state.checks.kept.map((k) => (
+                    <li key={k.name}>
+                      <strong>{k.name}</strong> <span className="muted">(in place of {k.like})</span>: {k.text}
+                    </li>
+                  ))}
+                </ul>
+                {state.checks.notes.length > 0 && (
+                  <>
+                    <p className="small"><strong>Left out or changed by the checks:</strong></p>
+                    <ul className="small">
+                      {state.checks.notes.map((n, i) => <li key={i}>{n}</li>)}
+                    </ul>
+                  </>
+                )}
+              </section>
+            )}
+            {state.parts.map((p) => (
               <PartView key={p.key} worldId={worldId} part={p} busy={busy} onState={setState} onJob={setJobId} onError={setError} />
-            ))
+            ))}
+            </>
           )}
 
           {!state.map && (

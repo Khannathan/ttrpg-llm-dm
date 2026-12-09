@@ -252,7 +252,7 @@ function Tile({
           </span>
         )}
         {f.statuses.map((s) => (
-          <span key={s.name} className={`cb-status st-${s.name}`} title={s.text}>
+          <span key={s.name} className={`cb-status st-${s.name} st-${s.kind ?? "debuff"}`} title={s.text}>
             {s.name} {s.stacks}
           </span>
         ))}

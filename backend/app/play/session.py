@@ -33,6 +33,7 @@ from app.play.cards import decks as cdecks
 from app.play.cards import engine as ceng
 from app.play.cards import fight as cfight
 from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
+from app.play.cards import statuses as cst
 from app.play.cards import style as cstyle
 from app.play.dm import (
     DMTurn,
@@ -55,6 +56,7 @@ from app.rules.character import hp_scale
 from app.rules.dice import Dice
 from app.storage.world_store import ADVENTURE, WorldStore
 from app.worldgen import people as ppl
+from app.worldgen import statuses as wst
 from app.worldgen.pipeline import NameMatcher
 
 log = logging.getLogger(__name__)
@@ -512,6 +514,7 @@ def _new_card_fight(
         helpers=helpers,
         foe_level=foe_level,
         foe_hp=grd.reference_hp(foe_level) if foe_level else None,
+        status_defs=wst.of(store),
     )
     return cfight.CardFight(battle)
 
@@ -743,6 +746,9 @@ def _sync_cards(store: WorldStore, character: dict[str, Any], fight: cfight.Card
         if not sheet:
             continue
         sheet["hp"] = max(0, round(f["hp"] / cdecks.card_factor(sheet)))
+        stays = cst.lingering(f.get("statuses") or {}, fight.battle.get("status_defs"))
+        if stays:
+            sheet.setdefault("lingering", {}).update(stays)
         if f.get("resources"):
             sheet["resources"] = f["resources"]
         for item_id in f.pop("belt_used", []) or []:
@@ -1123,7 +1129,7 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
     if not check:
         raise PlayError("There's no check to roll")
     roller = store.get_character(check.get("hero") or "") or character
-    mod = check_modifier(roller, check["skill"])
+    mod = check_modifier(roller, check["skill"]) + cst.check_bonus(roller)
     roll = dice.d20(
         mod,
         advantage=check["mode"] == "advantage",
@@ -1779,7 +1785,7 @@ def deck_info(store: WorldStore) -> dict[str, Any]:
     town = shop.settlement_here(store)
     camp = play.get("long_rest_day") == day
     level = int(character.get("level", 1))
-    deck = cdecks.deck_view(character)
+    deck = cdecks.deck_view(character, wst.of(store))
     gallery.dress_cards(store, deck["cards"])
     return {
         **deck,
@@ -1886,6 +1892,11 @@ def _breather(store: WorldStore, play: dict[str, Any], character: dict[str, Any]
         sheet["hp"] += healed
         regained = abl.short_rest(sheet.setdefault("resources", {}))
         bits = [f"{healed} HP"] if healed else []
+        shaken_off = [sheet["lingering"][k]["name"] for k in list(sheet.get("lingering") or {})
+                      if sheet["lingering"][k].get("until") == "short"]  # fmt: skip
+        cst.rest(sheet, long=False)
+        if shaken_off:
+            bits.append("shakes off " + ", ".join(shaken_off))
         if regained:
             bits.append(f"{regained} {abl.pool_name(sheet)}")
         if bits:
@@ -2035,9 +2046,11 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     healed = character["max_hp"] - character["hp"]
     character["hp"] = character["max_hp"]
     _rest_powers(store, character)
+    cst.rest(character, long=True)
     for ally in (*_fellows(store, character), *_party(store, play)):
         ally["hp"] = ally["max_hp"]
         _rest_powers(store, ally)
+        cst.rest(ally, long=True)
         _save_character(store, ally)
     day = clk.read(store)["day"]
     play["long_rest_day"] = day
@@ -2090,9 +2103,11 @@ async def pass_time(
     character["gold"] = int(character["gold"]) - cost
     character["hp"] = character["max_hp"]
     _rest_powers(store, character)
+    cst.rest(character, long=True)
     for ally in party:
         ally["hp"] = ally["max_hp"]
         _rest_powers(store, ally)
+        cst.rest(ally, long=True)
         _save_character(store, ally)
     day = clk.skip_days(store, days)
     play["long_rest_day"] = day

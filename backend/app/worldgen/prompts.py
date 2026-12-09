@@ -222,3 +222,15 @@ def grind_task(spots: list[dict]) -> str:
         "and again. Each has a well or spring travellers drink from between fights. Give each a short evocative "
         "name and one sentence on what the place is and why these foes keep coming. Keep the order.\n" + lines
     )
+
+
+def statuses_task(n: int) -> str:
+    return (
+        f"Invent {n} statuses that belong to this world: its poisons, curses, fears, blessings and wounds. Each "
+        "replaces one of the game's own (like): poisoned, burning, frightened, blinded, prone, restrained, stunned, "
+        "or might (a blessing). Give every one of those at least one, and a few two. Build each from 1-3 parts of "
+        "the kit so it plays differently from the plain version, not just renamed: a curse might make its victim "
+        "weaker AND lose HP; a mind-fog might cost cards. Keep it fair: the game prices each part and scales its "
+        "stacks, so a strong status is simply applied less. One or two may linger after the fight with a checks "
+        "part (a lingering wound, -2 to checks until a long rest). Names and words fit the world's tone."
+    )

@@ -283,9 +283,9 @@ def test_the_draw_pile_reshuffles_the_discards():
 def test_status_rules():
     s = {}
     st.add(s, "poisoned", 3)
-    assert st.start_of_turn(s) == 3 and s["poisoned"] == 2
+    assert st.lost_total(st.start_of_turn(s)) == 3 and s["poisoned"] == 2
     s = {"burning": 5}
-    assert st.end_of_turn(s) == 5 and s["burning"] == 2
+    assert st.lost_total(st.end_of_turn(s)) == 5 and s["burning"] == 2
     assert st.attack_damage(10, {"frightened": 1}, {}) == 7
     assert st.attack_damage(10, {}, {"prone": 1}) == 15
     assert st.attack_damage(10, {"might": 2}, {}) == 12

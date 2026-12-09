@@ -500,3 +500,102 @@ class GrindNames(BaseModel):
     """Names for the places where the same foes keep coming back."""
 
     spots: list[GrindName] = Field(description="One per spot listed, in the same order")
+
+
+# ---- invented statuses (app/worldgen/statuses.py; the kit is app/play/cards/statuses.py) ----
+
+
+class StatusPartKind(str, Enum):
+    hurt = "hurt"
+    mend = "mend"
+    shield = "shield"
+    weaker = "weaker"
+    stronger = "stronger"
+    fiercer = "fiercer"
+    exposed = "exposed"
+    sturdy = "sturdy"
+    fewer_cards = "fewer_cards"
+    more_cards = "more_cards"
+    lose_turn = "lose_turn"
+    short_reach = "short_reach"
+    checks = "checks"
+
+
+class StatusLike(str, Enum):
+    poisoned = "poisoned"
+    burning = "burning"
+    frightened = "frightened"
+    blinded = "blinded"
+    prone = "prone"
+    restrained = "restrained"
+    stunned = "stunned"
+    might = "might"
+
+
+class TurnEdge(str, Enum):
+    start = "start"
+    end = "end"
+
+
+class StatusStacking(str, Enum):
+    add = "add"
+    once = "once"
+    max = "max"
+
+
+class StatusFadeHow(str, Enum):
+    one = "one"
+    half = "half"
+    all = "all"
+    never = "never"
+
+
+class StatusLinger(str, Enum):
+    none = "none"
+    short = "short"
+    long = "long"
+
+
+class StatusPart(BaseModel):
+    part: LooseEnum(StatusPartKind) = Field(
+        description="hurt: lose HP equal to stacks each turn; mend: regain HP equal to stacks; shield: gain Guard "
+        "equal to stacks; weaker/fiercer: its attacks deal pct% less/more; stronger: +stacks damage per attack; "
+        "exposed/sturdy: takes pct% more/less attack damage; fewer_cards/more_cards: a hero draws n fewer/more; "
+        "lose_turn: loses its next move (only for a stand-in for stunned); short_reach: can't hit the back row; "
+        "checks: +n or -n to ability checks after the fight while it lingers"
+    )
+    when: LooseEnum(TurnEdge) = Field(TurnEdge.start, description="hurt only: at the start or end of its turn")
+    pct: ClampedInt(10, 50, "weaker/fiercer/exposed/sturdy only: the percentage") = 25
+    n: ClampedInt(-5, 5, "fewer_cards/more_cards (1-2) or checks (-5 to 5) only") = 1
+
+
+class StatusFade(BaseModel):
+    how: LooseEnum(StatusFadeHow) = Field(
+        description="one: loses a stack each turn; half: halves each turn; all: ends after one turn; never: lasts the fight"
+    )
+    when: LooseEnum(TurnEdge) = Field(description="At the start or the end of its turn")
+
+
+class InventedStatus(BaseModel):
+    name: Short = Field(description="Its name in this world, 1-3 words, e.g. 'Rotblight', 'Saint's Grace'")
+    word: Short = Field(description="How the story says it: 'X is ___', e.g. 'rotting', 'graced'")
+    like: LooseEnum(StatusLike) = Field(
+        description="The game status it replaces in this world: foes and abilities that would inflict that one "
+        "inflict this instead. might = a blessing that strengthens attacks; the rest are harmful"
+    )
+    flavor: Text(200) = Field(description="One sentence: what it looks and feels like")
+    tags: list[Short] = Field(description="1-3 one-word kinds a cure can name, e.g. poison, curse, fire, mind")
+    parts: list[StatusPart] = Field(description="1-3 parts from the kit; what it does in a fight")
+    stacking: LooseEnum(StatusStacking) = Field(
+        description="add: more stacks pile up; once: never more than 1; max: a stronger dose replaces a weaker"
+    )
+    fades: StatusFade
+    linger: LooseEnum(StatusLinger) = Field(
+        description="none, or it stays on a hero after the fight until a short or long rest (use with a checks part)"
+    )
+
+
+class StatusList(BaseModel):
+    """The world's own statuses, built from the game's kit of parts."""
+
+    statuses: list[InventedStatus] = Field(max_length=15)
