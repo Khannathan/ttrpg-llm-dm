@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # Map size presets: (columns, rows)
-MAP_SIZES = {"small": (28, 20), "medium": (40, 28), "large": (54, 38)}
+MAP_SIZES = {"small": (28, 20), "medium": (40, 28), "large": (54, 38), "huge": (80, 56), "epic": (110, 76)}
 
 COMPASS_POINTS = {
     "north": (0.5, 0.2), "northeast": (0.78, 0.22), "east": (0.8, 0.5), "southeast": (0.78, 0.78),

@@ -34,7 +34,8 @@ export interface WorldSettings {
   tone: string;
   magic_level: "none" | "low" | "medium" | "high";
   tech_level: string;
-  world_size: "small" | "medium" | "large";
+  world_size: "small" | "medium" | "large" | "huge" | "epic";
+  addons?: string[];
   race_count: number;
   faction_count: number;
   content_rating: "family" | "teen" | "mature";
@@ -47,6 +48,13 @@ export interface WorldSettings {
   skills?: "standard" | "generated";
   skill_pace?: number;
   review_steps?: boolean;
+}
+
+export interface AddOnInfo {
+  id: string;
+  label: string;
+  text: string;
+  ready: boolean;
 }
 
 export interface Overview {
@@ -1096,6 +1104,8 @@ export const editor = {
 export const api = {
   worlds: () => call<WorldSummary[]>("/api/worlds"),
   world: (id: string) => call<WorldDetail>(`/api/worlds/${id}`),
+  worldOptions: () =>
+    call<{ sizes: Record<string, { regions: number; settlements: number; points: number }>; addons: AddOnInfo[] }>("/api/world-options"),
   createWorld: (settings: WorldSettings) =>
     call<{ world_id: string; job_id: string }>("/api/worlds", { method: "POST", body: JSON.stringify(settings) }),
   resumeWorld: (id: string) => call<{ world_id: string; job_id: string }>(`/api/worlds/${id}/resume`, { method: "POST" }),

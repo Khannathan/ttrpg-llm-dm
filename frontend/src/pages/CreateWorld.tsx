@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, type WorldSettings } from "../api";
+import { useEffect, useState } from "react";
+import { api, type AddOnInfo, type WorldSettings } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
 import { go } from "../router";
 
@@ -22,6 +22,7 @@ const DEFAULTS: WorldSettings = {
   skills: "standard",
   skill_pace: 1,
   review_steps: true,
+  addons: [],
 };
 
 const EXAMPLES = [
@@ -59,6 +60,13 @@ export function CreateWorld() {
   const [worldId, setWorldId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [addons, setAddons] = useState<AddOnInfo[]>([]);
+  useEffect(() => {
+    api
+      .worldOptions()
+      .then((o) => setAddons(o.addons))
+      .catch(() => undefined);
+  }, []);
   const { job } = useJob(jobId, (j) => {
     if (j.status === "done") go(`/world/${j.world_id}`);
   });
@@ -148,12 +156,17 @@ export function CreateWorld() {
                   ["small", "Small: 4 regions, 6 towns"],
                   ["medium", "Medium: 6 regions, 10 towns"],
                   ["large", "Large: 8 regions, 14 towns"],
+                  ["huge", "Huge: 12 regions, 20 towns"],
+                  ["epic", "Epic: 16 regions, 26 towns"],
                 ]}
               />
+              {(s.world_size === "huge" || s.world_size === "epic") && (
+                <span className="hint">Bigger worlds take a good deal longer to create: expect an hour or more on a local model.</span>
+              )}
             </fieldset>
 
             <fieldset className="field">
-              <legend>Rules</legend>
+              <legend>Base rules</legend>
               <Choices
                 name="ruleset"
                 value={s.ruleset}
@@ -165,6 +178,30 @@ export function CreateWorld() {
                 ]}
               />
             </fieldset>
+
+            {addons.length > 0 && (
+              <fieldset className="field">
+                <legend>Add-on rules</legend>
+                <div className="addons">
+                  {addons.map((a) => (
+                    <label className={`check-row${a.ready ? "" : " soon"}`} key={a.id}>
+                      <input
+                        type="checkbox"
+                        disabled={!a.ready}
+                        checked={!!s.addons?.includes(a.id)}
+                        onChange={(e) =>
+                          set("addons", e.target.checked ? [...(s.addons ?? []), a.id] : (s.addons ?? []).filter((x) => x !== a.id))
+                        }
+                      />
+                      <span>
+                        <strong>{a.label}</strong>
+                        {!a.ready && <em className="soon-tag"> coming soon</em>} {a.text}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             <fieldset className="field">
               <legend>Magic</legend>

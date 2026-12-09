@@ -280,7 +280,7 @@ class Region(BaseModel):
 
 
 class RegionList(BaseModel):
-    regions: list[Region] = Field(min_length=2, max_length=12)
+    regions: list[Region] = Field(min_length=2, max_length=16)
 
 
 # ---- step 5: factions ------------------------------------------------------
@@ -351,7 +351,7 @@ class Settlement(BaseModel):
 
 
 class SettlementList(BaseModel):
-    settlements: list[Settlement] = Field(min_length=1, max_length=20)
+    settlements: list[Settlement] = Field(min_length=1, max_length=26)
 
 
 # ---- step 7: points of interest -------------------------------------------
@@ -378,7 +378,7 @@ class PointOfInterest(BaseModel):
 
 
 class PointList(BaseModel):
-    points: list[PointOfInterest] = Field(min_length=1, max_length=20)
+    points: list[PointOfInterest] = Field(min_length=1, max_length=24)
 
 
 # ---- step 8: NPCs ------------------------------------------------------------

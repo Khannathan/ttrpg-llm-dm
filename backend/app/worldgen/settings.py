@@ -8,14 +8,30 @@ from pydantic import BaseModel, Field
 
 from app.domain import Ruleset
 
-WorldSize = Literal["small", "medium", "large"]
+WorldSize = Literal["small", "medium", "large", "huge", "epic"]
 
 # How much the LLM is asked to make, by world size.
 SIZE_COUNTS: dict[str, dict[str, int]] = {
     "small": {"regions": 4, "settlements": 6, "points": 5},
     "medium": {"regions": 6, "settlements": 10, "points": 8},
     "large": {"regions": 8, "settlements": 14, "points": 12},
+    "huge": {"regions": 12, "settlements": 20, "points": 16},
+    "epic": {"regions": 16, "settlements": 26, "points": 20},
 }
+
+# Add-on rulesets: checkboxes that add mechanics on top of the base ruleset. Each one
+# turns on when its stage of the plan is built; until then the wizard shows it greyed out.
+AddOn = Literal["free_rein", "artifacts_of_power", "manpower", "building"]
+ADDONS: dict[str, dict[str, str | bool]] = {
+    "free_rein": {"label": "Free rein", "ready": False,
+                  "text": "The AI sets every number itself (stats, cards, items, foes, prices) and balances its own work."},
+    "artifacts_of_power": {"label": "Artifacts of Power", "ready": False,
+                           "text": "World bosses guard one-of-a-kind artifacts that level up, tier up and evolve."},
+    "manpower": {"label": "Manpower and armies", "ready": False,
+                 "text": "Recruit people to build, gather, staff and fight; defend towns and go to war."},
+    "building": {"label": "Building and guilds", "ready": False,
+                 "text": "Found guilds, build villages and cities, and run shops."},
+}  # fmt: skip
 
 CLASS_COUNTS = {Ruleset.FIVE_E: 6, Ruleset.HOMEBREW: 5, Ruleset.NARRATIVE: 4}
 
@@ -38,6 +54,9 @@ class WorldSettings(BaseModel):
     faction_count: int = Field(4, ge=1, le=10)
     content_rating: Literal["family", "teen", "mature"] = "teen"
     ruleset: Ruleset = Ruleset.FIVE_E
+    addons: list[AddOn] = Field(
+        default_factory=list, description="Add-on rulesets on top of the base ruleset"
+    )
     npcs_per_settlement: int = Field(2, ge=1, le=4)
     notes: str = Field("", max_length=2000, description="Anything else the world must include or avoid")
     seed: int | None = Field(None, description="Map seed; random if empty")
@@ -54,6 +73,10 @@ class WorldSettings(BaseModel):
     offscreen_fall: bool = Field(
         False, description="Towns can be destroyed and named people can die while the player is away"
     )
+
+    def has(self, addon: str) -> bool:
+        """Whether an add-on ruleset is on (and built) in this world."""
+        return addon in self.addons and bool(ADDONS.get(addon, {}).get("ready"))
 
     @property
     def counts(self) -> dict[str, int]:

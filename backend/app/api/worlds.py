@@ -13,7 +13,7 @@ from app.jobs import Job
 from app.storage.world_store import WorldStore
 from app.worldgen.hexmap import REVEAL_RADIUS, reveal_around
 from app.worldgen.pipeline import STEPS, WorldGenerator
-from app.worldgen.settings import WorldSettings
+from app.worldgen.settings import ADDONS, SIZE_COUNTS, WorldSettings
 
 router = APIRouter(prefix="/api", tags=["worlds"])
 
@@ -38,6 +38,15 @@ def _start_generation(request: Request, world_id: str, store: WorldStore, settin
         await WorldGenerator(state.llm, store, settings, on_progress=job.progress).run()
 
     return state.jobs.start("worldgen", world_id, STEPS, work)
+
+
+@router.get("/world-options")
+def world_options() -> dict[str, Any]:
+    """What the Create a world page offers: sizes and add-on rulesets (built or coming)."""
+    return {
+        "sizes": SIZE_COUNTS,
+        "addons": [{"id": k, **v} for k, v in ADDONS.items()],
+    }
 
 
 @router.post("/worlds", status_code=202)

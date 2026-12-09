@@ -200,3 +200,23 @@ def test_review_over_http(monkeypatch):
         assert wait(client, job["job_id"])["status"] == "done"
         assert client.get(f"/api/worlds/{world_id}").json()["status"] == "ready"
         assert client.get(f"/api/worlds/{world_id}/review").status_code == 422
+
+
+def test_world_options_and_addons():
+    from app.worldgen.settings import ADDONS
+
+    s = WorldSettings(prompt="glass islands", addons=["free_rein"])
+    assert s.addons == ["free_rein"]
+    assert s.has("free_rein") is bool(ADDONS["free_rein"]["ready"])
+    assert not WorldSettings(prompt="glass islands").has("free_rein")
+    with pytest.raises(Exception):
+        WorldSettings(prompt="glass islands", addons=["time_travel"])
+
+
+async def test_epic_world_builds(isolated_data_dir):
+    store, settings = _world(isolated_data_dir)
+    settings = settings.model_copy(update={"review_steps": False, "world_size": "epic"})
+    await _run(store, settings)
+    assert store.get_meta("status") == "ready"
+    assert store.get_meta("map_size") == {"cols": 110, "rows": 76}
+    assert len(store.list_entities("region")) >= 2
