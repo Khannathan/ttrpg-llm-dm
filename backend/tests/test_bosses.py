@@ -22,7 +22,7 @@ def test_every_region_has_a_lair_and_the_world_has_world_bosses(game):
     regions = store.list_entities("region")
     assert len(regional) == len({b["region_id"] for b in regional}) <= len(regions)
     assert 1 <= len(world) <= bosses.MAX_WORLD
-    assert all(b["level"] == 50 for b in world)
+    assert all(b["level"] == 100 for b in world)
     spots = {tuple(s["hex"]) for s in grind.compute(store)}
     cells = {(c["col"], c["row"]): c for c in store.all_hexes()}
     lairs = [tuple(b["hex"]) for b in found]
@@ -32,7 +32,7 @@ def test_every_region_has_a_lair_and_the_world_has_world_bosses(game):
         assert cell["terrain"] not in grind.NO_SPOT and not cell["feature_id"]
         assert tuple(b["hex"]) not in spots and cell["region_id"] == b["region_id"]
         _, hi = grind.band(b["danger"])
-        assert b["world"] or b["level"] == min(50, hi + 2)
+        assert b["world"] or b["level"] == min(100, hi + 2)
         assert b["name"] and b["title"] and b["description"] and b["attack_name"] and b["alive"]
 
 

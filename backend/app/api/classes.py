@@ -52,7 +52,7 @@ def _payload(store: WorldStore, klass: dict[str, Any], character_id: str | None 
         "ruleset": ruleset,
         "hero_level": int(hero.get("level", 1)) if hero else None,
         # Ability levels in a class's book are ranks (rank 3 = level 11): see rules.levels.
-        "hero_rank": lv.rank(int(hero.get("level", 1))) if hero else None,
+        "hero_rank": lv.class_rank(int(hero.get("level", 1))) if hero else None,
         "abilities": book.described(klass, progression, ruleset),
         "limits": book.limits(role),
         "pool": abl.pool_info(role, d.get("resource_name") or ""),

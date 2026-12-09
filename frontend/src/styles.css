@@ -3912,3 +3912,28 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   font-size: 0.8rem;
   padding-left: 0.4rem;
 }
+
+/* A grind spot's drop table */
+.drop-table table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin: 0.4rem 0;
+}
+.drop-table th,
+.drop-table td {
+  padding: 0.15rem 0.45rem;
+  text-align: right;
+  border-bottom: 1px solid var(--line, #4b5d57);
+}
+.drop-table th:first-child,
+.drop-table td:first-child {
+  text-align: left;
+}
+.drop-table th {
+  text-transform: capitalize;
+}
+.drop-table th.rarity-common { color: var(--r-common); }
+.drop-table th.rarity-uncommon { color: var(--r-uncommon); }
+.drop-table th.rarity-rare { color: var(--r-rare); }
+.drop-table th.rarity-epic { color: var(--r-epic); }
+.drop-table th.rarity-legendary { color: var(--r-legendary); }

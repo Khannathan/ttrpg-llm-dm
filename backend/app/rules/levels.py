@@ -1,4 +1,4 @@
-"""Hero levels 1-50 (100 later) over the game's ten "ranks".
+"""Hero levels 1-100 over twenty "ranks"; classes are written for the first ten.
 
 Classes, abilities, spell tiers, subclasses and resources were designed for ten levels.
 Those ten steps are now *ranks*, and each rank spans five levels: rank N starts at level
@@ -10,24 +10,33 @@ with fractions).
 XP: hours to reach level L ≈ 150 × ((L−1)/99)², about 150 hours of active play from 1 to
 100, so level 50 (today's cap) comes at about 37 hours. With a quadratic curve each fight
 is worth about the same XP at every level; fights simply take more of them as you rise.
+Levels 51-100 (ranks 11-20) add hit points and card strength; class data stops at rank 10
+(``class_rank``).
 """
 
 from __future__ import annotations
 
 LEVELS_PER_RANK = 5
-MAX_LEVEL = 50  # the cap for now; the curve is laid out for FULL_LEVEL
+MAX_LEVEL = 100
 FULL_LEVEL = 100
+CLASS_RANKS = 10  # classes, abilities, spell tiers and subclasses are written for ranks 1-10
 XP_STEP = 70  # XP to reach level L = XP_STEP × (L−1)²; a fight of about 2 minutes gives ~150 XP
 HOURS_TO_FULL = 150
 
 
 def rank(level: int) -> int:
-    """The old-scale level (1-10 for levels 1-50) that classes and abilities are written for."""
+    """The rank of a level: 1-10 for levels 1-50, 11-20 for 51-100."""
     return (max(1, int(level)) - 1) // LEVELS_PER_RANK + 1
 
 
+def class_rank(level: int) -> int:
+    """The rank a class's own data is read at: past level 50 (rank 10) a hero keeps
+    growing in hit points and card strength, but their class has nothing new to give."""
+    return min(CLASS_RANKS, rank(level))
+
+
 def span(level: int) -> float:
-    """Rank with fractions: 1.0 at level 1, 1.2 at level 2, 10.8 at level 50."""
+    """Rank with fractions: 1.0 at level 1, 1.2 at level 2, 20.8 at level 100."""
     return 1 + (max(1, int(level)) - 1) / LEVELS_PER_RANK
 
 

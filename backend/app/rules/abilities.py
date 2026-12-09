@@ -238,9 +238,9 @@ def cast_ability(sheet: dict[str, Any]) -> str:
 
 def _rank(sheet: dict[str, Any]) -> int:
     """The rank (1-10) a character's class progression is written for (see rules.levels)."""
-    from app.rules.levels import rank
+    from app.rules.levels import class_rank
 
-    return rank(int(sheet.get("level", 1)))
+    return class_rank(int(sheet.get("level", 1)))
 
 
 def numbers(power: dict[str, Any], sheet: dict[str, Any]) -> dict[str, Any]:

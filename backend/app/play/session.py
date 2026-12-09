@@ -2003,7 +2003,7 @@ def grind_view(store: WorldStore) -> dict[str, Any]:
     from app.play import away as away_
 
     return {
-        "here": spot,
+        "here": {**spot, "drops": grd.drops(spot)} if spot else None,
         "lair": lair_view(store),
         "run": run,
         "away": play.get("away"),
@@ -2031,11 +2031,12 @@ async def grind_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[st
     rng = getattr(dice, "rng", None) or random.Random()
     specs = grd.fight_specs(spot, number, rng)
     boss = number % grd.BOSS_EVERY == 0 and bool(spot.get("boss"))
-    fight = _new_card_fight(store, play, character, specs, dice, foe_level=spot["level"])
+    level = grd.fight_level(spot, rng)
+    fight = _new_card_fight(store, play, character, specs, dice, foe_level=level)
     fight.battle["grind"] = {
         "id": spot["id"],
         "name": spot["name"],
-        "level": spot["level"],
+        "level": level,
         "hardest": spot["hardest"],
         "boss_fight": boss,
         "boss_name": spot["boss"]["name"] if spot.get("boss") else "",

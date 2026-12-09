@@ -76,9 +76,12 @@ def test_each_region_gets_two_to_four_spots_spread_over_its_level_band(game):
     for s in spots:
         by_region.setdefault(s["region_id"], []).append(s)
     for group in by_region.values():
-        assert 1 <= len(group) <= 4  # a tiny region may fit fewer than its share
+        assert 1 <= len(group) <= 6  # a tiny region may fit fewer than its share
         lo, hi = grind.band(group[0]["danger"])
-        assert all(lo <= s["level"] <= hi for s in group)
+        assert all(lo <= s["band"][0] <= s["level"] <= s["band"][1] <= hi for s in group)
+        assert all(5 <= s["band"][1] - s["band"][0] + 1 <= 7 for s in group)
+        if len(group) > 1:  # the bands spread over the region's levels, the first at its bottom
+            assert group[0]["band"][0] == lo and group[-1]["band"][1] == hi
         assert sum(s["hardest"] for s in group) == 1 and group[-1]["level"] == max(s["level"] for s in group)
         assert all(s["offline"] == round(s["recommended"] * grind.OFFLINE_FACTOR) for s in group)
     cells = {(c["col"], c["row"]): c for c in store.all_hexes()}
@@ -101,14 +104,17 @@ def test_the_model_names_the_spots_once_at_world_creation(game):
 
 
 def test_danger_sets_the_band_and_the_count():
-    assert grind.band(1) == (1, 10) and grind.band(5) == (41, 50)
-    assert [grind._count(d) for d in (1, 2, 3, 4, 5)] == [2, 3, 3, 4, 4]
+    assert grind.band(1) == (1, 20) and grind.band(5) == (81, 100)
+    assert [grind._count(d) for d in (1, 2, 3, 4, 5)] == [3, 3, 4, 5, 6]
+    bands = grind.spot_bands(1, 20, 4, [5, 6, 7, 5])
+    assert bands[0][0] == 1 and bands[-1][1] == 20
+    assert all(b[0] <= a[1] + 1 for a, b in zip(bands, bands[1:]))  # no gaps between neighbours
     assert grind.recommended_cp(1) == 99
-    assert grind.recommended_cp(lv.first_level(10)) == grind.REF_CP[-1]
+    assert grind.recommended_cp(lv.first_level(20)) == grind.REF_CP[-1]
     assert grind.recommended_cp(3) > grind.recommended_cp(1)
 
 
-@pytest.mark.parametrize("rank", [1, 4, 7, 10])
+@pytest.mark.parametrize("rank", [1, 4, 7, 10, 15, 20])
 def test_the_reference_tables_match_real_heroes(rank):
     from app.play.cards import decks
     from tests.balance import KEY, hero
@@ -135,7 +141,8 @@ def test_a_grind_fight_is_at_the_spots_level_and_never_calls_the_dm(game, monkey
     state = client.post(f"/api/worlds/{wid}/play/grind/fight").json()
     assert state["play"]["mode"] == "combat"
     battle = _store(client, wid).get_meta("play")["combat"]
-    assert battle["level"] == spot["level"] and battle["grind"]["id"] == spot["id"]
+    assert spot["band"][0] <= battle["level"] <= spot["band"][1] and battle["grind"]["id"] == spot["id"]
+    assert battle["grind"]["level"] == battle["level"]
     foes = {f["name"] for f in battle["fighters"] if f["side"] == "foe"}
     assert foes <= {f["name"] for f in spot["foes"]}
     # Not a second fight while this one runs.
@@ -239,3 +246,22 @@ def test_spots_the_party_has_seen_go_on_the_map(game):
     shown = client.get(f"/api/worlds/{wid}/map").json()["grind"]
     assert [g["id"] for g in shown] == [spot["id"]]
     assert shown[0]["recommended"] == spot["recommended"]
+
+
+def test_a_spot_lists_its_drops_and_what_an_hour_is_worth(game):
+    client, wid, _, _ = game
+    store = _store(client, wid)
+    spot = next(s for s in grind.compute(store) if s.get("boss"))
+    d = grind.drops(spot)
+    names = [f["name"] for f in d["foes"]]
+    assert names == [f["name"] for f in spot["foes"]] + [spot["boss"]["name"]]
+    for f in d["foes"]:
+        assert abs(sum(f["rarity"].values()) - f["drop"]) < 0.01  # rarities split the drop chance
+        assert f["xp"] > 0 and f["gold"] > 0
+    boss = d["foes"][-1]
+    assert boss["drop"] == 100 and boss["rarity"].get("common", 0) == 0
+    hour = d["per_hour"]
+    assert hour["xp"] > 0 and hour["gold"] > 0 and hour["items"] > 0
+    assert d["fights_per_hour"] == grind.FIGHTS_PER_HOUR
+    top = grind.drops({**spot, "level": 90, "id": "grind:x:9"})
+    assert top["shards"]["per_hour"] == round(grind.FIGHTS_PER_HOUR / 60, 2)

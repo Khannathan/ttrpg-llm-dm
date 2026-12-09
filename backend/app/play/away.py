@@ -212,12 +212,13 @@ def _one_fight(store: WorldStore, play: dict[str, Any], run: dict[str, Any], rng
     number = int(g["streak"]) + 1
     specs = grd.fight_specs(spot, number, rng)
     boss = number % grd.BOSS_EVERY == 0 and bool(spot.get("boss"))
-    fight = ses._new_card_fight(store, play, character, specs, dice, foe_level=spot["level"])
+    level = grd.fight_level(spot, rng)
+    fight = ses._new_card_fight(store, play, character, specs, dice, foe_level=level)
     battle = fight.battle
     battle["grind"] = {
         "id": spot["id"],
         "name": spot["name"],
-        "level": spot["level"],
+        "level": level,
         "hardest": spot["hardest"],
         "boss_fight": boss,
         "boss_name": spot["boss"]["name"] if spot.get("boss") else "",
@@ -270,7 +271,8 @@ def _one_fight(store: WorldStore, play: dict[str, Any], run: dict[str, Any], rng
 def _drops(rng: random.Random, fight: Any, spot: dict[str, Any], hero_id: str) -> list[dict[str, Any]]:
     """Half the usual drops, at the spot's level; a unique only in a region's hardest spot."""
     foes = loot_.fallen(fight)
-    found = loot_.roll_drops(rng, foes, int(spot["level"]), hero_id, chance=DROP_FACTOR)
+    level = int(((getattr(fight, "battle", None) or {}).get("grind") or spot)["level"])
+    found = loot_.roll_drops(rng, foes, level, hero_id, chance=DROP_FACTOR)
     if spot.get("hardest") and rng.random() < grd.UNIQUE_CHANCE * DROP_FACTOR:
-        found.append(loot_.bind(loot_.unique_drop(rng, int(spot["level"])), hero_id))
+        found.append(loot_.bind(loot_.unique_drop(rng, level), hero_id))
     return found

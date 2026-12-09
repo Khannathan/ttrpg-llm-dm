@@ -48,14 +48,14 @@ def at_level(level, con=14):
 
 
 def test_xp_table_and_proficiency():
-    assert [lvl.level_for_xp(x) for x in (0, 69, 70, 280, lv.xp_for(50), 10**9)] == [1, 1, 2, 3, 50, 50]
+    assert [lvl.level_for_xp(x) for x in (0, 69, 70, 280, lv.xp_for(50), 10**9)] == [1, 1, 2, 3, 50, 100]
     assert [lvl.proficiency_for(n) for n in (1, 20, 21, 40, 41, 50)] == [2, 2, 3, 3, 4, 4]
     st = lvl.status(make_sheet(xp=100))
     assert st["pending"] == 1 and st["xp_next"] == 70 and st["xp_this"] == 0
 
 
 def test_xp_curve_spreads_150_hours_over_100_levels():
-    assert lv.MAX_LEVEL == 50 and lv.XP_TABLE[-1] == lv.xp_for(50)
+    assert lv.MAX_LEVEL == 100 and lv.XP_TABLE[-1] == lv.xp_for(100)
     assert round(lv.hours_to(100)) == 150 and 36 <= lv.hours_to(50) <= 38
     # Each level asks for a little more than the last, never less.
     gaps = [b - a for a, b in zip(lv.XP_TABLE, lv.XP_TABLE[1:])]
@@ -65,7 +65,8 @@ def test_xp_curve_spreads_150_hours_over_100_levels():
 def test_ranks_spread_the_old_levels():
     assert [lv.rank(n) for n in (1, 5, 6, 11, 21, 46, 50)] == [1, 1, 2, 3, 5, 10, 10]
     assert [lv.first_level(r) for r in (1, 3, 5, 10)] == [1, 11, 21, 46]
-    assert lv.span(1) == 1 and lv.span(6) == 2 and lv.span(50) == 10.8
+    assert lv.span(1) == 1 and lv.span(6) == 2 and lv.span(50) == 10.8 and lv.span(100) == 20.8
+    assert [lv.class_rank(n) for n in (1, 50, 51, 100)] == [1, 10, 10, 10] and lv.rank(100) == 20
     # A rank's hit points split over its five levels and add back up.
     assert sum(lv.share_of_rank(8, n) for n in range(2, 7)) == 8
 
@@ -126,7 +127,7 @@ def test_ability_increase_rules():
         lvl.level_up(s, KLASS, lvl.LevelUpChoice(increases={"STR": 2}))
 
 
-def test_scores_cap_at_20_and_level_caps_at_50():
+def test_scores_cap_at_20_and_level_caps_at_100():
     s = at_level(15)
     s["xp"] = lv.xp_for(16)
     s["abilities"]["STR"]["score"] = 19
@@ -134,7 +135,7 @@ def test_scores_cap_at_20_and_level_caps_at_50():
         lvl.level_up(s, KLASS, lvl.LevelUpChoice(increases={"STR": 2}))
     s["xp"] = 10**8
     lvl.auto_level(s, KLASS)
-    assert s["level"] == lvl.MAX_LEVEL == 50 and s["abilities"]["STR"]["score"] <= 20
+    assert s["level"] == lvl.MAX_LEVEL == 100 and s["abilities"]["STR"]["score"] <= 20
     with pytest.raises(lvl.LevelUpError, match="cap"):
         lvl.level_up(s, KLASS, lvl.LevelUpChoice())
 
@@ -152,7 +153,7 @@ def test_auto_level_catches_a_companion_up():
 def test_level_up_in_play(game):  # noqa: F811
     client, wid, pc, _ = game
     state = client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]}).json()
-    assert state["leveling"] == {"level": 1, "xp": 0, "xp_this": 0, "xp_next": 70, "pending": 0, "max_level": 50, "subclass_due": False}
+    assert state["leveling"] == {"level": 1, "xp": 0, "xp_this": 0, "xp_next": 70, "pending": 0, "max_level": 100, "subclass_due": False}
     assert client.post(f"/api/worlds/{wid}/play/level-up", json={}).status_code == 400
 
     store = client.app.state.app.worlds.open(wid)
