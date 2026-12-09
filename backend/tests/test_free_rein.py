@@ -112,3 +112,71 @@ async def test_worlds_without_free_rein_have_no_rulebook(isolated_data_dir):
     _, store = registry.create("plain")
     await WorldGenerator(FakeLLMService(seed=4), store, WorldSettings(prompt="a quiet valley", seed=3)).run()
     assert store.get_world_meta("rulebook") is None and store.get_meta("gen:rulebook") is None
+
+
+# ---- stage 7: peoples and classes -------------------------------------------------------------
+
+
+def _peoples(store, die: int = 8, scale: float = 1.0, bonus: int = 2) -> dict[str, Any]:
+    classes = store.get_meta("gen:classes")["classes"]
+    races = store.get_meta("gen:races")["races"]
+    return {
+        "classes": [{"name": c["name"], "hit_die": die, "armor_training": "medium", "saving_throws": ["CON", "WIS"],
+                     "primary_abilities": [c["key_ability"]], "pool_scale": scale} for c in classes],
+        "races": [{"name": r["name"], "ability_bonuses": [{"ability": "CON", "bonus": bonus}], "speed": 33} for r in races],
+    }  # fmt: skip
+
+
+class People(Scripted):
+    def __init__(self, make):
+        super().__init__([GOOD])
+        self.make = make
+        self.peoples_asked = 0
+
+    async def generate_json(self, role, schema, messages, **kw):
+        if schema is sc.PeoplesNumbers:
+            self.peoples_asked += 1
+            return schema.model_validate(self.make(self.peoples_asked))
+        return await super().generate_json(role, schema, messages, **kw)
+
+
+async def test_classes_and_peoples_get_the_worlds_own_numbers(isolated_data_dir):
+    from app.worldgen import fr_peoples
+
+    holder: dict[str, Any] = {}
+    llm = People(lambda n: _peoples(holder["store"], die=10, scale=1.2))
+    registry = WorldRegistry(isolated_data_dir / "worlds")
+    _, store = registry.create("p")
+    holder["store"] = store
+    s = WorldSettings(prompt="a grim marsh of drowned kings", seed=3, addons=["free_rein"])
+    await WorldGenerator(llm, store, s).run()
+    book = store.get_world_meta(fr_peoples.META)
+    assert llm.peoples_asked >= 1
+    kept = [k for k in store.list_entities("class") if k["name"] in book["classes"]]
+    assert kept and all(k["data"]["hit_die"] == 10 and k["data"]["pool_scale"] == 1.2 for k in kept)
+    race = store.list_entities("race")[0]
+    assert race["data"]["speed"] == 35 and race["data"]["ability_bonuses"] == [{"ability": "CON", "bonus": 2}]
+    report = next(e for e in store.list_lore() if e["title"] == "Balance report")
+    assert "Peoples and classes" in report["body"]
+
+
+def test_class_and_people_checks():
+    from app.worldgen import fr_peoples as fp
+
+    k = {"name": "Mire Knight", "role": "martial", "key_ability": "STR"}
+    nums, notes = fp.check_class({"hit_die": 9, "armor_training": "heavy", "saving_throws": ["CON", "CON"],
+                                  "primary_abilities": ["CON"], "pool_scale": 3}, k)  # fmt: skip
+    assert nums is None  # only one different save
+    nums, notes = fp.check_class({"hit_die": 9, "armor_training": "heavy", "saving_throws": ["CON", "STR"],
+                                  "primary_abilities": ["CON"], "pool_scale": 3}, k)  # fmt: skip
+    assert nums["hit_die"] in (8, 10) and nums["pool_scale"] == 1.0 and nums["primary_abilities"][0] == "STR"
+    assert fp.check_race({"ability_bonuses": [{"ability": "STR", "bonus": 3}, {"ability": "DEX", "bonus": 3}]}, "X")[0] is None
+    r, _ = fp.check_race({"ability_bonuses": [{"ability": "STR", "bonus": 3}, {"ability": "INT", "bonus": -2}], "speed": 41}, "X")
+    assert r["speed"] == 40 and len(r["ability_bonuses"]) == 2
+    # A class far weaker than the targets is caught by the simulator.
+    weak = fp.judge_classes({"Glass": {"hit_die": 4, "armor_training": "none", "saving_throws": ["INT", "WIS"],
+                                       "primary_abilities": ["STR"], "pool_scale": 0.5}}, {"Glass": "martial"})  # fmt: skip
+    ok = fp.judge_classes({"Iron": {"hit_die": 10, "armor_training": "heavy", "saving_throws": ["CON", "STR"],
+                                    "primary_abilities": ["STR"], "pool_scale": 1.0}}, {"Iron": "martial"})  # fmt: skip
+    assert not ok["failures"]
+    assert weak["wins"]["Glass"] <= ok["wins"]["Iron"]

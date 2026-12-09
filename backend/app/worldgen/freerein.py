@@ -207,4 +207,7 @@ def report(store: WorldStore) -> None:
     if op:
         took = "its changes were kept" if op.get("kept") else "nothing was changed"
         lines.append(f"\n*Second opinion ({op['verdict']}, {took}):* {op.get('notes', '')}")
+    from app.worldgen import fr_peoples
+
+    lines += fr_peoples.report_lines(store)
     store.add_lore("Balance report", "world", "\n".join(lines), tags=["free-rein"])

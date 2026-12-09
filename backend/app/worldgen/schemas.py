@@ -631,3 +631,30 @@ class SecondOpinion(BaseModel):
     )
     notes: Text(400) = Field(description="What you noticed, in one or two sentences")
     numbers: list[RuleNumber] = Field(description="Only the numbers you would change, with new values; empty if fine")
+
+
+class ClassNumbers(BaseModel):
+    name: Short = Field(description="The class's name, exactly as given")
+    hit_die: int = Field(description="Hit die: 4, 6, 8, 10 or 12 (HP per level)")
+    armor_training: LooseEnum(ArmorTraining)
+    saving_throws: list[Ability] = Field(description="Exactly 2 different abilities it is trained to resist with")
+    primary_abilities: list[Ability] = Field(description="1-2 abilities it relies on, its key ability first")
+    pool_scale: float = Field(description="Its technique pool or spell slots compared with the standard: 0.5-1.5")
+
+
+class AbilityBonusDraft(BaseModel):
+    ability: Ability
+    bonus: int = Field(description="-2 to +3")
+
+
+class RaceNumbers(BaseModel):
+    name: Short = Field(description="The people's name, exactly as given")
+    ability_bonuses: list[AbilityBonusDraft] = Field(description="1-3 ability changes; together at most +4, at least +1")
+    speed: int = Field(description="Walking speed in feet: 20-40")
+
+
+class PeoplesNumbers(BaseModel):
+    """Free rein: the numbers of this world's peoples and classes."""
+
+    classes: list[ClassNumbers] = Field(description="One per class, every class")
+    races: list[RaceNumbers] = Field(description="One per people, every people")
