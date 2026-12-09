@@ -7,6 +7,8 @@ import { HEX_H, HEX_SIZE, HEX_W, hexCenter, hexCorners, hexPoints, key, mapPixel
 export const TERRAIN_COLORS: Record<string, string> = {
   ocean: "#2f5866",
   shallows: "#4f8089",
+  lake: "#45788a",
+  river: "#5e8f96",
   plains: "#b3b57c",
   forest: "#62814f",
   jungle: "#3f6b45",
@@ -21,6 +23,8 @@ export const TERRAIN_COLORS: Record<string, string> = {
 export const TERRAIN_NAMES: Record<string, string> = {
   ocean: "Open sea",
   shallows: "Coastal waters",
+  lake: "Lake",
+  river: "River",
   plains: "Plains",
   forest: "Forest",
   jungle: "Jungle",
@@ -136,6 +140,9 @@ function terrainMark(t: string, cx: number, cy: number): string {
       return `M${cx - s * 0.45},${cy + s * 0.1} q${s * 0.2},${-s * 0.2} ${s * 0.4},0 t${s * 0.4},0`;
     case "badlands":
       return `M${cx - s * 0.4},${cy + s * 0.25} h${s * 0.2} v${-s * 0.3} h${s * 0.25} v${s * 0.3} h${s * 0.2}`;
+    case "river":
+    case "lake":
+      return `M${cx - s * 0.45},${cy - s * 0.05} q${s * 0.15},${-s * 0.15} ${s * 0.3},0 t${s * 0.3},0 t${s * 0.3},0 M${cx - s * 0.3},${cy + s * 0.25} q${s * 0.15},${-s * 0.15} ${s * 0.3},0 t${s * 0.3},0`;
     case "tundra":
       return `M${cx - s * 0.3},${cy} h${s * 0.6} M${cx - s * 0.15},${cy + s * 0.2} h${s * 0.3}`;
     default:
@@ -190,7 +197,7 @@ const MapLayers = memo(function MapLayers({
     for (const h of map.hexes) grid.set(key(h.col, h.row), h);
     const revealed = new Set(map.revealed.map(([c, r]) => key(c, r)));
     const seen = (c: number, r: number) => showAll || revealed.has(key(c, r));
-    const isWater = (h?: Hex) => !h || h.terrain === "ocean" || h.terrain === "shallows";
+    const isWater = (h?: Hex) => !h || h.terrain === "ocean" || h.terrain === "shallows" || h.terrain === "lake";
 
     const marks: Record<string, string[]> = {};
     let borders = "";
@@ -278,7 +285,7 @@ const MapLayers = memo(function MapLayers({
           key={t}
           d={ds.join(" ")}
           fill="none"
-          stroke={t === "tundra" ? "#8a9792" : "rgba(42,36,23,0.55)"}
+          stroke={t === "tundra" ? "#8a9792" : t === "river" || t === "lake" ? "rgba(220,235,235,0.45)" : "rgba(42,36,23,0.55)"}
           strokeWidth={1.3}
           strokeLinecap="round"
           strokeLinejoin="round"

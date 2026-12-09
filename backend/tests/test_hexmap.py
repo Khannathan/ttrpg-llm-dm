@@ -55,3 +55,34 @@ def test_roads_are_connected_paths_between_settlements():
 def test_single_region_world_works():
     m = generate_map([MapRegion("r:only", "plains", "center")], [MapFeature("settlement:a", "r:only", "village", True)], size="small", seed=1)
     assert "settlement:a" in m.positions
+
+
+def test_rivers_and_lakes():
+    from collections import Counter
+
+    from app.worldgen.hexmap import ANY_WATER, MapFeature, MapRegion, generate_map, neighbors
+
+    regs = [
+        MapRegion(f"r{i}", b, loc)
+        for i, (b, loc) in enumerate(
+            [("mountains", "north"), ("forest", "west"), ("plains", "center"), ("swamp", "south"), ("hills", "east")]
+        )
+    ]
+    feats = [MapFeature(f"t{i}", f"r{i % 5}", "town", True) for i in range(8)] + [
+        MapFeature(f"p{i}", f"r{i % 5}", "ruin", False) for i in range(6)
+    ]
+    rivers = lakes = 0
+    for seed in range(1, 7):
+        m = generate_map(regs, feats, size="large", seed=seed)
+        c = Counter(m.terrain.values())
+        rivers += c["river"]
+        lakes += c["lake"]
+        # Nothing is built in the water, and every town is still reachable by road.
+        assert all(m.terrain[h] not in ANY_WATER for h in m.positions.values())
+        assert len(m.roads) == 7
+        # A river is never more than one hex wide along its run: each river hex touches at
+        # most two others (where it came from and where it goes), or three where two meet.
+        for h, t in m.terrain.items():
+            if t == "river":
+                assert sum(m.terrain[n] == "river" for n in neighbors(*h, m.cols, m.rows)) <= 3
+    assert rivers > 30 and lakes > 10

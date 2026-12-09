@@ -25,7 +25,7 @@ from app.worldgen.pipeline import STEPS, WorldGenerator
 from app.worldgen.settings import WorldSettings
 
 GLYPH = {
-    "ocean": "~", "shallows": "-", "plains": ".", "forest": "T", "jungle": "J", "hills": "n",
+    "ocean": "~", "shallows": "-", "lake": "o", "river": "=", "plains": ".", "forest": "T", "jungle": "J", "hills": "n",
     "mountains": "^", "desert": ":", "swamp": "%", "tundra": "*", "badlands": "x",
 }  # fmt: skip
 
