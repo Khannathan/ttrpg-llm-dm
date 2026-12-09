@@ -22,6 +22,7 @@ const DEFAULTS: WorldSettings = {
   skills: "standard",
   skill_pace: 1,
   review_steps: true,
+  invented_statuses: true,
   addons: [],
   continents: 1,
 };
@@ -293,6 +294,13 @@ export function CreateWorld() {
                   <span>
                     <strong>Towns can fall and people can die while you're away.</strong> A town under siege can be razed, and named
                     characters can die in wars and plagues. Never where you are, never your companions, and never someone whose quest you're on.
+                  </span>
+                </label>
+                <label className="check-row">
+                  <input type="checkbox" checked={s.invented_statuses !== false} onChange={(e) => set("invented_statuses", e.target.checked)} />
+                  <span>
+                    <strong>Invented statuses.</strong> The AI invents this world's own poisons, curses and blessings from the game's
+                    kit of parts, and they replace the plain ones in fights. The game checks and prices each one. Off keeps the game's own.
                   </span>
                 </label>
                 <div className="field-row">

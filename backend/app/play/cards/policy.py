@@ -26,7 +26,7 @@ def incoming(battle: dict[str, Any], h: dict[str, Any]) -> int:
         if i.get("kind") == "area" or (
             i.get("kind") == "attack" and i.get("target") == h["id"]
         ):
-            per = st.attack_damage(int(i["amount"]), f["statuses"], h["statuses"])
+            per = st.attack_damage(int(i["amount"]), f["statuses"], h["statuses"], battle.get("status_defs"))
             total += per * int(i.get("hits", 1))
     return total
 
@@ -87,7 +87,7 @@ def _score(
                 )
                 total = 0.0
                 for f in fs:
-                    d = st.attack_damage(dmg, h["statuses"], f["statuses"])
+                    d = st.attack_damage(dmg, h["statuses"], f["statuses"], battle.get("status_defs"))
                     if (
                         "followup" in card.get("keywords", [])
                         and f["id"] in battle["setups"]

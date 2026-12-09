@@ -3502,6 +3502,9 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .cb-guard { border-color: #6f9a8c; color: #a9d0c2; }
 .cb-ward { border-color: #8c7fc0; color: #c4bae8; }
 .cb-status { text-transform: capitalize; }
+.cb-status.st-buff { border-color: #6f9a8c; color: #a9d0c2; }
+.review-checks ul { margin: 0.4rem 0 0.6rem 1.1rem; }
+.review-checks li { margin-bottom: 0.3rem; }
 .cb-shaken { align-self: flex-start; color: var(--brass); border-color: var(--brass-dim); }
 .cb-intent {
   align-self: flex-start;

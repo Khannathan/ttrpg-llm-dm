@@ -19,6 +19,8 @@ SIZE_COUNTS: dict[str, dict[str, int]] = {
     "epic": {"regions": 16, "settlements": 26, "points": 20},
 }
 
+STATUS_COUNTS = {"small": 8, "medium": 10, "large": 12, "huge": 14, "epic": 15}
+
 # Add-on rulesets: checkboxes that add mechanics on top of the base ruleset. Each one
 # turns on when its stage of the plan is built; until then the wizard shows it greyed out.
 AddOn = Literal["free_rein", "artifacts_of_power", "manpower", "building"]
@@ -70,6 +72,11 @@ class WorldSettings(BaseModel):
     continents: int = Field(
         1, ge=1, le=6, description="How many continents; the first is built now, the rest in the background during play"
     )
+    invented_statuses: bool = Field(
+        True,
+        description="The AI invents this world's own statuses (poisons, curses, blessings) from the game's kit of "
+        "parts; off keeps the game's own nine",
+    )
     review_steps: bool = Field(
         False, description="Pause after each world-building step so the player can look it over, edit or redo it"
     )
@@ -85,6 +92,7 @@ class WorldSettings(BaseModel):
     def counts(self) -> dict[str, int]:
         return {
             **SIZE_COUNTS[self.world_size],
+            "statuses": STATUS_COUNTS[self.world_size],
             "races": self.race_count,
             "factions": self.faction_count,
             "classes": CLASS_COUNTS[self.ruleset],

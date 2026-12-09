@@ -179,12 +179,17 @@ def power_of(sheet: dict[str, Any] | None) -> int | None:
         return None
 
 
-def deck_view(sheet: dict[str, Any]) -> dict[str, Any]:
+def deck_view(sheet: dict[str, Any], status_defs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The hero's cards for the character sheet: each with its rules text and whether it's in
-    the active deck, plus the belt."""
+    the active deck, plus the belt. ``status_defs``: the world's invented statuses, which
+    stand in for the game's own on the cards (as they will in a fight)."""
+    from app.play.cards import statuses as st
+
+    defs = st.as_defs(status_defs)
     active = {c["id"] for c in build_deck(sheet)}
     cards = []
     for c in collection(sheet):
+        c = st.localize_card(c, defs)
         cards.append({**c, "text": cat.card_text(c), "active": c["id"] in active})
     return {
         "cards": cards,
@@ -199,6 +204,7 @@ def deck_view(sheet: dict[str, Any]) -> dict[str, Any]:
         "row": "back" if (sheet.get("class_role") or "martial") in BACK_ROW_ROLES else "front",
         "passives": passives(sheet),
         "card_power": card_power(sheet),
+        "lingering": list((sheet.get("lingering") or {}).values()),
     }
 
 

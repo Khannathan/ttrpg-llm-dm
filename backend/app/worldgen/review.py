@@ -60,6 +60,7 @@ PARTS: dict[str, list[Part]] = {
     "factions": [Part("factions", "Factions", sc.FactionList, "factions")],
     "settlements": [Part("settlements", "Settlements", sc.SettlementList, "settlements")],
     "points": [Part("points", "Places of interest", sc.PointList, "points")],
+    "statuses": [Part("statuses", "Statuses", sc.StatusList, "statuses")],
     "opening": [Part("opening", "The opening", sc.Opening)],
     "npcs": [Part("npcs:0", "People of the starting town", sc.NPCList, "npcs")],
     "materials": [
@@ -78,6 +79,7 @@ LABELS = {
     "factions": "Factions",
     "settlements": "Settlements",
     "points": "Ruins and dungeons",
+    "statuses": "Invented statuses",
     "opening": "Opening scene",
     "npcs": "Starting town's people",
     "materials": "Materials and trades",
@@ -92,6 +94,7 @@ CONTEXT: dict[str, tuple[str, ...]] = {
     "factions": ("overview", "races", "regions"),
     "settlements": ("overview", "races", "regions", "factions"),
     "points": ("overview", "regions", "factions"),
+    "statuses": ("overview", "races", "classes"),
     "npcs": ("overview", "factions", "settlements"),
     "materials": ("overview", "regions"),
     "grind": ("overview", "regions"),
@@ -177,12 +180,26 @@ def view(store: WorldStore) -> dict[str, Any]:
         "steps": [
             {"key": k, "label": LABELS[k], "state": "done" if i < at else "current" if i == at else "later"}
             for i, k in enumerate(ORDER)
+            if k != "statuses" or settings.get("invented_statuses", True)
         ],
+        "checks": _status_checks(store) if step == "statuses" else None,
         "parts": parts,
         "map": step == "map",
         "guidance": store.get_meta(f"guide:{step}") or "",
         "reviewing": bool(settings.get("review_steps")),
     }
+
+
+def _status_checks(store: WorldStore) -> dict[str, Any]:
+    """What the game makes of the drafted statuses: each one's rules in its words, and what
+    its checks dropped or changed."""
+    from app.play.cards import statuses as cst
+    from app.worldgen.statuses import _flat
+
+    raws = [_flat(x) for x in (store.get_meta("gen:statuses") or {}).get("statuses", [])]
+    defs, notes = cst.check_all(raws)
+    kept = [{"name": d["name"], "like": d["like"], "text": d["text"], "price": d["price"]} for d in defs]
+    return {"kept": kept, "notes": notes}
 
 
 # ---- changing a step's drafts ---------------------------------------------------------

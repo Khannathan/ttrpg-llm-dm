@@ -49,6 +49,7 @@ export interface WorldSettings {
   skills?: "standard" | "generated";
   skill_pace?: number;
   review_steps?: boolean;
+  invented_statuses?: boolean;
 }
 
 export interface Continent {
@@ -590,6 +591,7 @@ export interface CardStatus {
   name: string;
   stacks: number;
   text: string;
+  kind?: "buff" | "debuff";
 }
 
 export interface CardIntent {
@@ -873,6 +875,8 @@ export interface DeckView {
   passives: Passive[];
   /** The average strength of the active deck; a new hero is about 100. */
   card_power: number;
+  /** Statuses that stayed on the hero after a fight, until a rest. */
+  lingering?: { name: string; until: "short" | "long"; checks: number; text: string }[];
 }
 
 /** The playing hero's deck and where they may change it (card fights). */
@@ -1045,6 +1049,7 @@ export interface ReviewState {
   map: boolean;
   guidance: string;
   reviewing: boolean;
+  checks?: { kept: { name: string; like: string; text: string; price: number }[]; notes: string[] } | null;
 }
 
 export const review = {

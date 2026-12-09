@@ -220,3 +220,28 @@ async def test_epic_world_builds(isolated_data_dir):
     assert store.get_meta("status") == "ready"
     assert store.get_meta("map_size") == {"cols": 110, "rows": 76}
     assert len(store.list_entities("region")) >= 2
+
+
+async def test_statuses_step_shows_what_the_checks_made(isolated_data_dir):
+    store, settings = _world(isolated_data_dir)
+    await _run(store, settings)
+    while rv.current(store) != "statuses":
+        rv.approve(store)
+        await _run(store, settings)
+    gen = store.get_meta("gen:statuses")
+    gen["statuses"] = [{
+        "name": "Saltrot", "word": "salt-rotten", "like": "poisoned", "flavor": "Brine eats the flesh.",
+        "tags": ["poison"], "parts": [{"part": "hurt", "when": "end", "pct": 25, "n": 1}],
+        "stacking": "add", "fades": {"how": "one", "when": "end"}, "linger": "none",
+    }]  # fmt: skip
+    v = rv.save(store, "statuses", gen)
+    assert v["checks"]["kept"][0]["name"] == "Saltrot" and "end of its turn" in v["checks"]["kept"][0]["text"]
+    rv.approve(store)
+    await _run(store, settings)
+    assert [d["id"] for d in store.get_world_meta("statuses")] == ["saltrot"]
+
+
+async def test_statuses_step_is_skipped_when_off(isolated_data_dir):
+    store, settings = _world(isolated_data_dir, invented_statuses=False)
+    await _run(store, settings)
+    assert "statuses" not in [s["key"] for s in rv.view(store)["steps"]]

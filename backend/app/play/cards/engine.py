@@ -114,6 +114,7 @@ def start_battle(
     helpers: list[dict[str, Any]] | None = None,
     foe_level: int | None = None,
     foe_hp: float | None = None,
+    status_defs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Size the foes for the party, shuffle every deck, and begin round 1.
 
@@ -125,6 +126,9 @@ def start_battle(
 
     ``ambush``: "party" if the heroes were caught out (the foes act first), "foes" if the
     heroes caught the foes (the foes lose their first move).
+
+    ``status_defs``: the world's invented statuses (statuses.py); they stand in for the
+    game's own on every foe's moves and every hero's cards.
     """
     party = [h for h in heroes if h["hp"] > 0]
     if not party:
@@ -146,9 +150,13 @@ def start_battle(
         foe_.build(spec, f"e{i + 1}", level, damage_scale, difficulty, rng, extra)
         for i, spec in enumerate(specs)
     ]
+    defs = st.as_defs(status_defs)
+    for f in foes:
+        for move in f["pattern"]:
+            st.localize_move(move, defs, f["name"])
     party = party + [h for h in helpers or [] if h["hp"] > 0]
     for h in party:
-        h["draw"] = [copy.deepcopy(c) for c in h["deck"]]
+        h["draw"] = [copy.deepcopy(st.localize_card(c, defs)) for c in h["deck"]]
         rng.shuffle(h["draw"])
         # Opening cards go on top, so they're in the first hand.
         h["draw"].sort(key=lambda c: "opening" not in c.get("keywords", []))
@@ -169,6 +177,8 @@ def start_battle(
         "level": level,
         "difficulty": difficulty,
     }
+    if defs:
+        battle["status_defs"] = defs
     _log(battle, "start", foes=[f["name"] for f in foes])
     for h in helpers or []:
         _log(battle, "reinforcement", actor=h["name"])
@@ -188,7 +198,7 @@ def start_battle(
     elif ambush == "foes":
         _log(battle, "ambush", by="party")
         for f in foes:
-            st.add(f["statuses"], "stunned")
+            st.add(f["statuses"], "stunned", 1, defs)
     if battle["status"] == "active":
         _start_round(battle, rng)
     advance(battle, rng)
@@ -223,6 +233,10 @@ def player_heroes(battle: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _log(battle: dict[str, Any], type_: str, **data: Any) -> dict[str, Any]:
     entry = {"type": type_, "round": battle["round"], **data}
+    if battle.get("status_defs") and isinstance(data.get("status"), str):
+        d = st.lookup(data["status"], battle["status_defs"])
+        if d and data["status"] not in st.BASE:
+            entry["word"] = d["word"]
     battle["log"].append(entry)
     return entry
 
@@ -273,13 +287,17 @@ def _start_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -
     h["guard"] = 0
     h["ready"] = False
     h["gained"] = {"action": 0, "draw": 0}
-    lost = st.start_of_turn(h["statuses"])
-    if lost:
-        _lose(battle, h, lost, "poisoned")
+    defs = _defs(battle)
+    tick = st.start_of_turn(h["statuses"], defs)
+    _tick(battle, h, tick)
     h["actions"] = ACTIONS
-    if h["statuses"].pop("stunned", 0):
+    if tick["skip"]:
         h["actions"] -= 1
-    size = HAND_SIZE - (1 if st.has(h["statuses"], "restrained") else 0)
+    size = (
+        HAND_SIZE
+        - st.part_total(h["statuses"], "fewer_cards", defs)
+        + st.part_total(h["statuses"], "more_cards", defs)
+    )
     if battle["round"] == 1:
         for p in h.get("passives") or []:
             if p["kind"] == "guard_first":
@@ -322,11 +340,12 @@ def _pick_target(
     heroes = party(battle)
     if not heroes:
         return None
-    taunting = [h for h in heroes if st.has(h["statuses"], "taunting")]
+    defs = _defs(battle)
+    taunting = [h for h in heroes if st.has_part(h["statuses"], "taunt", defs)]
     if taunting:
         return taunting[0]["id"]
     front = [h for h in heroes if h["row"] == "front"]
-    reach_back = foe["row"] == "back" and not st.has(foe["statuses"], "blinded")
+    reach_back = foe["row"] == "back" and not st.has_part(foe["statuses"], "short_reach", defs)
     pool = heroes if (reach_back or not front) else front
     return rng.choice(pool)["id"]
 
@@ -414,9 +433,7 @@ def _end_turn(battle: dict[str, Any], h: dict[str, Any]) -> None:
     kept = [c for c in h["hand"] if "keep" in c.get("keywords", [])]
     h["discard"].extend(c for c in h["hand"] if "keep" not in c.get("keywords", []))
     h["hand"] = kept
-    lost = st.end_of_turn(h["statuses"])
-    if lost:
-        _lose(battle, h, lost, "burning")
+    _tick(battle, h, st.end_of_turn(h["statuses"], _defs(battle)))
 
 
 def _foe_phase(battle: dict[str, Any], rng: random.Random) -> None:
@@ -426,13 +443,12 @@ def _foe_phase(battle: dict[str, Any], rng: random.Random) -> None:
         if not alive(f):
             continue
         f["guard"] = 0
-        lost = st.start_of_turn(f["statuses"])
-        if lost:
-            _lose(battle, f, lost, "poisoned")
-            if not alive(f):
-                continue
-        if f["statuses"].pop("stunned", 0):
-            _log(battle, "stunned", actor=f["name"])
+        tick = st.start_of_turn(f["statuses"], _defs(battle))
+        _tick(battle, f, tick)
+        if not alive(f):
+            continue
+        if tick["skip"]:
+            _log(battle, "stunned", actor=f["name"], status=tick["skip"])
         else:
             _act(
                 battle,
@@ -442,9 +458,7 @@ def _foe_phase(battle: dict[str, Any], rng: random.Random) -> None:
             )
             f["step"] += 1
         if alive(f):
-            lost = st.end_of_turn(f["statuses"])
-            if lost:
-                _lose(battle, f, lost, "burning")
+            _tick(battle, f, st.end_of_turn(f["statuses"], _defs(battle)))
         _check_end(battle)
 
 
@@ -467,10 +481,15 @@ def _act(
         f["guard"] += move["amount"]
         if move.get("might"):
             st.add(f["statuses"], "might", move["might"])
+        if move.get("status_self"):
+            st.add(f["statuses"], move["status_self"], int(move.get("stacks_self", 1)), _defs(battle))
         _log(battle, "foe_guard", actor=f["name"], amount=move["amount"])
         return
     if kind == "buff":
-        st.add(f["statuses"], "might", move.get("might", 1))
+        if move.get("status_self"):
+            st.add(f["statuses"], move["status_self"], int(move.get("stacks_self", 1)), _defs(battle))
+        else:
+            st.add(f["statuses"], "might", move.get("might", 1))
         _log(battle, "buff", actor=f["name"], might=move.get("might", 1))
         return
     targets = party(battle)
@@ -487,7 +506,7 @@ def _act(
                 break
             _hit(battle, f, target, move["amount"], attack=True, label=f["attack_name"])
         if move.get("status") and alive(target):
-            st.add(target["statuses"], move["status"], int(move.get("stacks", 1)))
+            st.add(target["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
             _log(
                 battle,
                 "status",
@@ -498,7 +517,7 @@ def _act(
         return
     if kind == "afflict":
         for h in targets if move.get("area") else [target]:
-            st.add(h["statuses"], move["status"], int(move.get("stacks", 1)))
+            st.add(h["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
         _log(
             battle,
             "afflict",
@@ -512,7 +531,7 @@ def _act(
         for _ in range(int(move.get("n", 1))):
             target["discard"].append(cat.junk(move["card"]))
         if move.get("status"):
-            st.add(target["statuses"], move["status"], int(move.get("stacks", 1)))
+            st.add(target["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
         _log(
             battle,
             "junk",
@@ -547,7 +566,7 @@ def _hit(
 ) -> int:
     """Damage through Guard, then Ward, then HP. Returns HP lost."""
     if attack:
-        amount = st.attack_damage(amount, src["statuses"], tgt["statuses"])
+        amount = st.attack_damage(amount, src["statuses"], tgt["statuses"], _defs(battle))
     soaked = min(tgt["guard"], amount)
     tgt["guard"] -= soaked
     rest = amount - soaked
@@ -581,6 +600,24 @@ def _hit(
         st.add(tgt["statuses"], "might", 2)
         _log(battle, "phase", actor=tgt["name"])
     return rest
+
+
+def _defs(battle: dict[str, Any]) -> st.Defs:
+    return battle.get("status_defs")
+
+
+def _tick(battle: dict[str, Any], f: dict[str, Any], tick: dict[str, Any]) -> None:
+    """A turn's harm, mending and Guard from statuses."""
+    if tick.get("guard"):
+        f["guard"] += tick["guard"]
+    if tick.get("mended"):
+        healed = min(tick["mended"], f["max_hp"] - f["hp"])
+        if healed:
+            f["hp"] += healed
+            _log(battle, "heal", actor=f["name"], target=f["name"], amount=healed)
+    for name, amount in tick["lost"]:
+        if alive(f):
+            _lose(battle, f, amount, name)
 
 
 def _lose(battle: dict[str, Any], f: dict[str, Any], amount: int, why: str) -> None:
@@ -650,7 +687,7 @@ def _reachable(
     """Melee can't reach the back row while foes hold the front."""
     if f["row"] == "front":
         return True
-    reach = "reach" in card.get("keywords", []) and not st.has(h["statuses"], "blinded")
+    reach = "reach" in card.get("keywords", []) and not st.has_part(h["statuses"], "short_reach", _defs(battle))
     return reach or not any(x["row"] == "front" for x in foes(battle))
 
 
@@ -822,7 +859,7 @@ def _resolve(
                 _log(battle, "heal", actor=h["name"], target=f["name"], amount=healed)
         elif do == "status":
             for f in [x for x in aimed if alive(x)]:
-                st.add(f["statuses"], e["status"], int(e.get("stacks", 1)))
+                st.add(f["statuses"], e["status"], int(e.get("stacks", 1)), _defs(battle))
                 _log(
                     battle,
                     "status",
@@ -832,6 +869,11 @@ def _resolve(
                 )
         elif do == "might":
             st.add(h["statuses"], "might", int(e["amount"]))
+        elif do == "cleanse":
+            for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
+                gone = st.cleanse(f["statuses"], e.get("tag", "debuff"), _defs(battle))
+                if gone:
+                    _log(battle, "cleanse", actor=h["name"], target=f["name"], gone=gone)
         elif do == "draw":
             n = min(int(e.get("n", 1)), MAX_GAINED_DRAWS - h["gained"]["draw"])
             h["gained"]["draw"] += max(0, n)
@@ -950,7 +992,11 @@ def describe_intent(f: dict[str, Any], battle: dict[str, Any]) -> str:
     if k == "attack":
         hits = f" x{i['hits']}" if int(i.get("hits", 1)) > 1 else ""
         extra = f", {i['status']}" if i.get("status") else ""
-        return f"Attack {i['amount'] + f['statuses'].get('might', 0)}{hits}{on}{extra}"
+        if i.get("status"):
+            extra = f", {st.word(i['status'], _defs(battle))}"
+        flat = sum(n for k, n in f["statuses"].items() if not k.startswith("_") and any(
+            p["part"] == "stronger" for p in (st.lookup(k, _defs(battle)) or {}).get("parts", [])))
+        return f"Attack {i['amount'] + flat}{hits}{on}{extra}"
     if k == "area":
         return (
             f"{(i.get('label') or 'A blast').capitalize()}: {i['amount']} to everyone"
@@ -962,7 +1008,7 @@ def describe_intent(f: dict[str, Any], battle: dict[str, Any]) -> str:
     if k == "buff":
         return f"Grows stronger (Might {i.get('might', 1)})"
     if k == "afflict":
-        return f"{(i.get('label') or 'A curse').capitalize()}: {i['status']}" + (
+        return f"{(i.get('label') or 'A curse').capitalize()}: {st.word(i['status'], _defs(battle))}" + (
             " on everyone" if i.get("area") else on
         )
     if k == "junk":
@@ -976,7 +1022,7 @@ def describe_intent(f: dict[str, Any], battle: dict[str, Any]) -> str:
 
 def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
     """The fight as one player may see it: their own hand, others' hand sizes, every intent."""
-    out = {k: v for k, v in battle.items() if k not in ("fighters", "log")}
+    out = {k: v for k, v in battle.items() if k not in ("fighters", "log", "status_defs")}
     out["fighters"] = []
     for f in battle["fighters"]:
         v = {
@@ -993,7 +1039,7 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
                 "out",
             )
         }
-        v["statuses"] = st.describe(f["statuses"])
+        v["statuses"] = st.describe(f["statuses"], _defs(battle))
         if f["side"] == "foe":
             v.update(
                 threat=f["threat"],

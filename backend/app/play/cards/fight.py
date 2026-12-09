@@ -122,16 +122,16 @@ def describe(e: dict[str, Any]) -> str | None:
     if t == "down":
         return f"{e['target']} falls." if e.get("side") == "foe" else f"{e['target']} goes down!"
     if t == "tick":
-        return f"{e['target']} loses {e['amount']} HP ({e['status']})."
+        return f"{e['target']} loses {e['amount']} HP ({e.get('word') or e['status']})."
     if t == "heal":
         return f"{e['target']} recovers {e['amount']} HP." if e.get("amount") else None
     if t == "belt":
         return f"{e['actor']} uses {e['item']}: {e['target']} recovers {e['amount']} HP."
     if t == "status":
-        word = STATUS_NAMES.get(e["status"], e["status"])
+        word = e.get("word") or STATUS_NAMES.get(e["status"], e["status"])
         return f"{e['target']} is {word}."
     if t == "afflict":
-        word = STATUS_NAMES.get(e["status"], e["status"])
+        word = e.get("word") or STATUS_NAMES.get(e["status"], e["status"])
         whom = e.get("target") or "everyone"
         return f"{e['actor']} uses {e.get('label') or 'a trick'}: {whom} is {word}."
     if t == "junk":
@@ -148,7 +148,9 @@ def describe(e: dict[str, Any]) -> str | None:
     if t == "phase":
         return f"Bloodied, {e['actor']} fights harder!"
     if t == "stunned":
-        return f"{e['actor']} is stunned and loses its move."
+        return f"{e['actor']} is {e.get('word') or 'stunned'} and loses its move."
+    if t == "cleanse":
+        return f"{e['actor']} clears {e['target']} of {', '.join(e['gone'])}."
     if t == "shaken":
         return f"{e['actor']} wavers."
     if t == "timeout":

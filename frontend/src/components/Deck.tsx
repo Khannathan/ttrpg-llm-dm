@@ -31,6 +31,15 @@ export function Deck({ worldId, characterId }: { worldId: string; characterId: s
         Card power <span className="card-power">{deck.card_power}</span>{" "}
         <span className="muted">(the average strength of the deck; a new hero is about 100)</span>
       </p>
+      {(deck.lingering ?? []).length > 0 && (
+        <ul className="passive-list small">
+          {(deck.lingering ?? []).map((l) => (
+            <li key={l.name} title={l.text}>
+              <strong>{l.name}</strong> (until a {l.until} rest){l.checks ? `: ${l.checks > 0 ? "+" : ""}${l.checks} to checks` : ""}
+            </li>
+          ))}
+        </ul>
+      )}
       {deck.passives.length > 0 && (
         <ul className="passive-list small">
           {deck.passives.map((p, i) => (

@@ -18,6 +18,7 @@ export const CATEGORY_NAMES: Record<string, string> = {
   npc: "People",
   rumor: "Rumors",
   item: "Items",
+  status: "Statuses",
   player: "Your notes",
 };
 const CATEGORY_ORDER = Object.keys(CATEGORY_NAMES);

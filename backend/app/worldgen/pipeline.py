@@ -52,6 +52,7 @@ STEPS: list[tuple[str, str]] = [
     ("factions", "Founding factions"),
     ("settlements", "Building settlements"),
     ("points", "Hiding ruins and dungeons"),
+    ("statuses", "Inventing statuses"),
     ("opening", "Writing the opening"),
     ("npcs", "Populating the starting town"),
     ("materials", "Naming materials and trades"),
@@ -200,6 +201,20 @@ class WorldGenerator:
                 await self._progress(key, "done")
                 await self._checkpoint(key)
 
+            if s.invented_statuses:
+                await self._progress("statuses", "running")
+                st["statuses"] = await self._llm_step(
+                    "statuses",
+                    schemas.StatusList,
+                    prompts.statuses_task(n["statuses"]),
+                    prompts.brief(st, include=("overview", "races", "classes")),
+                )
+                from app.worldgen import statuses as wst
+
+                wst.settle(self.store, st["statuses"])
+                await self._progress("statuses", "done")
+                await self._checkpoint("statuses")
+
             await self._progress("opening", "running")
             names = [t["name"] for t in st["settlements"]["settlements"]]
             st["opening"] = await self._llm_step(
@@ -261,7 +276,7 @@ class WorldGenerator:
     def _trim(self, key: str, data: dict[str, Any]) -> None:
         """Drop extras if the model made more than asked (fewer is accepted). Only fresh
         replies are trimmed, so entries the player adds at a review stay."""
-        if key in ("races", "classes", "regions", "factions", "settlements", "points"):
+        if key in ("races", "classes", "regions", "factions", "settlements", "points", "statuses"):
             data[key] = data[key][: self.settings.counts[key]]
 
     def _start_town(self) -> dict[str, Any]:
@@ -509,6 +524,9 @@ class WorldGenerator:
         from app.worldgen.codex import build_codex
 
         build_codex(self.store)
+        from app.worldgen import statuses as wst
+
+        wst.codex(self.store)
 
 
 async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None) -> None:
