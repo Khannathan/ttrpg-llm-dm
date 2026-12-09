@@ -422,6 +422,31 @@ export function WorldReview({ worldId, onFinished }: { worldId: string; onFinish
             </section>
           ) : (
             <>
+            {state.balance && (
+              <section className="panel review-checks">
+                <h3>{state.balance.ok ? "The simulated fights pass" : "The simulated fights miss the targets"}</h3>
+                <p className="muted small">
+                  The game played fights for every kind of hero at ranks 1, 5 and 10 and against a lone boss with these numbers.
+                  {state.balance.rounds > 0 && ` The model revised them ${state.balance.rounds} time${state.balance.rounds > 1 ? "s" : ""}.`}
+                  {!state.balance.ok && " If you continue like this, the world uses the standard numbers and the codex says why."}
+                </p>
+                {state.balance.failures.length > 0 && (
+                  <ul className="small">{state.balance.failures.map((f, i) => <li key={i}>{f}</li>)}</ul>
+                )}
+                {state.balance.notes.length > 0 && (
+                  <>
+                    <p className="small"><strong>Reset to the standard value:</strong></p>
+                    <ul className="small">{state.balance.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+                  </>
+                )}
+                {state.balance.opinion && (
+                  <p className="small">
+                    <strong>Second opinion ({state.balance.opinion.verdict}{state.balance.opinion.kept ? ", changes kept" : ""}):</strong>{" "}
+                    {state.balance.opinion.notes}
+                  </p>
+                )}
+              </section>
+            )}
             {state.checks && (
               <section className="panel review-checks">
                 <h3>What the game makes of them</h3>

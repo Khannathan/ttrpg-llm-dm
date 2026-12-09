@@ -11,6 +11,8 @@ the party's own HP, so a level 10 fight is as long and as dangerous as a level 1
 
 from __future__ import annotations
 
+from app.rules import rulebook as _rb
+
 import random
 from typing import Any
 
@@ -19,12 +21,12 @@ from app.play.cards.catalog import power
 from app.rules import levels as lv
 
 # At level 1, against heroes with about 40 HP.
-FOE_STATS: dict[str, dict[str, int]] = {
+FOE_STATS: dict[str, dict[str, int]] = _rb.Tuned("foes.", {
     "minion": {"hp": 12, "hit": 4, "xp": 25},
     "standard": {"hp": 22, "hit": 7, "xp": 50},
     "elite": {"hp": 70, "hit": 11, "xp": 175},
     "boss": {"hp": 130, "hit": 14, "xp": 250},
-}
+})
 BASE_HERO_HP = 40
 DIFFICULTY = {"story": 0.75, "normal": 1.0, "hard": 1.3}  # foe HP and damage
 

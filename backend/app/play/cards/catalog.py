@@ -28,6 +28,7 @@ spend     {"kind": "spell" | "technique", "tier": n, "id": ability id}: also cos
 from __future__ import annotations
 
 from app.play.cards import statuses as _st
+from app.rules import rulebook as _rb
 
 import uuid
 from typing import Any
@@ -50,7 +51,7 @@ KEYWORDS: dict[str, str] = {
 
 # ---- the value curve ---------------------------------------------------------------
 
-BUDGET = {0: 3.0, 1: 6.0, 2: 13.0, 3: 21.0}  # value an Action cost buys at level 1
+BUDGET = _rb.Tuned("cards.budget.", {0: 3.0, 1: 6.0, 2: 13.0, 3: 21.0})  # value an Action cost buys at level 1
 SPEND_BONUS = (
     0.4  # per tier, for cards that also spend a slot, points, a use or pool points
 )
@@ -60,7 +61,7 @@ ROUNDING = 0.5  # numbers are whole, so allow for rounding
 UPGRADE_ROOM = 1.35  # an upgraded (+) card may go this far over
 
 # What one point of each effect is worth.
-PRICE = {
+PRICE = _rb.Tuned("price.", {
     "damage": 1.0,
     "guard": 1.2,
     "ward": 1.5,
@@ -69,7 +70,7 @@ PRICE = {
     "draw": 3.5,
     "action": 5.0,
     "cleanse": 3.0,
-}  # draw and action grow with level (they fetch or fuel stronger cards)
+})  # draw and action grow with level (they fetch or fuel stronger cards)
 AREA_FACTOR = 1.8  # damage to a row or every foe is worth this much more than to one
 ALLIES_FACTOR = 1.8  # the same for guard, ward or healing on every ally
 STATUS_PRICE = {  # per stack, as applied to a foe (the kit's tuned prices, statuses.BASE)
@@ -83,7 +84,7 @@ FOLLOWUP_PRICE = 0.25  # a Follow-up's bonus, as a share of its damage
 def power(level: int) -> float:
     """How much stronger every card is at this level than at level 1: 20% a rank (five
     levels), grown a little every level."""
-    return 1 + LEVEL_GROWTH * (lv.span(min(lv.FULL_LEVEL, int(level))) - 1)
+    return 1 + _rb.num("cards.level_growth") * (lv.span(min(lv.FULL_LEVEL, int(level))) - 1)
 
 
 def budget(cost: int, level: int = 1, tier: int = 0) -> float:
@@ -110,13 +111,13 @@ def value(card: dict[str, Any], level: int = 1) -> float:
             amount = _avg(e["dice"]) if e.get("dice") else float(e.get("amount", 0))
             amount *= int(e.get("hits", 1))
             damage += amount
-            total += amount * (AREA_FACTOR if target in ("row", "all_foes") else 1.0)
+            total += amount * (_rb.num("cards.area_factor") if target in ("row", "all_foes") else 1.0)
         elif do in ("guard", "ward", "heal"):
             amount = float(e.get("amount", 0)) * PRICE[do]
-            total += amount * (ALLIES_FACTOR if target == "all_allies" else 1.0)
+            total += amount * (_rb.num("cards.allies_factor") if target == "all_allies" else 1.0)
         elif do == "status":
             each = float(e.get("price") or STATUS_PRICE.get(e["status"], 2.0)) * int(e.get("stacks", 1))
-            total += each * (AREA_FACTOR if target in ("row", "all_foes") else 1.0)
+            total += each * (_rb.num("cards.area_factor") if target in ("row", "all_foes") else 1.0)
         elif do == "might":
             total += float(e.get("amount", 0)) * PRICE["might"]
         elif do == "cleanse":
@@ -466,7 +467,7 @@ def role_card(role: str, level: int = 1) -> dict[str, Any]:
             "spell",
             1,
             "all_allies",
-            [{"do": "guard", "amount": _amount(b / ALLIES_FACTOR, PRICE["guard"])}],
+            [{"do": "guard", "amount": _amount(b / _rb.num("cards.allies_factor"), PRICE["guard"])}],
         )
     if role == "hybrid":
         return card(
@@ -532,7 +533,7 @@ def _ability_effects(
         if effect in ("attack", "blast"):
             kws.append("reach")
             b -= KEYWORD_PRICE["reach"]
-        factor = AREA_FACTOR if target == "row" else 1.0
+        factor = _rb.num("cards.area_factor") if target == "row" else 1.0
         if condition:
             # A condition takes at most a third of the card's value; damage keeps the rest.
             price = STATUS_PRICE.get(condition, 2.0) * factor
@@ -546,7 +547,7 @@ def _ability_effects(
         return target, effects, kws
     if effect == "heal":
         target = "all_allies" if area else "ally"
-        factor = ALLIES_FACTOR if area else 1.0
+        factor = _rb.num("cards.allies_factor") if area else 1.0
         return (
             target,
             [{"do": "heal", "amount": _amount(b / factor, PRICE["heal"])}],
@@ -554,7 +555,7 @@ def _ability_effects(
         )
     if effect == "shield":
         target = "all_allies" if area else "ally"
-        factor = ALLIES_FACTOR if area else 1.0
+        factor = _rb.num("cards.allies_factor") if area else 1.0
         return (
             target,
             [{"do": "ward", "amount": _amount(b / factor, PRICE["ward"])}],

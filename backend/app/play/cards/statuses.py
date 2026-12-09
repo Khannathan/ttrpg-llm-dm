@@ -59,6 +59,7 @@ LIKES = ("poisoned", "burning", "frightened", "blinded", "prone", "restrained", 
 MAX_PARTS = 3
 MAX_WORLD = 40  # invented statuses a world may hold
 STEADY = "_steady"
+MAX_STACKS = 30  # a hard cap, whatever a card or foe asks for
 
 
 def _d(word: str, kind: str, tags: list[str], stacking: str, when: str, how: str,
@@ -346,9 +347,9 @@ def add(statuses: dict[str, int], name: str, stacks: int = 1, defs: Defs = None)
     if d["stacking"] == "once":
         statuses[name] = 1
     elif d["stacking"] == "max":
-        statuses[name] = max(statuses.get(name, 0), stacks)
+        statuses[name] = min(MAX_STACKS, max(statuses.get(name, 0), stacks))
     else:
-        statuses[name] = statuses.get(name, 0) + stacks
+        statuses[name] = min(MAX_STACKS, statuses.get(name, 0) + stacks)
     return True
 
 

@@ -200,7 +200,8 @@ export function CreateWorld() {
                 <legend>Add-on rules</legend>
                 <div className="addons">
                   {addons.map((a) => (
-                    <label className={`check-row${a.ready ? "" : " soon"}`} key={a.id}>
+                    <div key={a.id}>
+                    <label className={`check-row${a.ready ? "" : " soon"}`}>
                       <input
                         type="checkbox"
                         disabled={!a.ready}
@@ -214,6 +215,16 @@ export function CreateWorld() {
                         {!a.ready && <em className="soon-tag"> coming soon</em>} {a.text}
                       </span>
                     </label>
+                    {a.id === "free_rein" && s.addons?.includes("free_rein") && (
+                    <label className="check-row sub-check">
+                      <input type="checkbox" checked={!!s.second_opinion} onChange={(e) => set("second_opinion", e.target.checked)} />
+                      <span>
+                        <strong>Second opinion.</strong> After the game's checks pass, the DM model looks the numbers over too and can
+                        suggest changes (kept only if they pass the same checks). Free rein worlds take a few minutes longer to make.
+                      </span>
+                    </label>
+                  )}
+                    </div>
                   ))}
                 </div>
               </fieldset>

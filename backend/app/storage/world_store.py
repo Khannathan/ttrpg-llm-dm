@@ -623,7 +623,13 @@ class WorldRegistry:
             return False
 
     def open(self, world_id: str) -> WorldStore:
-        return WorldStore(self.path_for(world_id))
+        """The world's store. Its rulebook (free rein worlds) becomes the active one, so
+        every number the game works out while serving this world follows its curves."""
+        from app.rules import rulebook
+
+        store = WorldStore(self.path_for(world_id))
+        rulebook.activate(store.get_world_meta("rulebook"))
+        return store
 
     def delete(self, world_id: str) -> None:
         shutil.rmtree(self.path_for(world_id).parent)

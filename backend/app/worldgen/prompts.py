@@ -234,3 +234,31 @@ def statuses_task(n: int) -> str:
         "stacks, so a strong status is simply applied less. One or two may linger after the fight with a checks "
         "part (a lingering wound, -2 to checks until a long rest). Names and words fit the world's tone."
     )
+
+
+def rulebook_task(lines: str) -> str:
+    return (
+        "This world runs on FREE REIN: you set the numbers its fights and cards come from, and balance them "
+        "yourself. Fit them to the world: a grim world can have foes that hit harder and heal that costs more; a "
+        "heroic one, cheap healing and big swingy cards. Fights must still be fun: ordinary fights won most of the "
+        "time in 2-8 rounds while costing some HP, a lone boss dangerous but beatable. The game will simulate "
+        "fights with your numbers and tell you what misses.\n\n"
+        "Set EVERY number below (key: what it is; the game's standard value; allowed range). Costlier cards must "
+        "carry more, and minion < standard < elite < boss in both HP and hit.\n" + lines
+    )
+
+
+def rulebook_revise(failures: list[str], notes: list[str]) -> str:
+    out = "The game simulated fights with your numbers. These miss the targets:\n" + "\n".join(f"- {f}" for f in failures[:12])
+    if notes:
+        out += "\nThese were outside the rules and were reset:\n" + "\n".join(f"- {n}" for n in notes[:12])
+    return out + "\nWrite the whole rulebook again with numbers that fix this, keeping your world's feel."
+
+
+def second_opinion_task(idea: str, lines: str) -> str:
+    return (
+        "Another model wrote these numbers for a world's card fights, and the game's simulator passed them. Look "
+        "them over as a game designer: anything likely to feel bad in play (a dead card type, grindy fights, "
+        "healing that makes danger pointless)? Say fine, or adjust with only the numbers you would change.\n"
+        f"Its idea: {idea}\n{lines}"
+    )

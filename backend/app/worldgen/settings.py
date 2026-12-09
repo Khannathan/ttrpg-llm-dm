@@ -25,8 +25,8 @@ STATUS_COUNTS = {"small": 8, "medium": 10, "large": 12, "huge": 14, "epic": 15}
 # turns on when its stage of the plan is built; until then the wizard shows it greyed out.
 AddOn = Literal["free_rein", "artifacts_of_power", "manpower", "building"]
 ADDONS: dict[str, dict[str, str | bool]] = {
-    "free_rein": {"label": "Free rein", "ready": False,
-                  "text": "The AI sets every number itself (stats, cards, items, foes, prices) and balances its own work."},
+    "free_rein": {"label": "Free rein", "ready": True,
+                  "text": "The AI sets the world's numbers itself (card values, foe strength, and more with each update) and balances its own work through simulated fights."},
     "artifacts_of_power": {"label": "Artifacts of Power", "ready": False,
                            "text": "World bosses guard one-of-a-kind artifacts that level up, tier up and evolve."},
     "manpower": {"label": "Manpower and armies", "ready": False,
@@ -71,6 +71,10 @@ class WorldSettings(BaseModel):
     skill_pace: float = Field(1.0, ge=0.25, le=10.0, description="Multiplies the XP every skill action gives")
     continents: int = Field(
         1, ge=1, le=6, description="How many continents; the first is built now, the rest in the background during play"
+    )
+    second_opinion: bool = Field(
+        False,
+        description="Free rein: after the game's checks pass, the DM model reviews the world's numbers too",
     )
     invented_statuses: bool = Field(
         True,

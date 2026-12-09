@@ -61,6 +61,7 @@ PARTS: dict[str, list[Part]] = {
     "settlements": [Part("settlements", "Settlements", sc.SettlementList, "settlements")],
     "points": [Part("points", "Places of interest", sc.PointList, "points")],
     "statuses": [Part("statuses", "Statuses", sc.StatusList, "statuses")],
+    "rulebook": [Part("rulebook", "The world's numbers", sc.Rulebook, "numbers", can_add=False)],
     "opening": [Part("opening", "The opening", sc.Opening)],
     "npcs": [Part("npcs:0", "People of the starting town", sc.NPCList, "npcs")],
     "materials": [
@@ -80,6 +81,7 @@ LABELS = {
     "settlements": "Settlements",
     "points": "Ruins and dungeons",
     "statuses": "Invented statuses",
+    "rulebook": "Free rein numbers",
     "opening": "Opening scene",
     "npcs": "Starting town's people",
     "materials": "Materials and trades",
@@ -95,6 +97,7 @@ CONTEXT: dict[str, tuple[str, ...]] = {
     "settlements": ("overview", "races", "regions", "factions"),
     "points": ("overview", "regions", "factions"),
     "statuses": ("overview", "races", "classes"),
+    "rulebook": ("overview", "races", "classes"),
     "npcs": ("overview", "factions", "settlements"),
     "materials": ("overview", "regions"),
     "grind": ("overview", "regions"),
@@ -180,9 +183,11 @@ def view(store: WorldStore) -> dict[str, Any]:
         "steps": [
             {"key": k, "label": LABELS[k], "state": "done" if i < at else "current" if i == at else "later"}
             for i, k in enumerate(ORDER)
-            if k != "statuses" or settings.get("invented_statuses", True)
+            if (k != "statuses" or settings.get("invented_statuses", True))
+            and (k != "rulebook" or "free_rein" in (settings.get("addons") or []))
         ],
         "checks": _status_checks(store) if step == "statuses" else None,
+        "balance": _balance(store) if step == "rulebook" else None,
         "parts": parts,
         "map": step == "map",
         "guidance": store.get_meta(f"guide:{step}") or "",
@@ -200,6 +205,17 @@ def _status_checks(store: WorldStore) -> dict[str, Any]:
     defs, notes = cst.check_all(raws)
     kept = [{"name": d["name"], "like": d["like"], "text": d["text"], "price": d["price"]} for d in defs]
     return {"kept": kept, "notes": notes}
+
+
+def _balance(store: WorldStore) -> dict[str, Any]:
+    """The drafted rulebook as the game judges it now (bounds, then simulated fights)."""
+    from app.worldgen import freerein
+
+    draft = store.get_meta("gen:rulebook") or {}
+    r = freerein.settle(draft)
+    book = store.get_world_meta("rulebook") or {}
+    return {"ok": r["ok"], "failures": r["failures"], "notes": r["notes"], "rounds": book.get("rounds", 0),
+            "opinion": book.get("opinion"), "labels": freerein.LABELS}  # fmt: skip
 
 
 # ---- changing a step's drafts ---------------------------------------------------------

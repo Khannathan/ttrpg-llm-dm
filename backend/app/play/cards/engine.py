@@ -43,6 +43,11 @@ class CardError(ValueError):
 # ---- building a fight ---------------------------------------------------------------
 
 
+# Hard caps, whatever a world's numbers say (free rein): Guard or Ward never above this many
+# times the fighter's max HP, and no blow above this many times its target's max HP.
+DEFENSE_CAP = 3
+HIT_CAP = 3
+
 def hero(
     name: str,
     hp: int,
@@ -567,6 +572,7 @@ def _hit(
     """Damage through Guard, then Ward, then HP. Returns HP lost."""
     if attack:
         amount = st.attack_damage(amount, src["statuses"], tgt["statuses"], _defs(battle))
+    amount = min(amount, HIT_CAP * tgt["max_hp"])
     soaked = min(tgt["guard"], amount)
     tgt["guard"] -= soaked
     rest = amount - soaked
@@ -834,7 +840,7 @@ def _resolve(
                         _hit(battle, h, f, amount, attack=True, card=card["name"])
         elif do == "guard":
             for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
-                f["guard"] += int(e["amount"])
+                f["guard"] = min(f["guard"] + int(e["amount"]), DEFENSE_CAP * f["max_hp"])
                 _log(
                     battle,
                     "guard",
@@ -844,7 +850,7 @@ def _resolve(
                 )
         elif do == "ward":
             for f in aimed:
-                f["ward"] += int(e["amount"])
+                f["ward"] = min(f["ward"] + int(e["amount"]), DEFENSE_CAP * f["max_hp"])
                 _log(
                     battle,
                     "ward",
