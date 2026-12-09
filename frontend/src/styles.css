@@ -3809,3 +3809,19 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
     position: static;
   }
 }
+
+/* add-on rulesets in the Create a world page */
+.addons {
+  display: grid;
+  gap: 0.4rem;
+}
+.addons .check-row {
+  font-weight: normal;
+}
+.addons .check-row.soon {
+  opacity: 0.6;
+}
+.soon-tag {
+  font-size: var(--t-sm);
+  color: var(--brass-dim);
+}

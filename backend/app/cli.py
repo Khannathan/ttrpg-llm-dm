@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p = sub.add_parser("generate", help="generate a world")
     p.add_argument("prompt", nargs="?", default="", help="your pitch for the world")
-    p.add_argument("--size", choices=["small", "medium", "large"], default="small")
+    p.add_argument("--size", choices=["small", "medium", "large", "huge", "epic"], default="small")
     p.add_argument("--genre", default="high fantasy")
     p.add_argument("--tone", default="adventurous")
     p.add_argument("--races", type=int, default=4)
