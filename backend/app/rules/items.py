@@ -142,7 +142,9 @@ def item_price(base: str, rarity: str) -> int:
     )
     if b["kind"] in ("consumable", "scroll") and rarity != "common":
         extra = RARITY_PRICE.get(rarity, 0) // 3
-    return int(b["price"] + extra)
+    from app.rules import rulebook
+
+    return max(1, round((b["price"] + extra) * rulebook.num("economy.prices")))
 
 
 def sell_price(item: dict[str, Any]) -> int:

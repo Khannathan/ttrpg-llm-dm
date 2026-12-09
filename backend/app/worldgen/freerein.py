@@ -55,6 +55,14 @@ LABELS = {
     "foes.elite.hit": "an elite's blow",
     "foes.boss.hp": "a boss's HP",
     "foes.boss.hit": "a boss's blow",
+    "rarity.step": "how much stronger gear gets per rarity step (0.1 = +10%)",
+    "loot.common": "how often dropped gear is common (a weight)",
+    "loot.uncommon": "how often it is uncommon",
+    "loot.rare": "how often it is rare",
+    "loot.epic": "how often it is epic",
+    "loot.legendary": "how often it is legendary",
+    "economy.prices": "every price in shops, against the standard (1 = standard)",
+    "economy.gold": "the gold foes carry, against the standard (keep prices / gold 0.6-1.6)",
 }
 
 

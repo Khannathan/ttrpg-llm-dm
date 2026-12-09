@@ -232,9 +232,9 @@ def _one_fight(store: WorldStore, play: dict[str, Any], run: dict[str, Any], rng
     allies = ses._party(store, play)
     if battle["status"] == "victory":
         xp = fight.xp_total
-        gold = sum(
+        gold = round(sum(
             dice.roll(ses.LOOT_GOLD[c.threat]).total for c in fight.combatants if c.side == "enemy" and c.threat
-        )
+        ) * ses.rulebook.num("economy.gold"))
         share = gold // len(heroes)
         for h in heroes:
             h["xp"] = int(h.get("xp", 0)) + xp

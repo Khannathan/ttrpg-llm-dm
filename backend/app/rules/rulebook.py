@@ -48,9 +48,23 @@ SPEC: dict[str, tuple[float, float, float]] = {
     "foes.elite.hit": (11, 5, 22),
     "foes.boss.hp": (130, 60, 320),
     "foes.boss.hit": (14, 7, 30),
+    # gear: how much each rarity step adds, and how often each rarity drops (weights)
+    "rarity.step": (0.10, 0.05, 0.25),
+    "loot.common": (60, 20, 90),
+    "loot.uncommon": (25, 5, 50),
+    "loot.rare": (10, 2, 30),
+    "loot.epic": (4, 0.5, 15),
+    "loot.legendary": (1, 0.1, 5),
+    # the economy: every price, and the gold foes carry
+    "economy.prices": (1.0, 0.5, 2.0),
+    "economy.gold": (1.0, 0.5, 2.0),
 }
+AFFORD = (0.6, 1.6)  # prices / gold: gear stays about as many fights away as the standard
 DEFAULTS: dict[str, float] = {k: v[0] for k, v in SPEC.items()}
 # Numbers that must rise in this order (a costlier card carries more, a boss outlasts an elite).
+FALLING: list[tuple[str, ...]] = [  # numbers that must fall in this order (rarer drops less)
+    ("loot.common", "loot.uncommon", "loot.rare", "loot.epic", "loot.legendary"),
+]
 ORDERED: list[tuple[str, ...]] = [
     ("cards.budget.0", "cards.budget.1", "cards.budget.2", "cards.budget.3"),
     ("foes.minion.hp", "foes.standard.hp", "foes.elite.hp", "foes.boss.hp"),
@@ -146,6 +160,21 @@ def check(numbers: dict[str, Any]) -> tuple[dict[str, float], list[str], list[st
                 notes.append(f"{' < '.join(c.split('.')[-2] + '.' + c.split('.')[-1] for c in chain)} must rise: "
                              "the standard numbers are used for that row")  # fmt: skip
                 break
+    for chain in FALLING:
+        if any(out[b] >= out[a] for a, b in zip(chain, chain[1:])):
+            for k in chain:
+                if out[k] != DEFAULTS[k]:
+                    fell.append(k)
+                out[k] = DEFAULTS[k]
+            notes.append("rarer gear must drop less often: the standard drop odds are used")
+    ratio = out["economy.prices"] / out["economy.gold"]
+    if not AFFORD[0] <= ratio <= AFFORD[1]:
+        for k in ("economy.prices", "economy.gold"):
+            if out[k] != DEFAULTS[k]:
+                fell.append(k)
+            out[k] = DEFAULTS[k]
+        notes.append(f"prices x{numbers.get('economy.prices')} against gold x{numbers.get('economy.gold')} would make gear "
+                     f"{'far out of reach' if ratio > 1 else 'nearly free'}: the standard economy is used")  # fmt: skip
     return out, notes, sorted(set(fell))
 
 
