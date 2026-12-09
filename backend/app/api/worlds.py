@@ -108,6 +108,7 @@ def get_world(world_id: str, request: Request) -> dict[str, Any]:
         "opening": store.get_meta("opening"),
         "start": store.get_meta("start"),
         "map_size": store.get_meta("map_size"),
+        "continents": store.get_world_meta("continents") or [],
         "counts": counts,
         "job_id": active.id if (active := _state(request).jobs.active_for(world_id)) else None,
     }

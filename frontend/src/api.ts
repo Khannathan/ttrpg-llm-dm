@@ -36,6 +36,7 @@ export interface WorldSettings {
   tech_level: string;
   world_size: "small" | "medium" | "large" | "huge" | "epic";
   addons?: string[];
+  continents?: number;
   race_count: number;
   faction_count: number;
   content_rating: "family" | "teen" | "mature";
@@ -48,6 +49,12 @@ export interface WorldSettings {
   skills?: "standard" | "generated";
   skill_pace?: number;
   review_steps?: boolean;
+}
+
+export interface Continent {
+  index: number;
+  name: string;
+  status: "waiting" | "building" | "ready";
 }
 
 export interface AddOnInfo {
@@ -83,6 +90,7 @@ export interface WorldDetail {
   opening: Opening | null;
   start: { settlement_id: string; hex: [number, number] } | null;
   map_size: { cols: number; rows: number } | null;
+  continents?: Continent[];
   counts: Record<string, number>;
   job_id: string | null;
 }

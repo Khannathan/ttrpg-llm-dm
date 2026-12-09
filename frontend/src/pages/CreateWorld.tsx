@@ -23,6 +23,7 @@ const DEFAULTS: WorldSettings = {
   skill_pace: 1,
   review_steps: true,
   addons: [],
+  continents: 1,
 };
 
 const EXAMPLES = [
@@ -160,6 +161,20 @@ export function CreateWorld() {
                   ["epic", "Epic: 16 regions, 26 towns"],
                 ]}
               />
+              <div className="field continents">
+                <label htmlFor="continents">Continents</label>
+                <select id="continents" value={s.continents ?? 1} onChange={(e) => set("continents", Number(e.target.value))}>
+                  {[1, 2, 3, 4, 5, 6].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? "One" : n}
+                    </option>
+                  ))}
+                </select>
+                <span className="hint">
+                  Each continent is this size. You start playing on the first; the rest are built in the background while you play, with sea
+                  between them.
+                </span>
+              </div>
               {(s.world_size === "huge" || s.world_size === "epic") && (
                 <span className="hint">Bigger worlds take a good deal longer to create: expect an hour or more on a local model.</span>
               )}

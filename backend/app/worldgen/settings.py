@@ -67,6 +67,9 @@ class WorldSettings(BaseModel):
         "standard", description="The standard twelve skills, or names the AI writes for this world"
     )
     skill_pace: float = Field(1.0, ge=0.25, le=10.0, description="Multiplies the XP every skill action gives")
+    continents: int = Field(
+        1, ge=1, le=6, description="How many continents; the first is built now, the rest in the background during play"
+    )
     review_steps: bool = Field(
         False, description="Pause after each world-building step so the player can look it over, edit or redo it"
     )
