@@ -88,6 +88,7 @@ export function WorldList() {
                   </a>
                   {w.tagline && <span className="tagline">{w.tagline}</span>}
                   {w.status === "generating" && <span className="status-note">Still being created</span>}
+                  {w.status === "review" && <span className="status-note">Waiting for you to review a step. Open it to continue.</span>}
                   {w.status === "failed" && <span className="status-note failed">Creation stopped partway. Open it to resume.</span>}
                 </div>
                 {isHost && (

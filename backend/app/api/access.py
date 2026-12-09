@@ -90,7 +90,7 @@ def rule_for(method: str, path: str) -> str:
         if rest == "" and method == "DELETE":
             return HOST
         if rest in ("resume", "export", "settings", "invites", "members") or rest.startswith(
-            ("editor/", "saves", "invites/", "members/")
+            ("editor/", "saves", "invites/", "members/", "review")
         ):
             return HOST
         if re.match(r"^classes/[^/]+/abilities", rest) and method != "GET":

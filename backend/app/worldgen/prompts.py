@@ -36,6 +36,13 @@ def system_prompt(s: WorldSettings) -> str:
     )
 
 
+def with_guidance(task: str, guidance: str | None) -> str:
+    """A step's task plus what the player asked for when they had it redone."""
+    if not guidance or not guidance.strip():
+        return task
+    return f"{task}\n\nThe player reviewed an earlier draft of this step and asks: {guidance.strip()}"
+
+
 def _bullets(items: list[str]) -> str:
     return "\n".join(f"- {i}" for i in items) if items else "- (none yet)"
 
