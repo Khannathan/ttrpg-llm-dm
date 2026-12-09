@@ -249,6 +249,9 @@ class WorldGenerator:
             self.store.set_meta("status", "failed")
             self.store.set_meta("error", str(exc))
             raise
+        from app.worldgen import continents
+
+        continents.start(self.store, s)
         self.store.set_meta("status", "ready")
         self.store.set_meta("review", None)
         self.store.set_meta("error", None)

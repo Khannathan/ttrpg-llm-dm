@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Entity, type Hex, type LoreEntry, type PartyHero, type PlayState, type RoutePreview, type Spot, type WorldDetail, type WorldMap } from "../api";
+import { api, type Continent, type Entity, type Hex, type LoreEntry, type PartyHero, type PlayState, type RoutePreview, type Spot, type WorldDetail, type WorldMap } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
 import { Characters } from "../components/Characters";
 import { Codex } from "../components/Codex";
@@ -107,7 +107,7 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
         </nav>
       </div>
       {tab === "play" && <Play worldId={worldId} />}
-      {tab === "map" && <MapTab key={sub ?? "map"} worldId={worldId} sub={sub} />}
+      {tab === "map" && <MapTab key={sub ?? "map"} worldId={worldId} sub={sub} continents={world.continents ?? []} />}
       {tab === "story" && <StoryTab world={world} />}
       {tab === "codex" && <Codex worldId={worldId} />}
       {tab === "characters" && <Characters key={sub ?? "list"} worldId={worldId} sub={sub} />}
@@ -119,7 +119,27 @@ export function WorldView({ worldId, tab, sub }: { worldId: string; tab: Tab; su
 
 // ---- map ---------------------------------------------------------------------
 
-function MapTab({ worldId, sub }: { worldId: string; sub?: string }) {
+function Growing({ continents }: { continents: Continent[] }) {
+  if (continents.length < 2) return null;
+  const ready = continents.filter((c) => c.status === "ready");
+  const building = continents.find((c) => c.status === "building");
+  return (
+    <div className="panel growing">
+      <strong>
+        {ready.length} of {continents.length} continents charted
+      </strong>
+      {ready.length > 1 && <p className="muted small">Known across the sea: {ready.slice(1).map((c) => c.name).join(", ")}. Only a ship could reach them.</p>}
+      {ready.length < continents.length && (
+        <p className="muted small">
+          {building ? "The world model is shaping another land while it isn't busy" : "More lands wait to be shaped"}. You'll hear of each one in the
+          codex when it's ready.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MapTab({ worldId, sub, continents = [] }: { worldId: string; sub?: string; continents?: Continent[] }) {
   // #/world/<id>/map/<col>,<row> opens the map on that hex (quest log links use it).
   const focus = useMemo<[number, number] | null>(() => {
     const m = /^(\d+),(\d+)$/.exec(sub ?? "");
@@ -168,6 +188,7 @@ function MapTab({ worldId, sub }: { worldId: string; sub?: string }) {
         </label>
       </div>
       <aside className="sidebar" aria-live="polite">
+        <Growing continents={continents} />
         <HexDetails worldId={worldId} map={map} hex={selected} showAll={showAll} lore={lore} />
         {play?.active && selected && (
           <TravelBox worldId={worldId} map={map} play={play} hex={selected} onRoute={setRoute} />

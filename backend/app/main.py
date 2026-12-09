@@ -17,6 +17,7 @@ from app.config import REPO_ROOT
 from app.state import AppState
 from app.art.draw import ArtWorker
 from app.ticker import Ticker
+from app.worldgen.continents import ContinentWorker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -30,7 +31,10 @@ async def lifespan(app: FastAPI):
     app.state.app.ticker.start()
     app.state.app.artist = ArtWorker(app.state.app)
     app.state.app.artist.start()
+    app.state.app.continents = ContinentWorker(app.state.app)
+    app.state.app.continents.start()
     yield
+    await app.state.app.continents.stop()
     await app.state.app.artist.stop()
     await app.state.app.ticker.stop()
     await app.state.app.llm.aclose()

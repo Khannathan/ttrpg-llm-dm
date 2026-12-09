@@ -3825,3 +3825,14 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   font-size: var(--t-sm);
   color: var(--brass-dim);
 }
+
+.growing {
+  margin-bottom: 1rem;
+}
+.growing p {
+  margin: 0.3rem 0 0;
+}
+.field.continents {
+  margin-top: 0.8rem;
+  max-width: 34rem;
+}
