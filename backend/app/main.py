@@ -58,7 +58,8 @@ if (UI_DIR / "assets").is_dir():
 def index() -> FileResponse | HTMLResponse:
     page = UI_DIR / "index.html"
     if page.exists():
-        return FileResponse(page)
+        # Always check for a newer page, so an update's new scripts load without a hard refresh.
+        return FileResponse(page, headers={"Cache-Control": "no-cache"})
     return HTMLResponse(
         "<h1>The game UI isn't built</h1><p>Run <code>npm install</code> and <code>npm run build</code> "
         "in the <code>frontend</code> folder, or use the API at <a href='/docs'>/docs</a>.</p>",

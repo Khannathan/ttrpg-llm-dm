@@ -80,5 +80,7 @@ def test_index_serves_ui_or_explains_how_to_build_it():
         resp = client.get("/")
         if (UI_DIR / "index.html").exists():
             assert resp.status_code == 200 and '<div id="root">' in resp.text
+            # The page is always re-checked, so an update's new scripts load without a hard refresh.
+            assert resp.headers["cache-control"] == "no-cache"
         else:
             assert resp.status_code == 503 and "npm run build" in resp.text
