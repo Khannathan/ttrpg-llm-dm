@@ -311,6 +311,18 @@ export function ShopView({
             : "."}
         </p>
       )}
+      {!!shop.goods?.length && (
+        <p className="shop-terms small">
+          {shop.goods.map((g, i) => (
+            <span key={g.good}>
+              {i > 0 ? "; " : ""}
+              <strong>{g.name}</strong>: {g.note} ({g.factor < 1 ? "-" : "+"}
+              {Math.round(Math.abs(g.factor - 1) * 100)}%)
+            </span>
+          ))}
+          .
+        </p>
+      )}
       <p className="haggle">
         <button
           className="btn"

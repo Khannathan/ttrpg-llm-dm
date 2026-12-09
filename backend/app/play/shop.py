@@ -13,6 +13,8 @@ worse one if it goes badly.
 
 from __future__ import annotations
 
+from app.play import market
+
 import random
 from typing import Any
 
@@ -184,15 +186,22 @@ def _terms(store: WorldStore) -> dict[str, Any]:
         "conditions": [wld.EFFECTS[e["kind"]]["label"] for e in wld.town_effects(store, settlement)],
         "haggled": haggle.get("day") == day,
         "deal": deal,
+        "market": market.factors(store, settlement),
     }
 
 
 def _buy_price(item: dict[str, Any], terms: dict[str, Any]) -> int:
-    return max(1, round(item["price"] * terms["buy"]))
+    return max(1, round(item["price"] * terms["buy"] * _local(item, terms)))
 
 
 def _sell_price(item: dict[str, Any], terms: dict[str, Any]) -> int:
-    return round(sell_price(item) * terms["sell"])
+    return round(sell_price(item) * terms["sell"] * _local(item, terms))
+
+
+def _local(item: dict[str, Any], terms: dict[str, Any]) -> float:
+    """Supply and demand here (app/play/market.py): made here is cheap, scarce is dear."""
+    good = market.good_of(item)
+    return float((terms.get("market") or {}).get(good, 1.0)) if good else 1.0
 
 
 def view(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
@@ -210,6 +219,8 @@ def view(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
             i["id"]: _sell_price(i, terms) for i in character.get("inventory", [])
         },
         "terms": terms,
+        "goods": market.summary(store, settlement_here(store)),
+        "coin": market.coin(store),
     }
 
 

@@ -3840,3 +3840,7 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   margin-top: 0.8rem;
   max-width: 34rem;
 }
+
+.facts .upkeep { cursor: help; }
+.facts .upkeep.gain { color: #a9d0c2; }
+.facts .upkeep.loss { color: #e0a0a8; }
