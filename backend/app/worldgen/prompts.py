@@ -295,3 +295,13 @@ def foe_numbers_task(lines: str) -> str:
 
 def foe_numbers_revise(misses: list[str]) -> str:
     return "These foes break the rules:\n" + "\n".join(f"- {m}" for m in misses[:20]) + "\nWrite every foe's numbers again, fixing these."
+
+
+def nature_task(regions: list[str]) -> str:
+    return (
+        "Give every region its own plants and animals, fitting its land and the world's magic: 2-4 plants and 2-4 "
+        "animals each. Tiers run from 1 (common) to 6 (legendary); spread them, with most regions' life in tiers "
+        "1-3 and the dangerous lands holding the rarer ones. A few plants are hazards to gather; some animals are "
+        "hostile and attack travellers (give those a threat and how they fight). Regions:\n"
+        + "\n".join(f"- {r}" for r in regions)
+    )

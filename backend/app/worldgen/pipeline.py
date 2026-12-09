@@ -52,6 +52,7 @@ STEPS: list[tuple[str, str]] = [
     ("factions", "Founding factions"),
     ("settlements", "Building settlements"),
     ("points", "Hiding ruins and dungeons"),
+    ("nature", "Growing plants and animals"),
     ("statuses", "Inventing statuses"),
     ("rulebook", "Balancing the world's numbers"),
     ("fr_peoples", "Setting the numbers of peoples and classes"),
@@ -206,6 +207,19 @@ class WorldGenerator:
                 st[key] = await self._llm_step(key, schema, task(), context)
                 await self._progress(key, "done")
                 await self._checkpoint(key)
+
+            from app.worldgen import nature
+
+            await self._progress("nature", "running")
+            st["nature"] = await self._llm_step(
+                "nature",
+                schemas.NatureList,
+                prompts.nature_task([f"{r['name']} ({r['biome']}, danger {r['danger_level']})" for r in st["regions"]["regions"]]),
+                prompts.brief(st, include=("overview",)),
+            )
+            nature.settle(self.store, st["nature"], st["regions"]["regions"])
+            await self._progress("nature", "done")
+            await self._checkpoint("nature")
 
             if s.invented_statuses:
                 await self._progress("statuses", "running")
@@ -423,8 +437,11 @@ class WorldGenerator:
             put("race", apply_race_template({**r, **(own(store, "race", r["name"]) or {})}))
         for c in st["classes"]["classes"]:
             put("class", apply_class_template({**c, **(own(store, "class", c["name"]) or {})}))
+        from app.worldgen import nature
+
+        life = store.get_world_meta(nature.META) or {}
         for r in st["regions"]["regions"]:
-            put("region", r)
+            put("region", nature.with_beasts(r, life))
 
         regions = NameMatcher(ids["region"])
         region_ids = list(ids["region"].values())
@@ -583,6 +600,9 @@ class WorldGenerator:
         from app.worldgen import statuses as wst
 
         wst.codex(self.store)
+        from app.worldgen import nature
+
+        nature.codex(self.store)
         from app.worldgen import freerein
 
         freerein.report(self.store)

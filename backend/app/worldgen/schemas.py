@@ -670,3 +670,40 @@ class FoeNumbersList(BaseModel):
     """Free rein: how tough and hard-hitting each of the world's foes is."""
 
     foes: list[FoeNumbers] = Field(description="One per foe listed")
+
+
+# ---- flora and fauna (app/worldgen/nature.py) -------------------------------------------------
+
+
+class Temperament(str, Enum):
+    docile = "docile"
+    wary = "wary"
+    hostile = "hostile"
+
+
+class Plant(BaseModel):
+    name: Short = Field(description="Its name, 1-3 words")
+    description: Text(240) = Field(description="One or two sentences: what it looks like and what people use it for")
+    tier: ClampedInt(1, 6, "How rare and potent: 1 common weed, 6 legendary bloom")
+    hazard: bool = Field(description="True if it stings, poisons or bewilders whoever gathers it carelessly")
+
+
+class Animal(BaseModel):
+    name: Short = Field(description="Its name, 1-3 words")
+    description: Text(240) = Field(description="One or two sentences: what it is and how people hunt it")
+    tier: ClampedInt(1, 6, "How rare and prized its hide and meat are: 1 common, 6 legendary")
+    temperament: LooseEnum(Temperament) = Field(description="docile, wary, or hostile (it attacks travellers)")
+    threat: LooseEnum(FoeThreat) = Field(description="If hostile: how dangerous in a fight")
+    attack_name: Short = Field(description="How it fights, e.g. 'raking claws'")
+
+
+class RegionNature(BaseModel):
+    region: Short = Field(description="The region's name, exactly as given")
+    plants: list[Plant] = Field(description="2-4 plants that grow there")
+    animals: list[Animal] = Field(description="2-4 animals that live there")
+
+
+class NatureList(BaseModel):
+    """Every region's own plants and animals."""
+
+    regions: list[RegionNature] = Field(description="One per region, every region")
