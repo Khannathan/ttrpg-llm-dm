@@ -579,6 +579,8 @@ def ability_card(
     effect = power_.get("effect")
     if effect not in SPELL_TYPE:
         return None
+    if power_.get("design"):
+        return _designed(power_, level, spends, mod)
     tier = int(power_.get("tier", 0))
     spends = spends and tier >= 1
     cost = ability_cost(tier)
@@ -621,6 +623,41 @@ def ability_card(
         fallback=fallback,
         source="class",
     )
+
+
+def _designed(power_: dict[str, Any], level: int, spends: bool, mod: int) -> dict[str, Any]:
+    """A free rein ability card (app/characters/fr_cards.py): the model's design, its
+    numbers grown from the level it was designed at as the game's own cards grow. Without
+    spending, it plays as the game's own tier 0 version."""
+    d = power_["design"]
+    grow = power(level) / power(int(d.get("level", 1)))
+    tier = int(power_.get("tier", 0))
+    effects = []
+    for e in d["effects"]:
+        e = dict(e)
+        if e["do"] in ("damage", "guard", "ward", "heal"):
+            e["amount"] = max(1, round(int(e.get("amount") or 1) * grow)) + (mod if e["do"] == "damage" else 0)
+        effects.append({k: v for k, v in e.items() if k in _EFFECT_KEYS[e["do"]]})
+    spends = spends and tier >= 1
+    fallback = None
+    if spends:
+        plain = {k: v for k, v in power_.items() if k != "design"}
+        base = ability_card(plain, level, False, mod)
+        fallback = base["effects"] if base else None
+    return card(
+        f"ability:{power_.get('id') or power_['name']}", power_["name"], SPELL_TYPE[power_["effect"]], int(d["cost"]),
+        d["target"], effects, list(d.get("keywords") or []), flavour=power_.get("description", ""), tier=tier,
+        spend={"kind": power_.get("kind") or SPELL_TYPE[power_["effect"]], "tier": tier, "id": power_.get("id") or power_["name"]}
+        if spends else None,
+        fallback=fallback, source="class",
+    )  # fmt: skip
+
+
+_EFFECT_KEYS = {
+    "damage": ("do", "amount", "hits"), "guard": ("do", "amount"), "ward": ("do", "amount"), "heal": ("do", "amount"),
+    "status": ("do", "status", "stacks"), "might": ("do", "amount"), "draw": ("do", "n"), "action": ("do", "n"),
+    "cleanse": ("do", "tag"),
+}  # fmt: skip
 
 
 def junk(key: str) -> dict[str, Any]:

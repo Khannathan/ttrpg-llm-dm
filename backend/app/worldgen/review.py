@@ -63,6 +63,7 @@ PARTS: dict[str, list[Part]] = {
     "statuses": [Part("statuses", "Statuses", sc.StatusList, "statuses")],
     "rulebook": [Part("rulebook", "The world's numbers", sc.Rulebook, "numbers", can_add=False)],
     "fr_peoples": [Part("fr_peoples", "Numbers of peoples and classes", sc.PeoplesNumbers)],
+    "fr_foes": [Part("fr_foes", "Numbers of foes", sc.FoeNumbersList, "foes", can_add=False)],
     "opening": [Part("opening", "The opening", sc.Opening)],
     "npcs": [Part("npcs:0", "People of the starting town", sc.NPCList, "npcs")],
     "materials": [
@@ -84,6 +85,7 @@ LABELS = {
     "statuses": "Invented statuses",
     "rulebook": "Free rein numbers",
     "fr_peoples": "Peoples' and classes' numbers",
+    "fr_foes": "Foes' numbers",
     "opening": "Opening scene",
     "npcs": "Starting town's people",
     "materials": "Materials and trades",
@@ -101,6 +103,7 @@ CONTEXT: dict[str, tuple[str, ...]] = {
     "statuses": ("overview", "races", "classes"),
     "rulebook": ("overview", "races", "classes"),
     "fr_peoples": ("overview", "races", "classes"),
+    "fr_foes": ("overview", "regions"),
     "npcs": ("overview", "factions", "settlements"),
     "materials": ("overview", "regions"),
     "grind": ("overview", "regions"),
@@ -187,7 +190,7 @@ def view(store: WorldStore) -> dict[str, Any]:
             {"key": k, "label": LABELS[k], "state": "done" if i < at else "current" if i == at else "later"}
             for i, k in enumerate(ORDER)
             if (k != "statuses" or settings.get("invented_statuses", True))
-            and (k not in ("rulebook", "fr_peoples") or "free_rein" in (settings.get("addons") or []))
+            and (k not in ("rulebook", "fr_peoples", "fr_foes") or "free_rein" in (settings.get("addons") or []))
         ],
         "checks": _status_checks(store) if step == "statuses" else None,
         "balance": _balance(store) if step == "rulebook" else _peoples_balance(store) if step == "fr_peoples" else None,

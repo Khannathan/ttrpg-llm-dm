@@ -180,3 +180,96 @@ def test_class_and_people_checks():
                                     "primary_abilities": ["STR"], "pool_scale": 1.0}}, {"Iron": "martial"})  # fmt: skip
     assert not ok["failures"]
     assert weak["wins"]["Glass"] <= ok["wins"]["Iron"]
+
+
+# ---- stage 8: foes and cards ----------------------------------------------------------------
+
+
+def test_foe_scales_change_a_named_foe_only():
+    from app.worldgen import fr_foes
+
+    assert fr_foes.check({"hp": 0.6, "hit": 1.6})[0] == {"hp": 0.6, "hit": 1.6}
+    assert fr_foes.check({"hp": 2.0, "hit": 2.0})[0] is None
+    import random
+
+    book = {"numbers": dict(rb.DEFAULTS), "foes": {"bog brute": {"hp": 1.5, "hit": 0.8}}}
+    plain = foe_.build({"name": "Bandit", "threat": "standard"}, "e1", 1, 1.0, "normal", random.Random(1))
+    with rb.use(book):
+        brute = foe_.build({"name": "Bog Brute", "threat": "standard"}, "e1", 1, 1.0, "normal", random.Random(1))
+        bandit = foe_.build({"name": "Bandit", "threat": "standard"}, "e1", 1, 1.0, "normal", random.Random(1))
+    assert brute["max_hp"] == round(plain["max_hp"] * 1.5) and brute["hit"] < plain["hit"]
+    assert bandit["max_hp"] == plain["max_hp"]
+
+
+def _abilities():
+    from app.rules import abilities as abl
+
+    return abl.default_progression("caster")
+
+
+def test_card_designs_are_checked_against_the_curve_and_grow_with_level():
+    from app.characters import fr_cards as fc
+
+    p = next(p for p in _abilities() if p["effect"] == "attack" and int(p.get("tier", 0)) == 0)
+    fair = {"cost": 1, "target": "foe", "effects": [{"do": "damage", "amount": 6}], "keywords": []}
+    greedy = {"cost": 1, "target": "foe", "effects": [{"do": "damage", "amount": 40}], "keywords": []}
+    d, why = fc.check_design(p, fair)
+    assert d and not why
+    assert fc.check_design(p, greedy)[0] is None
+    low = cat.ability_card({**p, "design": d}, level=1)
+    high = cat.ability_card({**p, "design": d}, level=40)
+    assert low["effects"][0]["amount"] == 6 and high["effects"][0]["amount"] > 6
+
+
+async def test_a_free_rein_class_gets_designed_cards(isolated_data_dir):
+    from app.characters import fr_cards as fc
+    from app.characters import powers
+
+    class Cards(FakeLLMService):
+        async def generate_json(self, role, schema, messages, **kw):
+            if schema is fc.CardDrafts:
+                import re
+
+                names = re.findall(r"^- (.+?) \(level", messages[1]["content"], re.M)
+                cards = []
+                for p in [q for q in fc.combat(self.prog) if q["name"] in names]:
+                    b = cat.budget(cat.ability_cost(int(p.get("tier", 0))), fc._level(p), int(p.get("tier", 0)))
+                    kind = {"heal": "heal", "shield": "ward"}.get(p["effect"], "damage")
+                    target = {"heal": "ally", "shield": "ally"}.get(p["effect"], "foe")
+                    amount = max(1, round(b / cat.PRICE[kind]))
+                    cards.append({"ability": p["name"], "cost": cat.ability_cost(int(p.get("tier", 0))), "target": target,
+                                  "effects": [{"do": kind, "amount": amount}]})  # fmt: skip
+                return schema.model_validate({"cards": cards})
+            return await super().generate_json(role, schema, messages, **kw)
+
+    registry = WorldRegistry(isolated_data_dir / "worlds")
+    _, store = registry.create("c")
+    store.set_meta("settings", {"addons": ["free_rein"]})
+    cid = store.put_entity("class", "Mire Witch", {"role": "caster", "key_ability": "INT", "hit_die": 6,
+                                                    "saving_throws": ["INT", "WIS"], "features": []})  # fmt: skip
+    from app.rules import abilities as abl
+
+    llm = Cards(seed=1)
+
+    async def drafts(*a, **k):
+        raise powers.LLMError("use the defaults")
+
+    llm.prog = abl.default_progression("caster")
+    orig = FakeLLMService.generate_json
+
+    async def gen(self, role, schema, messages, **kw):
+        if schema is powers.ClassAbilities:
+            raise powers.LLMError("use the defaults")
+        return await orig(self, role, schema, messages, **kw)
+
+    FakeLLMService.generate_json = gen
+    try:
+        prog = await powers.ensure_class_powers(llm, store, cid)
+    finally:
+        FakeLLMService.generate_json = orig
+    report = store.get_world_meta("card_designs")["Mire Witch"]
+    designed = [p for p in prog if p.get("design")]
+    assert designed and not report["misses"] and not report["standard"], report
+    sheet_card = cat.ability_card(designed[0], level=1)
+    assert sheet_card["cost"] == designed[0]["design"]["cost"]
+    assert any(e["title"] == "Card designs: Mire Witch" for e in store.list_lore())

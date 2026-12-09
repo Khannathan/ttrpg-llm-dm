@@ -40,7 +40,7 @@ async def test_pauses_after_each_step_until_approved(isolated_data_dir):
         seen.append(rv.approve(store))
         await _run(store, settings)
     assert store.get_meta("status") == "ready"
-    assert seen == [k for k in rv.ORDER if k not in ("rulebook", "fr_peoples")]  # free rein is off
+    assert seen == [k for k in rv.ORDER if k not in ("rulebook", "fr_peoples", "fr_foes")]  # free rein is off
     assert store.list_entities("settlement") and store.load_map()["hexes"]
 
 
