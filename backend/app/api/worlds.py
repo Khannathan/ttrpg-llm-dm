@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app.play import lands
+
 import time
 from typing import Any
 
@@ -143,6 +145,7 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
         **store.load_map(),
         "features": features,
         "regions": regions,
+        "lands": lands.overlay(store),
         "party": party,
         "revealed": revealed or [],
         "quests": quest_markers(store),

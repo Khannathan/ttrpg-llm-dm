@@ -55,6 +55,8 @@ interface Props {
   focus?: [number, number] | null;
   /** Other heroes out in the world (shown where you've explored). */
   others?: PartyHero[];
+  /** Tint each region by the faction that rules it. */
+  lands?: boolean;
 }
 
 /** Other players' heroes, grouped by tile, on tiles you've seen. */
@@ -187,9 +189,11 @@ const MapLayers = memo(function MapLayers({
   map,
   showAll,
   detailed,
+  lands,
 }: {
   map: WorldMap;
   showAll: boolean;
+  lands?: boolean;
   detailed: boolean;
 }) {
   const layers = useMemo(() => {
@@ -271,6 +275,14 @@ const MapLayers = memo(function MapLayers({
           />
         );
       })}
+      {lands &&
+        map.hexes.map((h) => {
+          const ruler = h.region_id ? map.lands?.[h.region_id] : null;
+          if (!ruler || !(showAll || layers.revealed.has(key(h.col, h.row)))) return null;
+          return (
+            <polygon key={"l" + key(h.col, h.row)} points={hexPoints(h.col, h.row, HEX_SIZE + 0.6)} fill={ruler.colour} fillOpacity={0.32} />
+          );
+        })}
       {!showAll && (
         <path
           d={map.hexes
@@ -319,7 +331,7 @@ const MapLayers = memo(function MapLayers({
   );
 });
 
-export function HexMap({ map, showAll, selected, onSelect, route, focus, others }: Props) {
+export function HexMap({ map, showAll, selected, onSelect, route, focus, others, lands }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View | null>(null);
@@ -472,7 +484,7 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus, others 
         onKeyDown={onKeyDown}
       >
         <g transform={`translate(${v.x},${v.y}) scale(${v.k})`}>
-          <MapLayers map={map} showAll={showAll} detailed={detailed} />
+          <MapLayers map={map} showAll={showAll} detailed={detailed} lands={lands} />
           {route && route.length > 1 && (
             <polyline
               className="route-line"
