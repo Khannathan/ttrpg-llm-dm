@@ -92,9 +92,6 @@ export function GrindPanel({
       </header>
       {error && <div className="error">{error}</div>}
       {!view && !error && <p className="muted">Looking around…</p>}
-      {view && !view.cards && (
-        <p className="notice">Grind spots use card fights. The host can switch this world's Fights setting to Cards.</p>
-      )}
       {view && here && (
         <section className="grind-here">
           <h3>{here.name}</h3>
@@ -112,7 +109,7 @@ export function GrindPanel({
             </p>
           )}
           <div className="begin-row">
-            <button className="btn btn-primary" disabled={!!busy || inFight || !view.cards} onClick={fight}>
+            <button className="btn btn-primary" disabled={!!busy || inFight} onClick={fight}>
               {run?.next_boss ? "Face the boss" : run?.streak ? "Next fight" : "Start fighting"}
             </button>
             {run?.well && (
@@ -217,7 +214,7 @@ function AwaySection({
             hand, uses no potions, finds half as much, drinks from the well when it fills, and stops before anyone drops
             below a quarter of their HP. Needs card power {here.offline}.
           </p>
-          <button className="btn" disabled={!!busy || inFight || !strong || !view.cards} onClick={onLeave}>
+          <button className="btn" disabled={!!busy || inFight || !strong} onClick={onLeave}>
             Grind here while I'm away
           </button>
           {!strong && <span className="muted small"> Your party isn't strong enough to be left here yet.</span>}
