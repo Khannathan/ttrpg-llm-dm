@@ -20,7 +20,7 @@ from typing import Any
 
 from app.play.cards import decks as cdecks
 from app.rules import levels as lv
-from app.worldgen.hexmap import neighbors
+from app.worldgen.hexmap import ANY_WATER, neighbors
 
 # A hero at the start of each rank (levels 1, 6, 11 ... 46) with the starting kit (common
 # gear): the median card power of the five roles (a mean let the spell-heavy roles pull it
@@ -31,7 +31,7 @@ REF_HP = (40, 68, 96, 124, 152, 180, 208, 264, 296, 328)
 OFFLINE_FACTOR = 1.5  # an offline party needs this much more card power
 BOSS_EVERY = 5  # every fifth fight in a row is the boss, and charges the well
 UNIQUE_CHANCE = 0.001  # a unique item, per fight, in a region's hardest spot
-NO_SPOT = ("ocean", "shallows")
+NO_SPOT = ANY_WATER
 
 
 def _by_rank(table: tuple[int, ...], level: int) -> float:

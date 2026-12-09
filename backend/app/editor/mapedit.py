@@ -6,15 +6,17 @@ roads it replaced, so it can be undone.
 
 from __future__ import annotations
 
+
 from typing import Any
 
 from app.editor import edit
 from app.editor.fields import EditError
 from app.storage.world_store import WorldStore
+from app.worldgen.hexmap import WATER as hexmap_water
 from app.worldgen.hexmap import TERRAINS, HexMap, _route, reveal_around
 
-WATER = {"ocean", "shallows"}
-ELEVATION = {"ocean": 0.15, "shallows": 0.28, "mountains": 0.85, "hills": 0.6}
+WATER = set(hexmap_water)
+ELEVATION = {"ocean": 0.15, "shallows": 0.28, "lake": 0.3, "river": 0.35, "mountains": 0.85, "hills": 0.6}
 MAX_BRUSH = 3
 
 

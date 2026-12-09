@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+
 import difflib
 from typing import Any
 
 from app.editor import edit
 from app.editor.fields import FIELDS, EditError
 from app.storage.world_store import WorldStore
+from app.worldgen.hexmap import WATER as hexmap_water
 from app.worldgen.hexmap import hex_distance
 
-WATER = {"ocean", "shallows"}
+WATER = set(hexmap_water)
 
 
 def _guess(store: WorldStore, kind: str, name_hint: str | None, near: list[int] | None = None) -> dict[str, Any] | None:

@@ -12,7 +12,7 @@ import hashlib
 from typing import Any
 
 from app.skills import catalog as cat
-from app.worldgen.hexmap import neighbors
+from app.worldgen.hexmap import ANY_WATER, WATER, neighbors
 
 SPOT_ODDS = 0.55  # chance a matching tile has a spot for a gathering skill
 WILD_COURSE_ODDS = 0.3  # chance a hill or mountain has an Agility course
@@ -32,7 +32,7 @@ def _cell(store: Any, hex_: tuple[int, int]) -> dict[str, Any] | None:
 def _coastal(store: Any, hex_: tuple[int, int]) -> bool:
     size = store.get_world_meta("map_size") or {}
     near = neighbors(hex_[0], hex_[1], size.get("cols", 0), size.get("rows", 0))
-    return any(c["terrain"] in ("shallows", "ocean") for c in store.get_hexes(near))
+    return any(c["terrain"] in ANY_WATER for c in store.get_hexes(near))
 
 
 def spots_at(store: Any, hex_: list[int] | tuple[int, int] | None) -> list[dict[str, Any]]:
@@ -41,7 +41,7 @@ def spots_at(store: Any, hex_: list[int] | tuple[int, int] | None) -> list[dict[
         return []
     h = (int(hex_[0]), int(hex_[1]))
     cell = _cell(store, h)
-    if not cell or cell["terrain"] in ("ocean", "shallows"):
+    if not cell or cell["terrain"] in WATER:
         return []
     seed = store.get_world_meta("seed") or 0
     region = store.get_entity(cell.get("region_id") or "") if cell.get("region_id") else None

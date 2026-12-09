@@ -5,8 +5,9 @@ this module decides the geometry, so the map is always coherent and reproducible
 seed. Grid: pointy-top hexes in "odd-r" offset coordinates (odd rows shifted right).
 
 Steps: elevation noise with ocean around the edges -> regions grown from seeds placed by
-compass hint -> terrain from each region's biome and elevation -> settlements and points
-of interest placed on suitable hexes -> roads routed between settlements with A*.
+compass hint -> terrain from each region's biome and elevation -> rivers running downhill
+from the high ground to the sea, and lakes in the hollows -> settlements and points of
+interest placed on suitable hexes -> roads routed between settlements with A*.
 """
 
 from __future__ import annotations
@@ -27,15 +28,21 @@ COMPASS_POINTS = {
 }  # fmt: skip
 
 TERRAINS = [
-    "ocean", "shallows", "plains", "forest", "jungle", "hills", "mountains",
+    "ocean", "shallows", "lake", "river", "plains", "forest", "jungle", "hills", "mountains",
     "desert", "swamp", "tundra", "badlands",
 ]  # fmt: skip
 
-# Movement cost for road routing (and later, travel time). None = impassable.
+# Movement cost for road routing and travel time. None = impassable on foot. A river is
+# forded (slow) unless a road bridges it; a lake is walked around.
 TERRAIN_COST: dict[str, float | None] = {
-    "ocean": None, "shallows": None, "plains": 1.0, "forest": 2.0, "jungle": 3.0, "hills": 2.5,
-    "mountains": 6.0, "desert": 2.0, "swamp": 3.5, "tundra": 2.0, "badlands": 2.5,
+    "ocean": None, "shallows": None, "lake": None, "river": 3.0, "plains": 1.0, "forest": 2.0,
+    "jungle": 3.0, "hills": 2.5, "mountains": 6.0, "desert": 2.0, "swamp": 3.5, "tundra": 2.0,
+    "badlands": 2.5,
 }  # fmt: skip
+
+# Water nothing can be built on or walked across, and all water (rivers too), for fishing.
+WATER = ("ocean", "shallows", "lake")
+ANY_WATER = WATER + ("river",)
 
 SEA_LEVEL = 0.32
 
@@ -221,6 +228,11 @@ def generate_map(
         detail = noise.fractal(x * scale * 3 + 17, y * scale * 3 + 17)
         m.terrain[h] = _terrain_for(biome_of[m.region[h]], e, detail)
 
+    # 4b. Rivers and lakes, from their own random stream so the rest of the map keeps its
+    # layout for a given seed.
+    _carve_water(m, len(regions), random.Random(f"{seed}:water"))
+    land = [h for h in land if m.terrain[h] not in ANY_WATER]
+
     # 5. Settlements first (they want good land), then points of interest.
     occupied: list[tuple[int, int]] = []
     for feat in sorted(features, key=lambda f: not f.is_settlement):
@@ -239,6 +251,87 @@ def generate_map(
             m.roads.append({"from_id": towns[a], "to_id": towns[b], "path": [list(p) for p in path]})
             m.road.update(path)
     return m
+
+
+MIN_RIVER = 4  # hexes; a shorter trickle isn't worth drawing
+
+
+def _carve_water(m: HexMap, n_regions: int, rng: random.Random) -> None:
+    """Rivers run downhill from high ground until they reach the sea, a lake or another
+    river; one that gets stuck in a hollow fills it as a lake. A few more lakes sit in
+    low, wet ground. Feature placement and roads come after, so they work around it."""
+    land = [h for h, t in m.terrain.items() if t not in WATER]
+    if not land:
+        return
+    cols, rows = m.cols, m.rows
+
+    def lake_at(h: tuple[int, int], size: int) -> None:
+        cells = [h]
+        for _ in range(size - 1):
+            options = [
+                n for c in cells for n in neighbors(*c, cols, rows)
+                if n not in cells and m.terrain[n] not in ("ocean", "shallows")
+            ]
+            if not options:
+                break
+            cells.append(min(options, key=lambda n: m.elevation[n] + rng.random() * 0.05))
+        for c in cells:
+            m.terrain[c] = "lake"
+
+    # Rivers: about one per region, from the highest ground, spread apart.
+    highs = sorted((h for h in land if m.elevation[h] > 0.55), key=lambda h: -m.elevation[h])
+    sources: list[tuple[int, int]] = []
+    for h in highs:
+        if len(sources) >= max(2, n_regions):
+            break
+        if all(hex_distance(h, s) >= 6 for s in sources) and rng.random() < 0.6:
+            sources.append(h)
+    for src in sources:
+        path = [src]
+        seen = {src}
+        end = None
+        for _ in range(cols + rows):
+            cur = path[-1]
+            # Never run alongside itself: a step may only touch the river where it came from.
+            earlier = set(path[:-1])
+            near = [
+                n for n in neighbors(*cur, cols, rows)
+                if n not in seen and not earlier.intersection(neighbors(*n, cols, rows))
+            ]
+            if not near:
+                break
+            wet = [n for n in near if m.terrain[n] in ANY_WATER]
+            if wet:
+                end = wet[0]
+                break
+            nxt = min(near, key=lambda n: m.elevation[n] + rng.random() * 0.03)
+            if m.elevation[nxt] > m.elevation[cur] + 0.04:
+                end = "lake"  # a hollow: the water pools
+                break
+            path.append(nxt)
+            seen.add(nxt)
+        if len(path) < MIN_RIVER or end is None:
+            continue
+        # Skip the spring itself on a peak: rivers start just below it.
+        for h in path[1:]:
+            m.terrain[h] = "river"
+        if end == "lake":
+            lake_at(path[-1], rng.randint(2, 4))
+
+    # A few lakes in low ground away from the coast.
+    low = [
+        h for h in land
+        if m.terrain[h] not in ANY_WATER and m.elevation[h] < 0.45
+        and all(m.terrain[n] not in ("ocean", "shallows") for n in neighbors(*h, cols, rows))
+    ]
+    rng.shuffle(low)
+    made: list[tuple[int, int]] = []
+    for h in low:
+        if len(made) >= max(1, n_regions // 2):
+            break
+        if all(hex_distance(h, o) >= 8 for o in made):
+            lake_at(h, rng.randint(2, 5))
+            made.append(h)
 
 
 def _terrain_for(biome: str, e: float, detail: float) -> str:
@@ -288,6 +381,8 @@ def _place_feature(
             near = neighbors(*h, m.cols, m.rows)
             if any(m.terrain[n] == "shallows" for n in near):
                 s += 2 if feat.kind in ("city", "town") else 1
+            elif any(m.terrain[n] in ("river", "lake") for n in near):
+                s += 1.5 if feat.kind in ("city", "town") else 1
             if feat.kind == "fortress" and t == "hills":
                 s += 3
         else:
