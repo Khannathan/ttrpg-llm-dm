@@ -12,6 +12,7 @@ import asyncio
 import logging
 import random
 import re
+import time
 from typing import Any
 
 from app.llm.client import LLMError
@@ -27,6 +28,7 @@ from app.play import parties as pty
 from app.play import narrate as nar
 from app.play import grind as grd
 from app.play import bosses
+from app.play import relics as rel
 from app.art import gallery
 from app.play import board as brd
 from app.play.cards import building as cbuild
@@ -682,6 +684,15 @@ def _take_loot(
             {"items": [i["id"] for i in taken], "hero": character["id"]},
             play["turn"],
         )
+    rng = getattr(dice, "rng", None) or random.Random()
+    finds = rel.roll_finds(rng, character, loot_.fallen(fight), _grind_of(fight), bool(_boss_of(fight)))
+    if finds:
+        store.add_message(
+            "loot",
+            f"{character['name']} finds " + "; ".join(rel.describe(store, finds, character)) + ".",
+            {"relics": finds, "hero": character["id"]},
+            play["turn"],
+        )
     return taken
 
 
@@ -887,7 +898,7 @@ async def _end_combat(
     foes = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
     if fight.status == "victory":
         xp = fight.xp_total
-        character["xp"] = int(character.get("xp", 0)) + xp
+        character["xp"] = int(character.get("xp", 0)) + rel.boosted(character, "xp", xp)
         character["hp"] = max(1, character["hp"])  # carried through by a companion
         for ally in _party(store, play):
             ally["xp"] = int(ally.get("xp", 0)) + xp
@@ -895,7 +906,7 @@ async def _end_combat(
             _companion_levels(store, play, ally)
             _save_character(store, ally)
         for fellow in _fellows(store, character):  # every hero in the party earns it
-            fellow["xp"] = int(fellow.get("xp", 0)) + xp
+            fellow["xp"] = int(fellow.get("xp", 0)) + rel.boosted(fellow, "xp", xp)
             fellow["hp"] = max(1, fellow["hp"])
             _save_character(store, fellow)
         dice = dice or Dice()
@@ -909,7 +920,7 @@ async def _end_combat(
             # A party splits the purse evenly and decides the spoils by need or pass.
             share, extra = divmod(gold, len(heroes))
             for n, h in enumerate(heroes):
-                h["gold"] = int(h.get("gold", 0)) + share + (extra if n == 0 else 0)
+                h["gold"] = int(h.get("gold", 0)) + rel.boosted(h, "gold", share + (extra if n == 0 else 0))
                 if n:
                     _save_character(store, h)
             # Personal loot: each hero finds their own drops.
@@ -922,7 +933,7 @@ async def _end_combat(
             found = f"{gold} gold ({share} each)" + "".join(f", {i['name']}" for i in taken)
             result = f"Victory. Everyone gains {xp} XP. You find {found}."
         else:
-            character["gold"] = int(character.get("gold", 0)) + gold
+            character["gold"] = int(character.get("gold", 0)) + rel.boosted(character, "gold", gold)
             taken = _take_loot(store, play, character, fight, dice)
             found = f"{gold} gold" + "".join(f", {i['name']}" for i in taken)
             result = f"Victory. You gain {xp} XP and find {found}."
@@ -982,6 +993,11 @@ async def _end_combat(
     spot = _grind_of(fight)
     if spot:
         _grind_result(store, play, spot, fight.status)
+    guarded = (getattr(fight, "battle", None) or {}).get("relic_guardian")
+    if guarded and fight.status == "victory":
+        q = next((q for q in qst.active(store) if q.get("relic") == guarded), None)
+        if q:
+            qst.finish(store, q["id"], character, _party(store, play), play["turn"])
     lair = _boss_of(fight)
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
@@ -994,7 +1010,7 @@ async def _end_combat(
         )
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
     # A grind spot's fights never call the DM; nor do a lair's.
-    stock = bool(spot) or bool(lair) or not nar.aftermath_needs_dm(
+    stock = bool(spot) or bool(lair) or bool(guarded) or not nar.aftermath_needs_dm(
         fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store)
     )
     if fight.status == "victory":
@@ -1156,7 +1172,7 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
     if not check:
         raise PlayError("There's no check to roll")
     roller = store.get_character(check.get("hero") or "") or character
-    mod = check_modifier(roller, check["skill"]) + cst.check_bonus(roller)
+    mod = check_modifier(roller, check["skill"]) + cst.check_bonus(roller) + rel.bonus(roller, "check")
     roll = dice.d20(
         mod,
         advantage=check["mode"] == "advantage",
@@ -2067,6 +2083,178 @@ async def boss_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
+
+
+# ---- relics (app/play/relics.py) ------------------------------------------------------
+
+
+def relics_view(store: WorldStore) -> dict[str, Any]:
+    play, character = _require(store)
+    out = rel.view(store, character)
+    here = _party_hex(store)
+    quests = {q.get("relic"): q for q in qst.all_quests(store) if q.get("relic") and q["status"] in ("active", "completed")}
+    for r in out["quest"]:
+        q = quests.get(r["id"])
+        r["quest"] = q["status"] if q else None
+        full = rel.quest_relic(store, r["id"]) or {}
+        r["guardian_here"] = bool(
+            q and q["status"] == "active" and full.get("hex") == here and all(s["done"] for s in q["objectives"][:-1])
+        )
+        r["guardian"] = full.get("guardian", "")
+    play_v = nar.visited(store, play, character)
+    out["towns"] = [
+        {"id": t["id"], "name": t["name"]}
+        for t in store.list_entities("settlement")
+        if t["data"].get("hex") and nar.hex_key(t["data"]["hex"]) in play_v and t["data"].get("hex") != here
+    ]
+    mine = pty.adventure_of(store, character["id"])
+    out["heroes"] = [
+        {"id": c["id"], "name": c["name"]}
+        for c in store.list_characters()
+        if not c.get("companion") and not c.get("dead") and pty.adventure_of(store, c["id"]) != mine
+    ]
+    return out
+
+
+def relic_seek(store: WorldStore, relic_id: str) -> dict[str, Any]:
+    """Follow a quest relic's legend: a quest the game tracks."""
+    play, character = _require(store)
+    r = rel.quest_relic(store, relic_id)
+    if not r:
+        raise PlayError("No such relic")
+    if rel.has_quest_relic(store, relic_id):
+        raise PlayError("Someone has already claimed that relic")
+    if any(q.get("relic") == relic_id and q["status"] == "active" for q in qst.all_quests(store)):
+        raise PlayError("You're already following that legend")
+    steps = []
+    town = store.get_entity(r["town_id"] or "")
+    if town:
+        steps.append(qst.place_step(store, "go", f"Hear the legend in {town['name']}", town))
+    poi = store.get_entity(r["poi_id"])
+    steps.append(qst.place_step(store, "go", f"Find {r['place']}", poi))
+    steps.append({"text": f"Defeat {r['guardian']}, who guards {r['name']}", "done": False, "kind": "guardian"})
+    try:
+        qst.start(
+            store,
+            title=f"The legend of {r['name']}",
+            giver=town["name"] if town else r["region"],
+            summary=r["legend"],
+            steps=steps,
+            size="large",
+            level=max(int(character.get("level", 1)), int(r["level"])),
+            turn=play["turn"],
+            extra={"relic": relic_id},
+        )
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    store.set_meta("play", play)
+    return view(store)
+
+
+async def relic_guardian(llm: LLMService, dice: Dice, store: WorldStore, relic_id: str) -> dict[str, Any]:
+    """Face the guardian of a quest relic, at its resting place, once the legend led you there."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError(fight_busy(play))
+    r = rel.quest_relic(store, relic_id)
+    q = next((q for q in qst.active(store) if q.get("relic") == relic_id), None)
+    if not r or not q:
+        raise PlayError("Follow the relic's legend first")
+    if r["hex"] != _party_hex(store):
+        raise PlayError(f"The relic rests at {r['place']}")
+    if not all(s["done"] for s in q["objectives"][:-1]):
+        raise PlayError("Follow the legend's steps first")
+    spec = {
+        "name": r["guardian"],
+        "threat": "boss",
+        "count": 1,
+        "description": f"The guardian of {r['name']}.",
+        "attack_name": r["guardian_attack"],
+        "hp_mult": 2.0,
+    }
+    fight = _new_card_fight(store, play, character, [spec], dice, foe_level=r["level"])
+    fight.battle["relic_guardian"] = relic_id
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message("combat", f"{r['guardian']} rises to guard {r['name']}.", {"relic": relic_id}, play["turn"])
+    _open_fight(store, play, character, fight)
+    if fight.status != "active":
+        await _end_combat(llm, store, play, character, fight, dice)
+    return await _finish(llm, store, play, character)
+
+
+def relic_wear(store: WorldStore, relic_id: str, on: bool) -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    try:
+        rel.wear(character, relic_id, on)
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    _save_character(store, character)
+    return relics_view(store)
+
+
+def relic_use(store: WorldStore, power: str, target: str = "") -> dict[str, Any]:
+    """Use an uber relic's power."""
+    play, character = _require(store)
+    r = rel.of(character)
+    if power not in r["uber"]:
+        raise PlayError("You don't have that relic")
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    wait = rel.ready(character, power)
+    if wait:
+        raise PlayError(f"Its power returns in {max(1, round(wait / 60))} minutes")
+    name = next(u["name"] for u in rel.world(store)["uber"] if u["id"] == power)
+    if power == "endless_healing":
+        heal = max(1, character["max_hp"] // 2)
+        character["hp"] = min(character["max_hp"], character["hp"] + heal)
+        line = f"You drink from {name} and heal {heal} HP."
+    elif power == "endless_mana":
+        _rest_powers(store, character)
+        line = f"{name} fills you: your spell slots and class pools are full again."
+    elif power == "town_teleport":
+        town = store.get_entity(target)
+        seen = nar.visited(store, play, character)
+        if not town or town["kind"] != "settlement" or nar.hex_key(town["data"].get("hex") or [0, 0]) not in seen:
+            raise PlayError("Pick a settlement you have visited")
+        end = list(town["data"]["hex"])
+        store.set_meta("party", {"hex": end})
+        character["location"] = {"settlement_id": town["id"], "hex": end}
+        play["grind"] = None
+        _track_quests(store, play, character, "arrive", hex_=end)
+        line = f"You hold up {name}, and step out in {town['name']}."
+    elif power == "party_summon":
+        line = _summon(store, character, target, name)
+    else:
+        raise PlayError("You have no mount to call yet")
+    r["used"][power] = time.time()
+    play["turn"] += 1
+    store.add_message("relic", line, {"relic": power}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return view(store)
+
+
+def _summon(store: WorldStore, character: dict[str, Any], hero_id: str, name: str) -> str:
+    from app.play import adventures as adv
+
+    other = store.get_character(hero_id) if hero_id else None
+    if not other or other.get("companion") or other["id"] == character["id"]:
+        raise PlayError("Pick another player's hero in this world")
+    adventure = pty.adventure_of(store, other["id"])
+    if adventure == pty.adventure_of(store, character["id"]):
+        raise PlayError(f"{other['name']} is already with you")
+    here = _party_hex(store)
+    with adv.playing(adventure):
+        theirs = store.get_meta("play") or {}
+        if theirs.get("mode") == "combat":
+            raise PlayError(f"{other['name']} is in the middle of a fight")
+        store.set_meta("party", {"hex": list(here)})
+        theirs["grind"] = None
+        store.set_meta("play", theirs)
+    return f"You sound {name}, and {other['name']} is drawn to your side."
 
 
 def lair_view(store: WorldStore) -> dict[str, Any] | None:

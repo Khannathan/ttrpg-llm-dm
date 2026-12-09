@@ -189,6 +189,55 @@ export interface GrindView {
   away_hours: number;
 }
 
+/** Relics (app/play/relics.py): quest relics in slots, curios, great relics from shards. */
+export interface QuestRelic {
+  id: string;
+  name: string;
+  description: string;
+  legend: string;
+  place: string;
+  town: string;
+  region: string;
+  level: number;
+  passive: string;
+  owned: boolean;
+  worn: boolean;
+  claimed: boolean;
+  quest: "active" | "completed" | null;
+  guardian_here: boolean;
+  guardian: string;
+}
+
+export interface Curio {
+  id: string;
+  name: string;
+  description: string;
+  text: string;
+  owned: boolean;
+}
+
+export interface GreatRelic {
+  id: string;
+  name: string;
+  description: string;
+  text: string;
+  owned: boolean;
+  shards: number;
+  /** Seconds until its power can be used again. */
+  wait: number;
+}
+
+export interface RelicsView {
+  slots: number;
+  quest: QuestRelic[];
+  collection: Curio[];
+  uber: GreatRelic[];
+  shards_needed: number;
+  bonus: { gold: number; xp: number; check: number };
+  towns: { id: string; name: string }[];
+  heroes: { id: string; name: string }[];
+}
+
 /** A party left grinding while its players are away, and afterwards its report. */
 export interface AwayRun {
   status: "active" | "done";
@@ -604,7 +653,7 @@ export interface PartyRoster {
   gathering?: Gathering | null;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic";
 
 export interface PlayMessage {
   id: number;
@@ -1330,6 +1379,15 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  relics: (worldId: string) => call<RelicsView>(`/api/worlds/${worldId}/play/relics`),
+  relicSeek: (worldId: string, relicId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/relics/seek`, { method: "POST", body: JSON.stringify({ relic_id: relicId }) }),
+  relicGuardian: (worldId: string, relicId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/relics/guardian`, { method: "POST", body: JSON.stringify({ relic_id: relicId }) }),
+  relicWear: (worldId: string, relicId: string, on: boolean) =>
+    call<RelicsView>(`/api/worlds/${worldId}/play/relics/wear`, { method: "POST", body: JSON.stringify({ relic_id: relicId, on }) }),
+  relicUse: (worldId: string, power: string, target = "") =>
+    call<PlayState>(`/api/worlds/${worldId}/play/relics/use`, { method: "POST", body: JSON.stringify({ power, target }) }),
   bossFight: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/boss/fight`, { method: "POST" }),
   grindWell: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/well`, { method: "POST" }),
   shortRest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/short-rest`, { method: "POST" }),

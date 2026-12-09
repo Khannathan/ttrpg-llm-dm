@@ -3857,3 +3857,58 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   font-weight: normal;
   font-style: italic;
 }
+
+/* Relics (app/play/relics.py) */
+.relic-list,
+.curio-grid {
+  list-style: none;
+  padding: 0;
+}
+.relic-list .relic {
+  border: 1px solid var(--line, #4b5d57);
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  margin: 0.5rem 0;
+}
+.relic.owned {
+  border-color: #c9a646;
+}
+.relic-power {
+  font-style: italic;
+  margin: 0.2rem 0;
+}
+.curio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.4rem;
+}
+.curio {
+  display: flex;
+  flex-direction: column;
+  border: 1px dashed var(--line, #4b5d57);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  opacity: 0.6;
+}
+.curio.owned {
+  border-style: solid;
+  border-color: #c9a646;
+  opacity: 1;
+}
+.shard-bar {
+  position: relative;
+  height: 1.2rem;
+  border: 1px solid var(--line, #4b5d57);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.shard-bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #7a2e24;
+}
+.shard-bar em {
+  position: relative;
+  font-size: 0.8rem;
+  padding-left: 0.4rem;
+}

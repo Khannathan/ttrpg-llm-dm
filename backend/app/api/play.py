@@ -608,6 +608,53 @@ async def boss_fight(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, lambda: session.boss_fight(llm, dice, store), store, "Before the boss")
 
 
+@router.get("/relics")
+def relics(world_id: str, request: Request) -> dict[str, Any]:
+    """The hero's relics and the world's."""
+    store = _ready(request, world_id)
+    return _sync(lambda: session.relics_view(store))
+
+
+class RelicBody(BaseModel):
+    relic_id: str = ""
+    on: bool = True
+    power: str = ""
+    target: str = ""
+
+
+@router.post("/relics/seek")
+async def relic_seek(world_id: str, body: RelicBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.relic_seek(store, body.relic_id)
+
+    return await _run(request, world_id, go, store)
+
+
+@router.post("/relics/guardian")
+async def relic_guardian(world_id: str, body: RelicBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.relic_guardian(llm, dice, store, body.relic_id), store, "Before the guardian")
+
+
+@router.post("/relics/wear")
+def relic_wear(world_id: str, body: RelicBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.relic_wear(store, body.relic_id, body.on))
+
+
+@router.post("/relics/use")
+async def relic_use(world_id: str, body: RelicBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.relic_use(store, body.power, body.target)
+
+    return await _run(request, world_id, go, store)
+
+
 @router.post("/grind/well")
 async def grind_well(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

@@ -74,6 +74,7 @@ PARTS: dict[str, list[Part]] = {
     "map": [],
     "grind": [Part("grind", "Grind spots", sc.GrindNames, "spots", can_add=False)],
     "bosses": [Part("bosses", "Great foes", sc.BossNames, "bosses", can_add=False)],
+    "relics": [Part("relics", "Relics", sc.RelicWords)],
 }
 ORDER = list(PARTS)
 LABELS = {
@@ -95,6 +96,7 @@ LABELS = {
     "map": "Hex map",
     "grind": "Grind spots",
     "bosses": "World bosses",
+    "relics": "Relics",
 }
 # What each step's model saw of the world, for rewrites and additions.
 CONTEXT: dict[str, tuple[str, ...]] = {
@@ -113,6 +115,7 @@ CONTEXT: dict[str, tuple[str, ...]] = {
     "materials": ("overview", "regions"),
     "grind": ("overview", "regions"),
     "bosses": ("overview", "regions"),
+    "relics": ("overview", "regions"),
 }
 MAP_AT = ORDER.index("map")
 assert set(ORDER) <= {k for k, _ in STEPS}

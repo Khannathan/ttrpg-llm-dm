@@ -12,6 +12,7 @@ import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
 import { AwayReport, GrindBar, GrindPanel } from "./Grind";
+import { RelicsPanel } from "./Relics";
 import { NewsView } from "./News";
 import { CardBattle } from "./CardBattle";
 import { DeckBuilder } from "./DeckBuilder";
@@ -40,7 +41,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind" | "relics">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -261,7 +262,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots", relics: "Relics" }[panel]}>
         {trading.trade && (
           <TradeWindow
             worldId={worldId}
@@ -340,6 +341,11 @@ export function Play({ worldId }: { worldId: string }) {
               onRun={run}
               onClose={() => setPanel("story")}
             />
+          </div>
+        )}
+        {panel === "relics" && (
+          <div className="story-log">
+            <RelicsPanel worldId={worldId} busy={busy} inFight={!!state.combat} onRun={run} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "skills" && (
@@ -529,6 +535,11 @@ export function Play({ worldId }: { worldId: string }) {
           {!over && (
             <button className="btn" aria-pressed={panel === "grind"} onClick={() => setPanel(panel === "grind" ? "story" : "grind")}>
               Grind spots
+            </button>
+          )}
+          {!over && (
+            <button className="btn" aria-pressed={panel === "relics"} onClick={() => setPanel(panel === "relics" ? "story" : "relics")}>
+              Relics
             </button>
           )}
           {(quests.length > 0 || !over) && (

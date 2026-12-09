@@ -240,6 +240,23 @@ def bosses_task(bosses: list[dict]) -> str:
     )
 
 
+def relics_task(quest: list[dict], curios: list[dict], uber: list[dict]) -> str:
+    q = "\n".join(
+        f"{i + 1}. Rests in {r['place']} ({r['region']}); its legend is told in {r['town'] or 'the region'}. Power: {r['power']}."
+        for i, r in enumerate(quest)
+    )
+    c = "\n".join(f"{i + 1}. {x['text']}" for i, x in enumerate(curios))
+    u = "\n".join(f"{i + 1}. {x['text']}" for i, x in enumerate(uber))
+    return (
+        "Write the relics of this world. QUEST RELICS are legendary treasures, each lying guarded in a ruin or "
+        "dungeon; give each a name, a description, the legend told about it, its guardian and the guardian's "
+        "attack. CURIOS are small lucky trinkets collectors prize; give each a name and a short description. "
+        "GREAT RELICS are the mightiest treasures of all, each made whole from a hundred shards found only in "
+        "the deadliest places; name each and describe it in a sentence, fitting its power. Keep every list in "
+        "order and fit the world's tone.\nQUEST RELICS:\n" + q + "\nCURIOS:\n" + c + "\nGREAT RELICS:\n" + u
+    )
+
+
 def statuses_task(n: int) -> str:
     return (
         f"Invent {n} statuses that belong to this world: its poisons, curses, fears, blessings and wounds. Each "
