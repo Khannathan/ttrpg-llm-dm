@@ -229,11 +229,19 @@ def equip(sheet: dict[str, Any], item_id: str, on: bool = True, slot: str | None
     if item["kind"] not in WEARABLE:
         raise ValueError("That isn't something you wear or wield")
     if not on:
+        if item.get("artifact_slot") and len([i for i in inv if i.get("equipped") and i.get("artifact")]) > 1:
+            raise ValueError("Take off one of your artifacts first: this cape is what lets you wear two")
         item["equipped"] = False
         item.pop("offhand", None)
         item.pop("slot", None)
         recompute(sheet)
         return f"You put away {item['name']}."
+    if item.get("artifact") and not item.get("equipped"):  # Artifacts of Power (play/artifacts.py)
+        two = any(i.get("equipped") and i.get("artifact_slot") for i in inv) or bool(item.get("artifact_slot"))
+        where = "offhand" if slot == "offhand" else item["kind"]
+        others = [i for i in inv if i.get("equipped") and i.get("artifact") and i is not item and slot_of(i) != where]
+        if len(others) + 1 > (2 if two else 1):
+            raise ValueError("You can wear one artifact" + (", or two" if two else " (two with a rare cape that allows it)"))
     need = level_of(item)
     if int(sheet.get("level", 1)) < need:
         raise ValueError(f"{item['name']} needs level {need}")

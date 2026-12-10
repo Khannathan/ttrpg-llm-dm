@@ -126,10 +126,10 @@ def passives(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     """The passives the hero's gear gives, Ward and Guard sized to their HP like cards."""
     factor = defense_factor(sheet)
     out = []
-    from app.play import relics
+    from app.play import artifacts, relics
     from app.play.cards import feats
 
-    for p in [*gear.passives_of(sheet), *relics.passives(sheet)]:
+    for p in [*gear.passives_of(sheet), *relics.passives(sheet), *artifacts.passives(sheet)]:
         if p["kind"] in ("ward_start", "guard_first") and abs(factor - 1) >= 0.01:
             p = {**p, "n": max(1, round(p["n"] * factor))}
         out.append({**p, "text": gear.passive_text(p)})

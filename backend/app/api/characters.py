@@ -246,6 +246,9 @@ def delete_character(world_id: str, character_id: str, request: Request) -> None
         raise HTTPException(404, "No such character")
     if not may_play(request, character):
         raise HTTPException(403, "That hero belongs to another player")
+    from app.play import artifacts
+
+    artifacts.release_held(store, character)  # a boss's artifact goes back to its boss
     store.delete_character(character_id)
     adventures.forget_hero(store, character_id)
     store.log_event("character_deleted", {"character_id": character_id})
