@@ -10,7 +10,7 @@ import respx
 
 from app.characters.backstory import BackstoryDraft
 from app.llm.structured import LMStudioService, extract_json, llm_schema, salvage_json, unwrap
-from app.worldgen.schemas import ClassList, NatureList, RegionList, SettlementList, SkillNames, Text
+from app.worldgen.schemas import ClassList, NatureList, RegionList, SettlementList, SkillNames, StatusList, Text
 from tests.test_structured import BASE, loaded_worldgen, settings, thinking_reply
 
 REPLIES = json.loads((Path(__file__).parent / "fixtures" / "real_replies.json").read_text(encoding="utf-8"))
@@ -85,6 +85,39 @@ def test_reply_that_stopped_mid_string_keeps_its_whole_items():
     kept = LMStudioService._salvage(None, NatureList, raw, llm_schema(NatureList))  # type: ignore[arg-type]
     assert kept is not None and kept.regions[0].region == "Oakhaven Basin"
     assert all(a.description for a in kept.regions[0].animals)
+
+
+def test_invented_statuses_without_linger_or_with_a_status_as_a_part():
+    # 2026-12-10: no "linger" on any status, "like" missing on some, and "restrained" given
+    # as a part. The schema fills them in; the game's checks drop what still can't work.
+    from app.play.cards import statuses as st
+    from app.worldgen import statuses
+
+    found = parse(StatusList, "status_list_without_linger").statuses
+    assert len(found) == 15 and found[0].linger.value == "none"
+    bind = next(s for s in found if s.name == "Sanctum's Bind")
+    assert [p.part for p in bind.parts] == ["short_reach", "weaker"]
+    defs, _ = st.check_all([statuses._flat(x) for x in StatusList(statuses=found).model_dump(mode="json")["statuses"]])
+    assert len(defs) >= 10
+
+
+def test_last_resort_keeps_the_valid_items_of_a_list():
+    from app.llm.structured import _drop_bad_items
+    from pydantic import ValidationError
+
+    data = {"settlements": [{"name": "A"}, {"bad": 1}, {"name": "C"}]}
+    from pydantic import BaseModel
+
+    class Town(BaseModel):
+        name: str
+
+    class Towns(BaseModel):
+        settlements: list[Town]
+
+    with pytest.raises(ValidationError) as info:
+        Towns.model_validate(data)
+    assert _drop_bad_items(data, info.value)
+    assert [t.name for t in Towns.model_validate(data).settlements] == ["A", "C"]
 
 
 def test_long_text_is_trimmed_at_a_sentence_end():
