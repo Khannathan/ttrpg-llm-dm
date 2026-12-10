@@ -7,7 +7,8 @@ and beside it the rations the party eats on each travel day. A game day is an ho
 real time.
 
 A source is a function (store, character) -> list of {"label", "amount"} lines; negative
-amounts cost. Later stages register theirs with ``source``.
+amounts cost. A line marked ``settled`` was already paid as it happened (shop sales): it
+counts in the shown net but ``collect`` doesn't pay it again. Later stages register theirs with ``source``.
 """
 
 from __future__ import annotations
@@ -73,6 +74,13 @@ def _manpower(store: WorldStore, character: dict[str, Any]) -> list[Line]:
     return manpower.upkeep_lines(character) if character.get("manpower") else []
 
 
+@source
+def _holdings(store: WorldStore, character: dict[str, Any]) -> list[Line]:
+    from app.play import building
+
+    return building.upkeep_lines(store, character) if character.get("id") else []
+
+
 def owes(character: dict[str, Any]) -> int:
     return int(character.get("upkeep_owed", 0))
 
@@ -91,7 +99,9 @@ def collect(store: WorldStore, character: dict[str, Any]) -> int:
     if days <= 0:
         return 0
     character["upkeep_day"] = day
-    net = daily(store, character)["net"] * days
+    lines = daily(store, character)["lines"]
+    # Lines marked "settled" (shop sales) were paid as they happened; they show in the net only.
+    net = sum(int(x["amount"]) for x in lines if not x.get("settled")) * days
     gold = int(character.get("gold", 0)) + net - owes(character)
     character["gold"] = max(0, gold)
     if gold < 0:

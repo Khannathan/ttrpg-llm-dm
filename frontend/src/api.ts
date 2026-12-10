@@ -334,6 +334,64 @@ export interface RenownView {
   can_draft: boolean;
 }
 
+/** Building (app/play/building.py). */
+export interface BuildCost {
+  gold: number;
+  wood: number;
+  metal: number;
+  workers: number;
+  days: number;
+}
+export interface ShopReport {
+  day: number;
+  sold: { name: string; qty: number; gold: number }[];
+  gold: number;
+}
+export interface Building {
+  id: string;
+  type: string;
+  name: string;
+  level: number;
+  label: string;
+  max: number;
+  text: string;
+  work: { to: number; until: number; workers: number; days_left: number } | null;
+  next: BuildCost | null;
+  next_text: string;
+  shop?: { stock: Item[]; markup: number; report: ShopReport[] };
+}
+export interface Holding {
+  id: string;
+  kind: "village" | "plot";
+  name: string;
+  settlement_id: string;
+  hex: [number, number];
+  here: boolean;
+  cap: number;
+  buildings: Building[];
+  store: Record<string, number>;
+  store_room: number;
+  defence: number;
+  traffic: number;
+}
+export interface BuildingView {
+  holdings: Holding[];
+  here: string | null;
+  town: string | null;
+  plot_price: number | null;
+  site: string;
+  ruler: string | null;
+  found_cost: number;
+  types: { id: string; label: string; plot: boolean; max: number; first: BuildCost; text: string }[];
+  wood: number;
+  metal: number;
+  workers_free: number | null;
+  labour_gold: number;
+  staffing: number;
+  staff_needed: number;
+  pack: Item[];
+}
+
 /** Manpower (app/play/manpower.py). */
 export interface ManpowerView {
   people: number;
@@ -1535,6 +1593,11 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  building: (worldId: string) => call<BuildingView>(`/api/worlds/${worldId}/play/building`),
+  buildingAct: (
+    worldId: string,
+    body: { action: string; kind?: string; building_id?: string; name?: string; item_id?: string; markup?: number },
+  ) => call<BuildingView>(`/api/worlds/${worldId}/play/building`, { method: "POST", body: JSON.stringify(body) }),
   manpower: (worldId: string) => call<ManpowerView>(`/api/worlds/${worldId}/play/manpower`),
   manpowerAct: (worldId: string, action: string, n = 0, job = "") =>
     call<ManpowerView>(`/api/worlds/${worldId}/play/manpower`, { method: "POST", body: JSON.stringify({ action, n, job }) }),
