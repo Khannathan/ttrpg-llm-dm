@@ -3,7 +3,7 @@ ships), sea trouble (storms, flotsam, beasts), repairs, sailors' wages, shipyard
 
 import random
 
-from app.play import ships
+from app.play import naval, ships
 from app.play import upkeep
 from app.worldgen.hexmap import hex_distance, neighbors
 from tests.conftest import as_hero
@@ -57,6 +57,7 @@ def test_buy_sail_across_and_go_ashore(game, monkeypatch):
     r = client.post(f"/api/worlds/{wid}/play/ships", json={"action": "sail"})
     assert r.status_code == 200, r.text
     monkeypatch.setattr(ships, "roll_sea", lambda rng, days: None)
+    monkeypatch.setattr(naval, "roll", lambda rng, days, wanted: None)  # no pirates on this crossing
     row = ships.fleet([store.get_character(pc["id"])])
     assert ships.water_cost("ocean", row) is None and ships.water_cost("shallows", row) == 1.0
     # A sloop crosses open ocean (with hired sailors, without the Manpower add-on).

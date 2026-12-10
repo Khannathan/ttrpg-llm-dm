@@ -1027,6 +1027,8 @@ export interface CardFightState {
   fighters: CardFighter[];
   phase_started?: number;
   turn_seconds?: number;
+  /** A fight at sea (app/play/naval.py): which enemy ships can be boarded now. */
+  naval?: { kind: "pirates" | "navy" | "beast"; by?: string | null; boardable: string[] };
 }
 
 export type CardMoveKind = "play" | "end" | "flee" | "surrender" | "belt";
@@ -1690,6 +1692,8 @@ export const api = {
     worldId: string,
     body: { action: string; kind?: string; building_id?: string; name?: string; item_id?: string; markup?: number },
   ) => call<BuildingView>(`/api/worlds/${worldId}/play/building`, { method: "POST", body: JSON.stringify(body) }),
+  navalBoard: (worldId: string, targetId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/naval/board`, { method: "POST", body: JSON.stringify({ target_id: targetId }) }),
   ships: (worldId: string) => call<ShipsView>(`/api/worlds/${worldId}/play/ships`),
   shipAct: (worldId: string, body: { action: string; ship_id?: string; kind?: string; name?: string }) =>
     call<ShipsView>(`/api/worlds/${worldId}/play/ships`, { method: "POST", body: JSON.stringify(body) }),

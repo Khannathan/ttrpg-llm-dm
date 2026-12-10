@@ -848,6 +848,17 @@ async def ship_action(world_id: str, body: ShipBody, request: Request) -> dict[s
     return await _run(request, world_id, go, store)
 
 
+class BoardBody(BaseModel):
+    target_id: str
+
+
+@router.post("/naval/board")
+async def naval_board(world_id: str, body: BoardBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.naval_board(llm, dice, store, body.target_id))
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

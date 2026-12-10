@@ -23,6 +23,7 @@ from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
 from app.play import armies as arm
+from app.play import naval
 from app.play import ships as ships_
 from app.play import building as bld
 from app.play import guilds as gld
@@ -232,6 +233,8 @@ def card_view(battle: dict[str, Any], character: dict[str, Any] | None, store: W
     me = cfight.CardFight(battle).hero_of(character["id"]) if character else None
     out = ceng.view(battle, me["id"] if me else None)
     out["me"] = me["id"] if me else None
+    if battle.get("naval"):
+        out["naval"] = {**battle["naval"], "boardable": [f["id"] for f in naval.boardable(battle)]}
     if store is not None:
         gallery.dress_foes(store, [f for f in out["fighters"] if f["side"] == "foe"])
         gallery.dress_cards(store, [c for f in out["fighters"] for c in f.get("hand") or []])
@@ -559,6 +562,97 @@ def _new_card_fight(
     return cfight.CardFight(battle)
 
 
+def _new_naval_fight(
+    store: WorldStore, play: dict[str, Any], character: dict[str, Any], event: dict[str, Any], dice: Dice
+) -> cfight.CardFight:
+    """Ship against ship (app/play/naval.py): each player's ship fights; companions are aboard."""
+    rng = getattr(dice, "rng", None) or random.Random()
+    sheets = [character, *[f for f in _fellows(store, character) if ships_.active(f)]]
+    heroes = [naval.fighter(s, "pc" if i == 0 else f"pc{i + 1}") for i, s in enumerate(sheets)]
+    level = max(1, round(sum(int(s.get("level", 1)) for s in sheets) / len(sheets)))
+    battle = ceng.start_battle(
+        rng, heroes, naval.foe_specs(event), difficulty=play.get("difficulty", "normal"),
+        foe_level=level, foe_hp=grd.reference_hp(level), status_defs=wst.of(store),
+    )  # fmt: skip
+    battle["naval"] = {"kind": event["kind"], "by": event.get("by"),
+                       "ships": {s["name"]: s.get("ship") for s in event["specs"]}}  # fmt: skip
+    return cfight.CardFight(battle)
+
+
+async def _end_naval(
+    store: WorldStore, play: dict[str, Any], character: dict[str, Any], fight: cfight.CardFight, dice: Dice | None
+) -> None:
+    """Settle a fight at sea: hulls from the fight, then spoils or losses."""
+    fellows = _fellows(store, character)
+    sheets = [character, *fellows]
+    naval.sync_hulls(fight.battle, sheets)
+    kind = fight.battle["naval"]["kind"]
+    if fight.status == "victory":
+        xp = fight.xp_total
+        dice = dice or Dice()
+        gold = sum(dice.roll(LOOT_GOLD[c.threat]).total for c in fight.combatants if c.side == "enemy" and c.threat)
+        for h in sheets:
+            h["xp"] = int(h.get("xp", 0)) + rel.boosted(h, "xp", xp)
+        for ally in _party(store, play):
+            ally["xp"] = int(ally.get("xp", 0)) + xp
+            _companion_levels(store, play, ally)
+            _save_character(store, ally)
+        character["gold"] = int(character.get("gold", 0)) + gold
+        text = (f"The sea is yours. Everyone gains {xp} XP" + (f", and you haul in {gold} gold of wreckage." if gold else ".")
+                if kind != "beast" else f"The thing sinks back into the deep. Everyone gains {xp} XP.")  # fmt: skip
+    elif fight.status == "defeat":
+        lost = 0
+        for h in sheets:
+            cut = int(h.get("gold", 0)) // 4
+            lost += cut
+            h["gold"] = int(h.get("gold", 0)) - cut
+            ship = ships_.active(h)
+            if ship:
+                ship["hull"] = 1
+        text = (f"Your fleet strikes its colours. They take {lost} gold and leave your ships drifting, barely afloat."
+                if kind != "beast" else "Battered half to splinters, your ships limp away from the thing in the water.")  # fmt: skip
+    else:
+        text = "You crowd on sail and leave them in your wake."
+    for f in fellows:
+        _save_character(store, f)
+    play["mode"] = "explore"
+    play["combat"] = None
+    play["turn"] += 1
+    store.add_message("combat", text, {"event": "end", "status": fight.status, "naval": True}, play["turn"])
+    store.log_event("combat_ended", {"status": fight.status, "naval": True})
+    _save_character(store, character)
+    store.set_meta("play", play)
+    play["suggestions"] = suggest(store, character, [])
+
+
+async def naval_board(llm: LLMService, dice: Dice, store: WorldStore, target_id: str) -> dict[str, Any]:
+    """Board a battered enemy ship: the fight at sea ends and the party fights its crew."""
+    play, character = _require(store)
+    if play["mode"] != "combat" or not cfight.is_cards(play.get("combat")):
+        raise PlayError("You aren't in a fight")
+    fight = cfight.CardFight.from_dict(play["combat"])
+    nav = fight.battle.get("naval")
+    if not nav:
+        raise PlayError("There's nothing to board")
+    target = next((f for f in naval.boardable(fight.battle) if f["id"] == target_id), None)
+    if not target:
+        raise PlayError("Batter it down to half its hull first (monsters can't be boarded)")
+    fellows = _fellows(store, character)
+    naval.sync_hulls(fight.battle, [character, *fellows])
+    for f in fellows:
+        _save_character(store, f)
+    play["combat"] = None
+    play["mode"] = "explore"
+    store.add_message("combat", f"Grapples fly: you board {target['name']}!", {"board": target["name"]}, play["turn"])
+    board = _new_fight(store, play, character, naval.crew_specs(target, nav["kind"]), dice)
+    base = next((v for k, v in (nav.get("ships") or {}).items() if k and target["name"].startswith(k)), None)
+    board.battle["boarding"] = {"name": target["name"], "kind": nav["kind"], "ship": base}
+    _open_fight(store, play, character, board)
+    if board.status != "active":
+        await _end_combat(llm, store, play, character, board, dice)
+    return await _finish(llm, store, play, character)
+
+
 def _guards(
     store: WorldStore, play: dict[str, Any], character: dict[str, Any], dice: Dice
 ) -> cfight.CardFight | None:
@@ -841,8 +935,8 @@ def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cfight.CardFig
 def _sync_cards(store: WorldStore, character: dict[str, Any], fight: cfight.CardFight) -> None:
     """HP (back to the sheet's own scale), spent slots and pool points, and belt items used."""
     for f in fight.battle["fighters"]:
-        if f["side"] != "party" or not f.get("character_id"):
-            continue
+        if f["side"] != "party" or not f.get("character_id") or f.get("ship"):
+            continue  # (a ship's hull is settled by naval.sync_hulls)
         mine = f["character_id"] == character["id"]
         sheet = character if mine else store.get_character(f["character_id"])
         if not sheet:
@@ -976,6 +1070,9 @@ async def _end_combat(
     dice: Dice | None = None,
 ) -> None:
     """Settle the fight's results in code, then let the DM narrate the aftermath."""
+    if (getattr(fight, "battle", None) or {}).get("naval"):
+        await _end_naval(store, play, character, fight, dice)
+        return
     foes = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
     if fight.status == "victory":
         xp = fight.xp_total
@@ -1084,6 +1181,17 @@ async def _end_combat(
         won.setdefault(mythic["id"], []).append(character["id"])
         store.set_world_meta("mythic_won", won)
         store.add_message("loot", f"{mythic['name']} bows its head to {character['name']}. {line}", {"mythic": mythic["id"]}, play["turn"])
+    boarded = (getattr(fight, "battle", None) or {}).get("boarding")
+    if boarded and fight.status == "victory":
+        prize = naval.PRIZE_GOLD * int(character.get("level", 1))
+        character["gold"] = int(character.get("gold", 0)) + prize
+        line = f"{boarded['name']} is yours to strip: {prize} gold in her hold."
+        if boarded.get("ship") in ships_.TYPES and random.random() < naval.CAPTURE_ODDS:
+            prize_ship = ships_.make(boarded["ship"], f"The captured {boarded['name']}", _party_hex(store))
+            prize_ship["hull"] = max(1, prize_ship["max_hull"] // 3)
+            ships_.owned(character).append(prize_ship)
+            line += f" And she still floats: you take her as a prize ({ships_.TYPES[boarded['ship']]['label']})."
+        store.add_message("loot", line, {"boarding": boarded["name"]}, play["turn"])
     guarded = (getattr(fight, "battle", None) or {}).get("relic_guardian")
     if guarded and fight.status == "victory":
         ren.award(store, character, ren.GUARDIAN, "freed a relic from its guardian", play["turn"])
@@ -1103,7 +1211,7 @@ async def _end_combat(
         )
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
     # A grind spot's fights never call the DM; nor do a lair's.
-    stock = bool(spot) or bool(lair) or bool(guarded) or bool(mythic) or not nar.aftermath_needs_dm(
+    stock = bool(spot) or bool(lair) or bool(guarded) or bool(mythic) or bool(boarded) or not nar.aftermath_needs_dm(
         fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store)
     )
     if fight.status == "victory":
@@ -1561,8 +1669,11 @@ async def travel(
     encounter = None if sailing else roll_encounter(rng, terrain, route, danger)
     sea_lines: list[str] = []
     if sailing:  # the sea's own trouble instead of the road's
-        sea = ships_.roll_sea(rng, ships_.sea_days(route.path, terrain.cells))
+        at_sea = ships_.sea_days(route.path, terrain.cells)
+        sea = naval.roll(rng, at_sea, rep_.wanted_by(store)) or ships_.roll_sea(rng, at_sea)
         if sea and sea["kind"] == "beast":
+            sea = naval.beast_event(rng, store, list(dest), sea["day"])
+        if sea and sea.get("specs"):  # a fight at sea: ship against ship (or monster)
             at = max(1, min(len(route.path) - 2, round((len(route.path) - 1) * sea["day"] / max(1, route.days))))
             encounter = {"index": at, "day": sea["day"], "region_id": None, "danger": 2, "sea": sea}
         elif sea and sea["kind"] == "storm":
@@ -1691,8 +1802,10 @@ async def travel(
         ]  # fmt: skip
         where = f"the road, hunted by agents of {by}"
     elif encounter and encounter.get("sea"):
-        specs = ships_.beast_specs(encounter["sea"], 2)
-        where = "the open sea, from the deep"
+        specs = naval.foe_specs(encounter["sea"])
+        where = {"pirates": "the open sea, where pirates run them down",
+                 "navy": f"the open sea, where warships of {encounter['sea'].get('by', 'a hostile power')} run them down",
+                 }.get(encounter["sea"]["kind"], "the open sea, where something rises from the deep")  # fmt: skip
     elif encounter:
         region = regions.get(encounter["region_id"] or "")
         specs = plan_ambush(
@@ -1703,7 +1816,10 @@ async def travel(
     if specs:
         # The world named its own foes: the code picks who attacks and how many, and the
         # DM only describes the ambush. (Worlds made before regional foes fall through.)
-        fight = _new_fight(store, play, character, specs, dice)
+        if encounter and encounter.get("sea"):
+            fight = _new_naval_fight(store, play, character, encounter["sea"], dice)
+        else:
+            fight = _new_fight(store, play, character, specs, dice)
         task = (
             f"The party travelled from {origin} towards {target} through {through or 'the wilds'}. On day "
             f"{encounter['day']}, in {where}, they are attacked by exactly these foes: {_foe_roster(fight)}. "
