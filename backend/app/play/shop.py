@@ -19,6 +19,7 @@ import random
 from typing import Any
 
 from app.llm.structured import LLMService
+from app.play import renown as ren
 from app.play import reputation as rep_
 from app.play import world as wld
 from app.play.dm import ShopSpecials, system_prompt
@@ -168,8 +169,9 @@ def _save(store: WorldStore, shop: dict[str, Any]) -> None:
     store.set_meta(f"shop:{shop['settlement_id']}", shop)
 
 
-def _terms(store: WorldStore) -> dict[str, Any]:
-    """Price multipliers from how the town sees you: friends pay less and get more."""
+def _terms(store: WorldStore, character: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Price multipliers from how the town sees you: friends pay less and get more, and the
+    hero's renown favours in this region (``play.renown``) take a little more off."""
     settlement = settlement_here(store)
     affinity = rep_.town_standing(store, settlement)
     times = wld.price_factor(store, settlement)  # festivals, plague, siege, war
@@ -177,11 +179,15 @@ def _terms(store: WorldStore) -> dict[str, Any]:
     day = int((store.get_meta("clock") or {}).get("day", 1))
     haggle = (store.get_meta(f"shop:{settlement['id']}") or {}).get("haggle") or {}
     deal = float(haggle.get("factor", 1.0)) if haggle.get("day") == day else 1.0
+    region_id = settlement["data"].get("region_id")
+    bargain = ren.factor(character, region_id, "bargain")
+    trade = ren.factor(character, region_id, "trade")
     return {
         "affinity": affinity,
         "tier": rep_.tier(affinity),
-        "buy": round(factor * deal * times, 3),
-        "sell": round((2 - factor) / deal, 3),
+        "buy": round(factor * deal * times * (1 - bargain), 3),
+        "sell": round((2 - factor) / deal * (1 + trade), 3),
+        "renown": {"bargain": bargain, "trade": trade},
         "times": times,
         "conditions": [wld.EFFECTS[e["kind"]]["label"] for e in wld.town_effects(store, settlement)],
         "haggled": haggle.get("day") == day,
@@ -207,7 +213,7 @@ def _local(item: dict[str, Any], terms: dict[str, Any]) -> float:
 
 def view(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
     shop = get_shop(store)
-    terms = _terms(store)
+    terms = _terms(store, character)
     return {
         **shop,
         "items": [
@@ -234,7 +240,7 @@ def buy(
         raise ShopError("That's no longer for sale")
     shelf = shop["items"] if ware in shop["items"] else shop["favoured"]
     qty = max(1, min(qty, ware["qty"]))
-    cost = _buy_price(ware, _terms(store)) * qty
+    cost = _buy_price(ware, _terms(store, character)) * qty
     if cost > int(character.get("gold", 0)):
         raise ShopError(f"That costs {cost} gold; you have {character.get('gold', 0)}")
     character["gold"] = int(character["gold"]) - cost
@@ -258,7 +264,7 @@ def sell(
     if item is None:
         raise ShopError("You don't have that")
     sold = remove_item(character, item_id, qty)
-    earned = _sell_price(sold, _terms(store)) * sold["qty"]
+    earned = _sell_price(sold, _terms(store, character)) * sold["qty"]
     character["gold"] = int(character.get("gold", 0)) + earned
     shop["items"].append(dict(sold, equipped=False, source="shop"))
     _save(store, shop)

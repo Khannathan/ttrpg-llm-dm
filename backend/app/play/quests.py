@@ -342,6 +342,9 @@ def _complete(
         {"event": "completed", "quest": q},
         turn,
     )
+    from app.play import renown as ren
+
+    ren.award(store, character, ren.QUEST.get(q.get("size", "small"), 20), f"finished {q['title']}", turn)
     if q.get("giver_id"):
         thanks = GIVER_THANKS.get(q["size"], 1)
         change = RepChange(who=q["giver"], change=thanks, reason=f"finished {q['title']}"[:80])

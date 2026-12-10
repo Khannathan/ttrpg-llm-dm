@@ -203,7 +203,7 @@ def test_gold_is_split_and_each_hero_finds_their_own_loot(game, monkeypatch):
     client, wid, pc, dm = game
     friend, hers, _ = _together(client, wid, pc, dm)
     monkeypatch.setattr(
-        ses, "ordinary_loot", lambda dice, fight, level=1, hero_id="": [itm.make_item("dagger", "Notched dagger", level=level)]
+        ses, "ordinary_loot", lambda dice, fight, level=1, hero_id="", chance=1.0: [itm.make_item("dagger", "Notched dagger", level=level)]
     )
     _sturdy(client, wid, pc, hers)  # so the party wins
     gold = {h["id"]: client.get(f"/api/worlds/{wid}/characters/{h['id']}").json()["gold"] for h in (pc, hers)}
