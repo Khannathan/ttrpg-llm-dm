@@ -847,7 +847,18 @@ export interface PlayState {
   party: { hex: [number, number] } | null;
   clock: WorldClock;
   /** Gold gained or lost per game day, with the breakdown, and rations per travel day. */
-  upkeep?: { net: number; lines: { label: string; amount: number }[]; coin: string; rations: number; note: string } | null;
+  upkeep?: {
+    net: number;
+    lines: { label: string; amount: number }[];
+    coin: string;
+    /** Rations the party eats a travel day, how many the hero carries, and how many days that lasts. */
+    rations: number;
+    rations_held?: number;
+    days_of_food?: number;
+    /** Hungry stacks (10% less max HP each). */
+    hungry?: number;
+    note: string;
+  } | null;
   long_rest_ready?: boolean;
   short_rests_left?: number;
   leveling: Leveling | null;
