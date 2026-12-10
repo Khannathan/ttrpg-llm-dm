@@ -273,3 +273,28 @@ async def test_a_free_rein_class_gets_designed_cards(isolated_data_dir):
     sheet_card = cat.ability_card(designed[0], level=1)
     assert sheet_card["cost"] == designed[0]["design"]["cost"]
     assert any(e["title"] == "Card designs: Mire Witch" for e in store.list_lore())
+
+
+# ---- stage 9: gear, drops and the economy ---------------------------------------------------
+
+
+def test_rarity_drops_and_prices_follow_the_rulebook():
+    import random
+
+    from app.play import loot
+    from app.rules import items as itm
+
+    numbers, notes, fell = rb.check({**rb.DEFAULTS, "loot.rare": 40, "economy.prices": 2.0, "economy.gold": 0.5})
+    assert numbers["loot.rare"] == 10 and numbers["economy.prices"] == 1.0 and len(notes) == 2
+    book = {"numbers": {**rb.DEFAULTS, "rarity.step": 0.2, "economy.prices": 1.5, "economy.gold": 1.2,
+                        "loot.common": 30, "loot.uncommon": 28, "loot.rare": 25, "loot.epic": 12, "loot.legendary": 5}}  # fmt: skip
+    sword = itm.item_price("longsword", "rare")
+    rare = {"rarity": "rare"}
+    with rb.use(book):
+        assert itm.item_price("longsword", "rare") == round(sword * 1.5)
+        assert cat.rarity_factor(rare) == 1 + 0.2 * cat.rarity_rank(rare)
+        rng = random.Random(5)
+        lucky = sum(loot._rarity(rng, "standard") != "common" for _ in range(400))
+    rng = random.Random(5)
+    plain = sum(loot._rarity(rng, "standard") != "common" for _ in range(400))
+    assert lucky > plain

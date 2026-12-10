@@ -292,7 +292,7 @@ def rarity_rank(item: dict[str, Any] | None) -> int:
 
 def rarity_factor(item: dict[str, Any] | None) -> float:
     """1.0 for common gear up to 1.5 for unique."""
-    return 1 + RARITY_STEP * rarity_rank(item)
+    return 1 + _rb.num("rarity.step") * rarity_rank(item)
 
 
 def _pick(item: dict[str, Any], options: tuple[str, ...], n: int) -> list[str]:

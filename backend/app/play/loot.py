@@ -13,6 +13,8 @@ hides). A learned card nobody wants goes for gold by rarity.
 
 from __future__ import annotations
 
+from app.rules import rulebook as rb
+
 import random
 import re
 import uuid
@@ -55,10 +57,11 @@ SOFT = ("padded", "leather", "studded_leather", "hide", "cloak", "mantle")
 
 def _rarity(rng: random.Random, threat: str) -> str:
     best = 0
-    total = sum(w for _, w in RARITY_ODDS)
+    odds = [(r, rb.num(f"loot.{r}")) for r, _ in RARITY_ODDS]  # the world's own (free rein) or the standard
+    total = sum(w for _, w in odds)
     for _ in range(ROLLS.get(threat, 1)):
         n = rng.uniform(0, total)
-        for i, (_, w) in enumerate(RARITY_ODDS):
+        for i, (_, w) in enumerate(odds):
             n -= w
             if n <= 0:
                 best = max(best, i)

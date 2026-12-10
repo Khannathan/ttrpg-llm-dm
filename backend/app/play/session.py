@@ -34,6 +34,7 @@ from app.play.cards import engine as ceng
 from app.play.cards import fight as cfight
 from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
 from app.play.cards import statuses as cst
+from app.rules import rulebook
 from app.play.cards import style as cstyle
 from app.play.dm import (
     DMTurn,
@@ -882,11 +883,11 @@ async def _end_combat(
             fellow["hp"] = max(1, fellow["hp"])
             _save_character(store, fellow)
         dice = dice or Dice()
-        gold = sum(
+        gold = round(sum(
             dice.roll(LOOT_GOLD[c.threat]).total
             for c in fight.combatants
             if c.side == "enemy" and c.threat
-        )
+        ) * rulebook.num("economy.gold"))
         heroes = [character, *_fellows(store, character)]
         if len(heroes) > 1:
             # A party splits the purse evenly and decides the spoils by need or pass.
