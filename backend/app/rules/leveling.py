@@ -163,7 +163,7 @@ def level_up(
     """Raise the sheet one level in place. Returns what changed."""
     st = status(sheet)
     if st["level"] >= MAX_LEVEL:
-        raise LevelUpError(f"Level {MAX_LEVEL} is the cap for now")
+        raise LevelUpError(f"Level {MAX_LEVEL} is the level cap")
     if not st["pending"]:
         raise LevelUpError(f"You need {st['xp_next']} XP to reach level {st['level'] + 1}")
     level = st["level"] + 1

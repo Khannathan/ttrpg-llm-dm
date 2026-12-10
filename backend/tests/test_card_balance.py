@@ -85,8 +85,9 @@ def test_a_hero_at_a_spots_level_can_grind_it(role, danger):
     from tests.balance import hero
     from tests.card_balance import grind_run
 
-    level = grd.band(danger)[1]
-    runs = [grind_run(hero(role, lv.rank(level)), level, fights_max=15, seed=s)[0] for s in range(4)]
+    rank = lv.rank(grd.band(danger)[1])  # the top of the region's levels
+    level = lv.first_level(rank)  # a spot there whose fights match the hero's level
+    runs = [grind_run(hero(role, rank), level, fights_max=15, seed=s)[0] for s in range(4)]
     assert sorted(runs)[1] >= 10, f"{role} at a danger {danger} spot: {runs}"
 
 

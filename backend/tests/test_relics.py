@@ -70,9 +70,9 @@ def test_following_a_legend_and_beating_the_guardian_gives_the_relic(game):
 def test_curios_and_shards_drop_and_a_hundred_shards_make_a_great_relic():
     sheet = {"id": "h", "gold": 0}
     rng = random.Random(5)
-    spot = {"id": "grind:r:3", "level": 45, "boss_fight": True}
+    spot = {"id": "grind:r:3", "level": 85, "boss_fight": True}
     kind = rel.shard_kind(spot)
-    assert kind in rel.UBER and rel.shard_kind({"id": "x", "level": 30}) is None
+    assert kind in rel.UBER and rel.shard_kind({"id": "x", "level": 70}) is None
     for _ in range(20000):
         rel.roll_finds(rng, sheet, [{"threat": "boss"}], spot, False)
         if kind in sheet["relics"]["uber"]:

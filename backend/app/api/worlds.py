@@ -151,7 +151,7 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
         "revealed": revealed or [],
         "quests": quest_markers(store),
         "grind": [
-            {k: g[k] for k in ("id", "name", "hex", "level", "recommended", "offline", "hardest")}
+            {k: g[k] for k in ("id", "name", "hex", "level", "band", "recommended", "offline", "hardest")}
             for g in grind_spots.visible(store, revealed or [])
         ],
         "bosses": [bosses.marker(b) for b in bosses.visible(store, revealed or [])],

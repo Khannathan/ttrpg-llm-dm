@@ -155,6 +155,8 @@ export interface GrindMarker {
   name: string;
   hex: [number, number];
   level: number;
+  /** The levels its fights roll in. */
+  band?: [number, number];
   recommended: number;
   offline: number;
   hardest: boolean;
@@ -177,8 +179,26 @@ export interface GrindSpot extends GrindMarker {
   boss: GrindFoe | null;
 }
 
+/** What a spot drops, foe by foe, and what an hour of grinding there is worth (percent chances). */
+export interface SpotDrops {
+  foes: {
+    name: string;
+    threat: string;
+    drop: number;
+    scroll: number;
+    rarity: Record<string, number>;
+    pouch: number;
+    gold: number;
+    xp: number;
+  }[];
+  per_hour: { gold: number; xp: number; items: number; scrolls: number };
+  fights_per_hour: number;
+  unique?: number;
+  shards?: { kind: string; chance: number; per_hour: number };
+}
+
 export interface GrindView {
-  here: GrindSpot | null;
+  here: (GrindSpot & { drops?: SpotDrops }) | null;
   /** The great foe whose lair the party stands in. */
   lair: Lair | null;
   run: { streak: number; won: number; well: boolean; next_boss: boolean; to_boss: number } | null;

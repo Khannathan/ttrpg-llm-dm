@@ -31,7 +31,7 @@ from app.rules import levels as lv
 
 SLOTS = 3
 SHARDS = 100
-SHARD_LEVEL = 41  # the endgame band (danger 5)
+SHARD_LEVEL = 81  # the endgame: danger 5 regions
 # Active play runs about one grind fight a minute, so 1 in 60 is a shard an hour: 100 hours.
 SHARD_CHANCE = 1 / 60
 OUTRIGHT = 0.000001  # 0.0001% a kill

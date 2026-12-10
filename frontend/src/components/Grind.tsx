@@ -2,7 +2,7 @@
 // card fights there with no DM; every fifth in a row is the spot's boss, and beating it
 // fills the well, a short rest that doesn't count against the day's two.
 import { useEffect, useState } from "react";
-import { api, type AwayRun, type GrindSpot, type GrindView, type Lair, type PlayState } from "../api";
+import { api, type AwayRun, type GrindSpot, type GrindView, type Lair, type PlayState, type SpotDrops } from "../api";
 
 type Run = (label: string, fn: () => Promise<PlayState>) => Promise<boolean>;
 
@@ -20,7 +20,7 @@ function SpotFacts({ spot, cp }: { spot: GrindSpot; cp: number | null }) {
   return (
     <>
       <p className="grind-meta">
-        Level {spot.level} · {spot.region} · recommended card power <strong>{spot.recommended}</strong> · offline{" "}
+        {spot.band ? `Levels ${spot.band[0]}-${spot.band[1]}` : `Level ${spot.level}`} · {spot.region} · recommended card power <strong>{spot.recommended}</strong> · offline{" "}
         <strong>{spot.offline}</strong>
         {spot.hardest && <span className="grind-hardest"> · the region's hardest spot</span>}
       </p>
@@ -122,6 +122,7 @@ export function GrindPanel({
               </button>
             )}
           </div>
+          {here.drops && <DropTable drops={here.drops} />}
           <AwaySection view={view} here={here} busy={busy} inFight={inFight} onLeave={leave} onCallBack={callBack} />
         </section>
       )}
@@ -142,6 +143,58 @@ export function GrindPanel({
         </section>
       )}
     </div>
+  );
+}
+
+const RARITY_ORDER = ["common", "uncommon", "rare", "epic", "legendary"];
+
+/** Each foe's drop chances, and what an hour there is worth on average. */
+function DropTable({ drops }: { drops: SpotDrops }) {
+  const pct = (n: number) => (n >= 1 ? `${n.toFixed(n % 1 ? 1 : 0)}%` : `${n}%`);
+  return (
+    <details className="drop-table">
+      <summary>Drops and an hour's worth</summary>
+      <table>
+        <thead>
+          <tr>
+            <th>Foe</th>
+            <th>Gear or scroll</th>
+            {RARITY_ORDER.map((r) => (
+              <th key={r} className={`rarity-${r}`}>
+                {r}
+              </th>
+            ))}
+            <th>Pouch</th>
+            <th>Gold</th>
+            <th>XP</th>
+          </tr>
+        </thead>
+        <tbody>
+          {drops.foes.map((f) => (
+            <tr key={f.name}>
+              <td>
+                {f.name} <span className="muted">({f.threat})</span>
+              </td>
+              <td>{pct(f.drop)}</td>
+              {RARITY_ORDER.map((r) => (
+                <td key={r}>{f.rarity[r] ? pct(f.rarity[r]) : "-"}</td>
+              ))}
+              <td>{pct(f.pouch)}</td>
+              <td>{f.gold}</td>
+              <td>{f.xp}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">
+        About a fifth of gear drops are scrolls instead. An hour of active grinding ({drops.fights_per_hour} fights) is worth about{" "}
+        <strong>{Math.round(drops.per_hour.xp).toLocaleString()} XP</strong>,{" "}
+        <strong>{Math.round(drops.per_hour.gold).toLocaleString()} gold</strong>, {drops.per_hour.items} pieces of gear and{" "}
+        {drops.per_hour.scrolls} scrolls.
+        {drops.unique ? ` The region's hardest spot: a ${drops.unique}% chance of a unique each fight.` : ""}
+        {drops.shards ? ` Great relic shards: ${drops.shards.chance}% a fight, about ${drops.shards.per_hour} an hour.` : ""}
+      </p>
+    </details>
   );
 }
 
