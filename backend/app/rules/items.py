@@ -73,6 +73,9 @@ BASES: dict[str, dict[str, Any]] = {
     "greater_healing_potion": {"kind": "consumable", "label": "Potion of greater healing", "heal": "4d4+4", "price": 150},
     # everyday gear: no numbers, just useful in the story
     "rations": {"kind": "gear", "label": "Rations (1 day)", "price": 1},
+    # mounts (play/mounts.py): ridden, stabled, bought, traded
+    "mount": {"kind": "mount", "label": "Mount", "price": 80},
+    "mount_horn": {"kind": "horn", "label": "Mount Horn", "price": 40},
     "rope": {"kind": "gear", "label": "Rope, 50 feet", "price": 1},
     "torch": {"kind": "gear", "label": "Torch", "price": 1},
     "tools": {"kind": "gear", "label": "Tools or kit", "price": 15},

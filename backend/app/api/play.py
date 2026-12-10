@@ -695,6 +695,34 @@ def pet_manage(world_id: str, body: PetBody, request: Request) -> dict[str, Any]
     return _sync(lambda: session.pet_manage(store, body.pet_id, body.action, body.name))
 
 
+@router.get("/mounts")
+def mounts(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.mounts_view(store))
+
+
+class MountBody(BaseModel):
+    action: Literal["ride", "dismount", "stable", "buy", "sell", "horn"]
+    mount_id: str = ""
+
+
+@router.post("/mounts")
+async def mount_action(world_id: str, body: MountBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.mount_action(store, body.action, body.mount_id)
+
+    return await _run(request, world_id, go, store)
+
+
+@router.post("/mounts/mythic")
+async def mythic_fight(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.mythic_fight(llm, dice, store), store, "Before the mythic beast")
+
+
 @router.post("/grind/well")
 async def grind_well(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

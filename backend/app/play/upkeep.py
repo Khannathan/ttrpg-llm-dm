@@ -47,5 +47,41 @@ def daily(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
         "rations_held": food.rations_in(character),
         "days_of_food": food.rations_in(character) // max(1, rations_per_day(store, character)),
         "hungry": food.hunger(character),
+        "owed": owes(character),
         "note": "" if lines else "Nothing earns or costs you gold by the day yet: stables, hirelings, shops and land will.",
     }
+
+
+@source
+def _stables(store: WorldStore, character: dict[str, Any]) -> list[Line]:
+    from app.play import mounts
+
+    return mounts.rent_lines(store, character)
+
+
+def owes(character: dict[str, Any]) -> int:
+    return int(character.get("upkeep_owed", 0))
+
+
+def collect(store: WorldStore, character: dict[str, Any]) -> int:
+    """Settle upkeep for every game day since the last time: add the net to the purse. What
+    the purse can't pay is owed (and paid first from later gold). Returns days settled."""
+    from app.play import clock as clk
+
+    day = int(clk.read(store)["day"])
+    last = character.get("upkeep_day")
+    if last is None:
+        character["upkeep_day"] = day
+        return 0
+    days = day - int(last)
+    if days <= 0:
+        return 0
+    character["upkeep_day"] = day
+    net = daily(store, character)["net"] * days
+    gold = int(character.get("gold", 0)) + net - owes(character)
+    character["gold"] = max(0, gold)
+    if gold < 0:
+        character["upkeep_owed"] = -gold
+    else:
+        character.pop("upkeep_owed", None)
+    return days
