@@ -23,6 +23,7 @@ from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
 from app.play import building as bld
+from app.play import guilds as gld
 from app.play import manpower as mp_
 from app.worldgen.settings import addon_on
 from app.play import renown as ren
@@ -118,6 +119,8 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     for line in back:
         store.add_message("squire", line, {}, int(play.get("turn", 0)))
     built = bld.settle(store, character, int(clk.read(store)["day"])) if character.get("id") else []
+    if bld.mine(store, character["id"]):
+        built += gld.settle_cities(store, character, int(clk.read(store)["day"]))
     for line in built:
         store.add_message("building", line, {}, int(play.get("turn", 0)))
     days = upkeep_.collect(store, character)  # the days since: wages, rent, income
@@ -2759,6 +2762,101 @@ def building_action(
     _save_character(store, character)
     store.set_meta("play", play)
     return building_view(store)
+
+
+# ---- guilds and cities (app/play/guilds.py) ------------------------------------------------
+
+
+def guild_view(store: WorldStore) -> dict[str, Any]:
+    _building_on(store)
+    _, character = _require(store)
+    return {
+        **gld.view(store, character, shop.settlement_here(store)),
+        "pack": [i for i in character.get("inventory", []) if not i.get("equipped") and not i.get("bound")],
+        "idle_people": mp_.idle(character) if character.get("manpower") else 0,
+        "manpower_on": addon_on(store, "manpower"),
+    }
+
+
+def guild_action(
+    store: WorldStore, action: str, name: str = "", target: str = "", n: int = 0, rank: str = ""
+) -> dict[str, Any]:
+    _building_on(store)
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    day = int(clk.read(store)["day"])
+    g = gld.of_hero(store, character["id"])
+    try:
+        if action == "found":
+            town = shop.settlement_here(store)
+            if not town:
+                raise PlayError("Found a guild in a town")
+            g = gld.found(store, character, name, town)
+            line = f"You found the guild {g['name']} in {town['name']}."
+        elif action == "join":
+            g = gld.join(store, character, target)
+            line = f"You join {g['name']} as a recruit."
+        else:
+            if not g:
+                raise PlayError("You aren't in a guild")
+            if action == "leave":
+                gone = gld.leave(store, g, character["id"])
+                line = f"You leave {g['name']}." + (" With no one left, it is no more." if gone else "")
+                g = None if gone else g
+            elif action == "invite":
+                hero = store.get_character(target)
+                if not hero:
+                    raise PlayError("No such hero")
+                gld.invite(store, g, character["id"], hero)
+                line = f"You invite {hero['name']} to {g['name']}."
+            elif action == "rank":
+                gld.set_rank(g, character["id"], target, rank)
+                line = f"{g['members'][target]['name']} is now {rank}."
+            elif action == "deposit":
+                line = f"You put {gld.deposit_gold(g, character, n)} gold in the guild bank."
+            elif action == "withdraw":
+                line = f"You take {gld.withdraw_gold(g, character, n)} gold from the guild bank."
+            elif action == "vault_in":
+                line = f"You leave {gld.vault_in(g, character, target)['name']} in the guild vault."
+            elif action == "vault_out":
+                line = f"You take {gld.vault_out(g, character, target)['name']} from the guild vault."
+            elif action == "donate":
+                if not addon_on(store, "manpower"):
+                    raise PlayError("This world has no manpower add-on")
+                line = f"You give {gld.donate_people(g, character, n)} of your people to the guild."
+            elif action == "quest":
+                done = gld.do_quest(store, g, character, target)
+                line = f"Guild quest done: {done['quest']['text']} (+{done['renown']} guild renown)."
+            elif action == "buff":
+                r = gld.buy_buff(g, character["id"], target)
+                line = f"{g['name']} spends renown: {gld.CITY_BUFFS[target]['label']} rank {r}."
+            elif action == "charter":
+                h = bld.all_(store).get(target)
+                if not h:
+                    raise PlayError("No such village")
+                gld.charter(store, g, character, h)
+                line = f"{h['name']} is chartered as the city of {g['name']}."
+            elif action == "tax":
+                city = gld.city_of(store, g)
+                if not city or city["owner"] != character["id"]:
+                    raise PlayError("Only the city's founder sets its taxes")
+                t = gld.set_tax(city, n)
+                bld._save(store, city)
+                line = f"Taxes in {city['name']} set at {t}%."
+            else:
+                raise PlayError("No such order")
+            if g and action != "quest":  # a quest notes itself
+                gld.note(g, line, day)
+    except (gld.GuildError, mp_.ManpowerError) as e:
+        raise PlayError(str(e)) from e
+    if g:
+        gld.save(store, g)
+    play["turn"] += 1
+    store.add_message("guild", line, {"action": action}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return guild_view(store)
 
 
 # ---- mounts (app/play/mounts.py) ---------------------------------------------------------

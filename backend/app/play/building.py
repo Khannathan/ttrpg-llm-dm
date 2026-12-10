@@ -61,7 +61,14 @@ TYPES: dict[str, dict[str, Any]] = {
                    "text": "Holds {n} rations and goods from your farms."},
     "watchtower": {"label": "Watchtower", "max": 3, "gold": 90, "wood": 4, "metal": 4, "workers": 3, "days": 2, "plot": False,
                    "text": "Defence {n} against raids."},
+    # A guild's city only (app/play/guilds.py):
+    "walls": {"label": "Walls", "max": 4, "gold": 200, "wood": 10, "metal": 10, "workers": 6, "days": 3, "plot": False,
+              "city": True, "text": "Defence {n} against raids."},
+    "guild_hall": {"label": "Guild hall", "max": 3, "gold": 300, "wood": 12, "metal": 6, "workers": 6, "days": 3, "plot": False,
+                   "city": True, "text": "Seat of the guild: +{n}0% guild renown from quests."},
 }  # fmt: skip
+CITY_CAP = 999
+WALL_DEFENCE = 3
 
 
 class BuildError(ValueError):
@@ -96,7 +103,7 @@ def at(store: Any, settlement_id: str | None, hero_id: str | None = None) -> dic
 
 
 def cap(h: dict[str, Any]) -> int:
-    return VILLAGE_CAP if h["kind"] == "village" else PLOT_CAP
+    return {"village": VILLAGE_CAP, "city": CITY_CAP}.get(h["kind"], PLOT_CAP)
 
 
 def site_problem(store: Any, hex_: Any) -> str:
@@ -263,6 +270,8 @@ def start(store: Any, sheet: dict[str, Any], h: dict[str, Any], kind: str, build
     if kind not in TYPES:
         raise BuildError("No such building")
     t = TYPES[kind]
+    if t.get("city") and h["kind"] != "city":
+        raise BuildError(f"Only a guild's city can raise {t['label'].lower()}")
     if h["kind"] == "plot" and not t["plot"]:
         raise BuildError(f"A town plot has no room for {t['label'].lower()}: build that in a village of your own")
     if building_id:
@@ -318,6 +327,8 @@ def effect(kind: str, level: int) -> int:
         return 3 * level
     if kind == "storehouse":
         return STORE_ROOM * level
+    if kind == "walls":
+        return WALL_DEFENCE * level
     return level
 
 
@@ -326,7 +337,15 @@ def describe(kind: str, level: int) -> str:
 
 
 def defence(h: dict[str, Any]) -> int:
+    """Watchtowers' share of a holding's defence (walls, guild favours and the army add to
+    it: ``guilds.defence``)."""
     return power(h, "watchtower")
+
+
+def _defence(store: Any, h: dict[str, Any], sheet: dict[str, Any]) -> int:
+    from app.play import guilds
+
+    return guilds.defence(store, h, sheet)
 
 
 # ---- the hero's own stables ------------------------------------------------------------
@@ -389,8 +408,11 @@ def _shop(h: dict[str, Any], building_id: str) -> dict[str, Any]:
 
 
 def traffic(store: Any, h: dict[str, Any]) -> float:
-    if h["kind"] == "village":
-        return 0.15 + 0.05 * power(h, "house")
+    from app.play import guilds
+
+    g = guilds.all_(store).get(h.get("guild_id") or "")
+    if h["kind"] in ("village", "city"):
+        return 0.15 + 0.05 * power(h, "house") + guilds.buff(g, "market")
     town = store.get_entity(h["settlement_id"])
     return TRAFFIC.get(((town or {}).get("data") or {}).get("kind", "village"), 0.3)
 
@@ -557,7 +579,7 @@ def view(store: Any, sheet: dict[str, Any], here: dict[str, Any] | None, hex_: A
                 "buildings": [b_view(h, b) for b in h["buildings"]],
                 "store": h["store"],
                 "store_room": store_room(h),
-                "defence": defence(h),
+                "defence": _defence(store, h, sheet),
                 "traffic": round(traffic(store, h), 2),
             }
             for h in mine(store, sheet["id"])
@@ -569,7 +591,8 @@ def view(store: Any, sheet: dict[str, Any], here: dict[str, Any] | None, hex_: A
         "ruler": ruler["name"] if ruler else None,
         "found_cost": FOUND_COST,
         "types": [
-            {"id": k, "label": t["label"], "plot": t["plot"], "max": t["max"], "first": cost(k, 1), "text": describe(k, 1)}
+            {"id": k, "label": t["label"], "plot": t["plot"], "city": bool(t.get("city")), "max": t["max"],
+             "first": cost(k, 1), "text": describe(k, 1)}  # fmt: skip
             for k, t in TYPES.items()
         ],
         "wood": held(sheet, "wood"),

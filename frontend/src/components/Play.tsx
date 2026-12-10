@@ -17,6 +17,7 @@ import { PetsPanel } from "./Pets";
 import { RenownPanel } from "./Renown";
 import { ManpowerPanel } from "./Manpower";
 import { BuildingPanel } from "./Building";
+import { GuildPanel } from "./Guild";
 import { MountsPanel } from "./Mounts";
 import { NewsView } from "./News";
 import { CardBattle } from "./CardBattle";
@@ -46,7 +47,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind" | "relics" | "pets" | "mounts" | "renown" | "manpower" | "building">("story");
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind" | "relics" | "pets" | "mounts" | "renown" | "manpower" | "building" | "guild">("story");
   const [autos, setAutos] = useState<SaveSlot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -267,7 +268,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots", relics: "Relics", pets: "Pets", mounts: "Mounts", renown: "Renown", manpower: "Manpower", building: "Building" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots", relics: "Relics", pets: "Pets", mounts: "Mounts", renown: "Renown", manpower: "Manpower", building: "Building", guild: "Guild" }[panel]}>
         {trading.trade && (
           <TradeWindow
             worldId={worldId}
@@ -351,6 +352,11 @@ export function Play({ worldId }: { worldId: string }) {
         {panel === "mounts" && (
           <div className="story-log">
             <MountsPanel worldId={worldId} busy={busy} inFight={!!state.combat} onRun={run} onClose={() => setPanel("story")} />
+          </div>
+        )}
+        {panel === "guild" && (
+          <div className="story-log">
+            <GuildPanel worldId={worldId} busy={busy} inFight={!!state.combat} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "building" && (
@@ -570,6 +576,11 @@ export function Play({ worldId }: { worldId: string }) {
           {!over && (
             <button className="btn" aria-pressed={panel === "mounts"} onClick={() => setPanel(panel === "mounts" ? "story" : "mounts")}>
               Mounts
+            </button>
+          )}
+          {!over && state.addons?.includes("building") && (
+            <button className="btn" aria-pressed={panel === "guild"} onClick={() => setPanel(panel === "guild" ? "story" : "guild")}>
+              Guild
             </button>
           )}
           {!over && state.addons?.includes("building") && (
