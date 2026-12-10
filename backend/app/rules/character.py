@@ -130,6 +130,7 @@ def build_sheet(choices: CharacterChoices, race: dict[str, Any], klass: dict[str
         "class": {"id": klass["id"], "name": klass["name"]},
         "class_role": klass["data"].get("role", "martial"),
         "pool_name": klass["data"].get("resource_name") or "",
+        "pool_scale": float(klass["data"].get("pool_scale") or 1.0),  # free rein: the class's own pool size
         "primary_abilities": list(klass["data"].get("primary_abilities", [])),
         "abilities": {
             a: {"base": choices.base_scores[a], "bonus": bonuses.get(a, 0), "score": scores[a], "mod": mods[a]}

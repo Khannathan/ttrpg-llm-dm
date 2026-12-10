@@ -54,6 +54,7 @@ STEPS: list[tuple[str, str]] = [
     ("points", "Hiding ruins and dungeons"),
     ("statuses", "Inventing statuses"),
     ("rulebook", "Balancing the world's numbers"),
+    ("fr_peoples", "Setting the numbers of peoples and classes"),
     ("opening", "Writing the opening"),
     ("npcs", "Populating the starting town"),
     ("materials", "Naming materials and trades"),
@@ -237,6 +238,23 @@ class WorldGenerator:
             else:
                 await self._progress("rulebook", "done", "standard numbers (free rein is off)")
 
+            if s.has("free_rein"):
+                from app.worldgen import fr_peoples
+
+                await self._progress("fr_peoples", "running", "writing and simulating every class; this can take a while")
+                await fr_peoples.write_numbers(
+                    self.llm,
+                    self.store,
+                    st["classes"]["classes"],
+                    st["races"]["races"],
+                    prompts.brief(st, include=("overview", "races", "classes")),
+                    prompts.system_prompt(s),
+                )
+                await self._progress("fr_peoples", "done")
+                await self._checkpoint("fr_peoples")
+            else:
+                await self._progress("fr_peoples", "done", "tested templates (free rein is off)")
+
             await self._progress("opening", "running")
             names = [t["name"] for t in st["settlements"]["settlements"]]
             st["opening"] = await self._llm_step(
@@ -385,10 +403,12 @@ class WorldGenerator:
         store.set_meta("overview", {k: v for k, v in ov.items() if k != "pantheon"})
         for d in ov.get("pantheon", []):
             put("deity", d)
+        from app.worldgen.fr_peoples import own
+
         for r in st["races"]["races"]:
-            put("race", apply_race_template(dict(r)))
+            put("race", apply_race_template({**r, **(own(store, "race", r["name"]) or {})}))
         for c in st["classes"]["classes"]:
-            put("class", apply_class_template(dict(c)))
+            put("class", apply_class_template({**c, **(own(store, "class", c["name"]) or {})}))
         for r in st["regions"]["regions"]:
             put("region", r)
 

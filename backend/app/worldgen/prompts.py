@@ -262,3 +262,23 @@ def second_opinion_task(idea: str, lines: str) -> str:
         "healing that makes danger pointless)? Say fine, or adjust with only the numbers you would change.\n"
         f"Its idea: {idea}\n{lines}"
     )
+
+
+def peoples_numbers_task(lines: str) -> str:
+    return (
+        "FREE REIN: set the numbers of this world's classes and peoples yourself, to fit who they are. A class of "
+        "frail scholars can have a d4 hit die and a big spell reserve; armored zealots a d12 and a small one. Keep "
+        "every class fun and fair: the game simulates each in fights and every class must win most ordinary "
+        "fights without one class far ahead of the others. For each CLASS: hit_die (4/6/8/10/12), "
+        "armor_training (none/light/medium/heavy), exactly 2 saving_throws, 1-2 primary_abilities, pool_scale "
+        "(0.5-1.5: its technique pool or spell slots). For each PEOPLE: 1-3 ability_bonuses (each -2 to +3, "
+        "total +1 to +4; a weakness can pay for a strength) and speed (20-40).\n" + lines
+    )
+
+
+def peoples_numbers_revise(misses: list[str]) -> str:
+    return (
+        "The game checked and simulated your numbers. These need fixing:\n"
+        + "\n".join(f"- {m}" for m in misses[:16])
+        + "\nWrite all the numbers again, fixing these and keeping the rest."
+    )

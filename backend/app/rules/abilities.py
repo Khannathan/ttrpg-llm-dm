@@ -304,20 +304,22 @@ def resources_for(sheet: dict[str, Any], ruleset: str) -> dict[str, Any]:
     level = _rank(sheet)
     kind = caster_kind(sheet.get("class_role") or "martial")
     res: dict[str, Any] = {"ruleset": ruleset}
+    scale = float(sheet.get("pool_scale") or 1.0)
     pool = pool_max(level, POOL_ROLES.get(sheet.get("class_role") or "martial"))
     if pool:
+        pool = max(1, round(pool * scale))
         res["pool"] = {"name": pool_name(sheet), "points": pool, "max": pool}
     if not kind:
         return res
     table_level = level if kind == "full" else max(1, level // 2)
     if ruleset == "homebrew":
         # As many points as the slots would hold, counting each slot at its tier.
-        pts = sum((i + 1) * n for i, n in enumerate(FULL_SLOTS[table_level]))
+        pts = max(1, round(sum((i + 1) * n for i, n in enumerate(FULL_SLOTS[table_level])) * scale))
         res.update(points=pts, points_max=pts)
     elif ruleset == "narrative":
         res["uses"] = {}  # filled per ability below
     else:
-        slots = {str(i + 1): n for i, n in enumerate(FULL_SLOTS[table_level])}
+        slots = {str(i + 1): (max(1, round(n * scale)) if n else 0) for i, n in enumerate(FULL_SLOTS[table_level])}
         res.update(slots=dict(slots), slots_max=dict(slots))
     return res
 
