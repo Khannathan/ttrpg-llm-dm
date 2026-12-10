@@ -30,3 +30,13 @@ def as_hero(hero_id: str) -> None:
     from app.storage.world_store import ADVENTURE
 
     ADVENTURE.set(hero_id)
+
+
+@pytest.fixture(autouse=True)
+def no_rulebook():
+    """A free rein world's rulebook never leaks from one test into the next."""
+    from app.rules import rulebook
+
+    rulebook.activate(None)
+    yield
+    rulebook.activate(None)

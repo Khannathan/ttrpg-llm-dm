@@ -53,6 +53,7 @@ STEPS: list[tuple[str, str]] = [
     ("settlements", "Building settlements"),
     ("points", "Hiding ruins and dungeons"),
     ("statuses", "Inventing statuses"),
+    ("rulebook", "Balancing the world's numbers"),
     ("opening", "Writing the opening"),
     ("npcs", "Populating the starting town"),
     ("materials", "Naming materials and trades"),
@@ -153,6 +154,9 @@ class WorldGenerator:
             self.store.set_meta("seed", self.seed)
         self.seed = self.store.get_meta("seed")
         started = time.time()
+        from app.rules import rulebook
+
+        rulebook.activate(self.store.get_world_meta("rulebook"))
 
         steps: list[tuple[str, type[BaseModel], Callable[[], str], tuple[str, ...]]] = [
             ("overview", schemas.WorldOverview, lambda: prompts.overview_task(s), ()),
@@ -214,6 +218,24 @@ class WorldGenerator:
                 wst.settle(self.store, st["statuses"])
                 await self._progress("statuses", "done")
                 await self._checkpoint("statuses")
+            else:
+                await self._progress("statuses", "done", "the game's own statuses")
+
+            if s.has("free_rein"):
+                from app.worldgen import freerein
+
+                await self._progress("rulebook", "running", "writing, simulating and revising; this can take a while")
+                await freerein.write_rulebook(
+                    self.llm,
+                    self.store,
+                    s,
+                    prompts.brief(st, include=("overview", "races", "classes")),
+                    prompts.system_prompt(s),
+                )
+                await self._progress("rulebook", "done")
+                await self._checkpoint("rulebook")
+            else:
+                await self._progress("rulebook", "done", "standard numbers (free rein is off)")
 
             await self._progress("opening", "running")
             names = [t["name"] for t in st["settlements"]["settlements"]]
@@ -527,6 +549,9 @@ class WorldGenerator:
         from app.worldgen import statuses as wst
 
         wst.codex(self.store)
+        from app.worldgen import freerein
+
+        freerein.report(self.store)
 
 
 async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None) -> None:

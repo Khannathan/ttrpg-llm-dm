@@ -44,6 +44,11 @@ def LooseEnum(enum: type[Enum]):  # noqa: N802 - type factory
     return Annotated[enum, BeforeValidator(_norm_enum_text)]
 
 
+def LooseEnumExact(enum: type[Enum]):  # noqa: N802 - type factory
+    """An enum whose values keep their own spelling (dots, case): only spaces are trimmed."""
+    return Annotated[enum, BeforeValidator(lambda v: v.strip() if isinstance(v, str) else v)]
+
+
 def Text(limit: int):  # noqa: N802 - type factory
     """A string trimmed to ``limit`` characters.
 
@@ -599,3 +604,30 @@ class StatusList(BaseModel):
     """The world's own statuses, built from the game's kit of parts."""
 
     statuses: list[InventedStatus] = Field(max_length=15)
+
+
+# ---- free rein: the world's rulebook (app/worldgen/freerein.py; app/rules/rulebook.py) ----
+
+from app.rules.rulebook import SPEC as _RULE_SPEC  # noqa: E402
+
+RuleKey = Enum("RuleKey", {k.replace(".", "_"): k for k in _RULE_SPEC}, type=str)
+
+
+class RuleNumber(BaseModel):
+    key: LooseEnumExact(RuleKey) = Field(description="Which number")
+    value: float = Field(description="The world's value for it")
+
+
+class Rulebook(BaseModel):
+    """The curves this world's numbers come from."""
+
+    idea: Text(400) = Field(description="Two sentences: how fights should feel in this world and why your numbers do that")
+    numbers: list[RuleNumber] = Field(description="Every number in the list you were given, each once")
+
+
+class SecondOpinion(BaseModel):
+    verdict: LooseEnum(Enum("Verdict", {"fine": "fine", "adjust": "adjust"}, type=str)) = Field(
+        description="fine: keep it; adjust: you suggest changes"
+    )
+    notes: Text(400) = Field(description="What you noticed, in one or two sentences")
+    numbers: list[RuleNumber] = Field(description="Only the numbers you would change, with new values; empty if fine")

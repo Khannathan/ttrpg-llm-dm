@@ -50,6 +50,7 @@ export interface WorldSettings {
   skill_pace?: number;
   review_steps?: boolean;
   invented_statuses?: boolean;
+  second_opinion?: boolean;
 }
 
 export interface Continent {
@@ -1049,6 +1050,14 @@ export interface ReviewState {
   map: boolean;
   guidance: string;
   reviewing: boolean;
+  balance?: {
+    ok: boolean;
+    failures: string[];
+    notes: string[];
+    rounds: number;
+    opinion: { verdict: string; notes: string; kept: boolean } | null;
+    labels: Record<string, string>;
+  } | null;
   checks?: { kept: { name: string; like: string; text: string; price: number }[]; notes: string[] } | null;
 }
 

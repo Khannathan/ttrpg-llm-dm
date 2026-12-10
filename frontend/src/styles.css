@@ -3505,6 +3505,7 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .cb-status.st-buff { border-color: #6f9a8c; color: #a9d0c2; }
 .review-checks ul { margin: 0.4rem 0 0.6rem 1.1rem; }
 .review-checks li { margin-bottom: 0.3rem; }
+.addons .sub-check { margin-left: 1.6rem; }
 .cb-shaken { align-self: flex-start; color: var(--brass); border-color: var(--brass-dim); }
 .cb-intent {
   align-self: flex-start;
