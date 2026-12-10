@@ -32,11 +32,14 @@ export function CardBattle({
   busy,
   onMove,
   onOrder,
+  onBoard,
 }: {
   fight: CardFightState;
   busy: boolean;
   onMove: Move;
   onOrder: (allyId: string, order: CompanionOrder, target?: string) => void;
+  /** At sea: board a battered enemy ship (a fight with its crew). */
+  onBoard?: (targetId: string) => void;
 }) {
   const me = fight.fighters.find((f) => f.id === fight.me) ?? null;
   const foes = fight.fighters.filter((f) => f.side === "foe");
@@ -71,9 +74,20 @@ export function CardBattle({
   return (
     <div className="combat-panel card-battle">
       <h2>
-        Round {fight.round}
+        {fight.naval ? "At sea · " : ""}Round {fight.round}
         {fight.difficulty !== "normal" && <span className="muted small"> · {fight.difficulty}</span>}
       </h2>
+      {fight.naval && onBoard && (fight.naval.boardable.length > 0 || fight.naval.kind !== "beast") && (
+        <p className="turn-note">
+          {fight.naval.boardable.length
+            ? fight.naval.boardable.map((id) => (
+                <button key={id} className="btn btn-small" disabled={busy || fight.status !== "active"} onClick={() => onBoard(id)}>
+                  Board {labels[id]}
+                </button>
+              ))
+            : "Batter an enemy ship to half its hull, and you can board her."}
+        </p>
+      )}
       <section className="cb-side cb-foes" aria-label="Foes">
         {back.length > 0 && <FoeRow label="Behind the line" foes={back} labels={labels} aiming={aiming} onAim={aimAt} />}
         <FoeRow label={back.length ? "Front line" : ""} foes={front} labels={labels} aiming={aiming} onAim={aimAt} />
