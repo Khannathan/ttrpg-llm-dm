@@ -22,7 +22,9 @@ from app.play import clock as clk
 from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
+from app.play import renown as ren
 from app.play import reputation as rep_
+from app.play import squires as sq_
 from app.play import shop
 from app.play import world as wld
 from app.play import parties as pty
@@ -109,7 +111,10 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     character = store.get_character(hero_id)
     if not character:
         raise PlayError("The character for this adventure was deleted")
-    if upkeep_.collect(store, character):  # the days since: wages, rent, income
+    back = sq_.settle(character)  # a squire home from an errand
+    for line in back:
+        store.add_message("squire", line, {}, int(play.get("turn", 0)))
+    if upkeep_.collect(store, character) or back:  # the days since: wages, rent, income
         _save_character(store, character)
     return play, character
 
@@ -357,7 +362,7 @@ def _apply_turn(
     play["suggestions"] = suggest(store, character, turn.suggestions)
     _take_items(store, play, character, turn.items_found, "found")
     _react(store, play, getattr(turn, "companions", None))
-    _reputation(store, play, turn.reputation)
+    _reputation(store, play, turn.reputation, character)
     _quest_progress(store, play, character, turn.quest_updates)
     if turn.quest_offer:
         qst.offer(store, turn.quest_offer, int(character.get("level", 1)), play["turn"])
@@ -640,7 +645,15 @@ def _take_items(
 LOOT_GOLD = {"minion": "1d6", "standard": "2d6", "elite": "4d6+10", "boss": "10d10+20"}
 
 
-def ordinary_loot(dice: Dice, fight: Any, level: int = 1, hero_id: str = "") -> list[dict[str, Any]]:
+def _renown_buff(store: WorldStore, character: dict[str, Any], buff: str) -> float:
+    """A renown favour the hero holds in the region the party stands in (``play.renown``)."""
+    region = ren.region_here(store)
+    return ren.factor(character, region["id"] if region else None, buff)
+
+
+def ordinary_loot(
+    dice: Dice, fight: Any, level: int = 1, hero_id: str = "", chance: float = 1.0
+) -> list[dict[str, Any]]:
     """What one hero finds on the fallen (personal loot, see ``play.loot``): gear and scrolls
     by the drop tables, plus pocket finds. Items, ready to add. A grind spot's fight drops
     gear of the spot's level, and its region's hardest spot now and then a unique."""
@@ -651,7 +664,7 @@ def ordinary_loot(dice: Dice, fight: Any, level: int = 1, hero_id: str = "") -> 
         level = int(spot["level"])
     if _boss_of(fight):
         level = int(_boss_of(fight)["level"])
-    found = loot_.roll_drops(rng, foes, level, hero_id) + loot_.pouch_finds(rng, foes)
+    found = loot_.roll_drops(rng, foes, level, hero_id, chance=chance) + loot_.pouch_finds(rng, foes)
     if spot and spot.get("hardest") and rng.random() < grd.UNIQUE_CHANCE:
         found.append(loot_.bind(loot_.unique_drop(rng, level), hero_id))
     boss = _boss_of(fight)
@@ -684,7 +697,9 @@ def _take_loot(
     """Each hero's own drops go straight into their pack."""
     taken = [
         itm.add_item(character, item)
-        for item in ordinary_loot(dice, fight, int(character.get("level", 1)), character["id"])
+        for item in ordinary_loot(
+            dice, fight, int(character.get("level", 1)), character["id"], chance=1 + _renown_buff(store, character, "spoils")
+        )
     ]
     if taken:
         names = ", ".join(
@@ -828,10 +843,14 @@ def _sync_cards(store: WorldStore, character: dict[str, Any], fight: cfight.Card
             _save_character(store, sheet)
 
 
-def _reputation(store: WorldStore, play: dict[str, Any], changes: list[Any]) -> None:
-    """Record how the scene changed people's view of the player, and note it in the log."""
+def _reputation(
+    store: WorldStore, play: dict[str, Any], changes: list[Any], character: dict[str, Any] | None = None
+) -> None:
+    """Record how the scene changed people's view of the player, and note it in the log. Each
+    warmer view is a good deed: a little renown in the region (``play.renown``)."""
     if not changes:
         return
+    good = 0
     day = int((store.get_meta("clock") or {}).get("day", 1))
     for moved in rep_.apply_changes(store, changes, day):
         if not moved["change"]:
@@ -844,6 +863,9 @@ def _reputation(store: WorldStore, play: dict[str, Any], changes: list[Any]) -> 
         text = f"{moved['name']} {verb} ({moved['change']:+d}): {moved['reason']}."
         store.add_message("reputation", text, moved, play["turn"])
         store.log_event("reputation", moved)
+        good += warmer
+    if good and character is not None and ren.award(store, character, ren.GOOD_WORD * good, "good word spreads", play["turn"]):
+        _save_character(store, character)
 
 
 def _react(store: WorldStore, play: dict[str, Any], reactions: Any) -> None:
@@ -940,7 +962,8 @@ async def _end_combat(
     foes = ", ".join(c.name for c in fight.combatants if c.side == "enemy")
     if fight.status == "victory":
         xp = fight.xp_total
-        character["xp"] = int(character.get("xp", 0)) + rel.boosted(character, "xp", xp)
+        valor = round(xp * _renown_buff(store, character, "valor"))
+        character["xp"] = int(character.get("xp", 0)) + rel.boosted(character, "xp", xp + valor)
         character["hp"] = max(1, character["hp"])  # carried through by a companion
         for ally in _party(store, play):
             ally["xp"] = int(ally.get("xp", 0)) + xp
@@ -1045,12 +1068,14 @@ async def _end_combat(
         store.add_message("loot", f"{mythic['name']} bows its head to {character['name']}. {line}", {"mythic": mythic["id"]}, play["turn"])
     guarded = (getattr(fight, "battle", None) or {}).get("relic_guardian")
     if guarded and fight.status == "victory":
+        ren.award(store, character, ren.GUARDIAN, "freed a relic from its guardian", play["turn"])
         q = next((q for q in qst.active(store) if q.get("relic") == guarded), None)
         if q:
             qst.finish(store, q["id"], character, _party(store, play), play["turn"])
     lair = _boss_of(fight)
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
+        ren.award(store, character, ren.WORLD_BOSS if lair["world"] else ren.LAIR, f"felled {lair['name']}", play["turn"])
         back = (bosses.WORLD_RESPAWN if lair["world"] else bosses.REGION_RESPAWN) // 3600
         store.add_message(
             "combat",
@@ -1093,7 +1118,7 @@ async def _end_combat(
     store.add_message("dm", outcome.narration, {}, play["turn"])
     discover(store, [], outcome.narration, play["turn"])
     _react(store, play, getattr(outcome, "companions", None))
-    _reputation(store, play, outcome.reputation)
+    _reputation(store, play, outcome.reputation, character)
     _quest_progress(store, play, character, outcome.quest_updates)
 
 
@@ -2434,6 +2459,111 @@ def pet_manage(store: WorldStore, pet_id: str, action: str, name: str = "") -> d
         raise PlayError(str(e)) from e
     _save_character(store, character)
     return pets_view(store)
+
+
+# ---- renown and squires (app/play/renown.py, app/play/squires.py) -----------------------
+
+
+def renown_view(store: WorldStore) -> dict[str, Any]:
+    _, character = _require(store)
+    regions = {r["id"]: r for r in store.list_entities("region")}
+    here = ren.region_here(store)
+    town = shop.settlement_here(store)
+    return {
+        **ren.view(character, regions, here["id"] if here else None),
+        "squire": sq_.view(character),
+        "town": town["name"] if town else None,
+        "hire_cost": sq_.HIRE_COST,
+        "wage": sq_.WAGE,
+        "errands": sq_.ERRANDS,
+        "ration_price": sq_.RATION_PRICE,
+        "pack": [i for i in character.get("inventory", []) if not i.get("equipped")],
+        "can_draft": bool(sq_.ready_to_promote(character) and town and pty.companion_room(store, ADVENTURE.get()) > 0),
+    }
+
+
+def renown_buy(store: WorldStore, buff: str) -> dict[str, Any]:
+    play, character = _require(store)
+    region = ren.region_here(store)
+    if not region:
+        raise PlayError("Stand in a region to call on its favour")
+    try:
+        new = ren.buy(character, region["id"], buff)
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    play["turn"] += 1
+    store.add_message(
+        "renown",
+        f"{region['name']} remembers you: {ren.BUFFS[buff]['label']} rank {new} ({ren.describe(buff, new)} here).",
+        {"region_id": region["id"], "buff": buff, "rank": new},
+        play["turn"],
+    )
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return renown_view(store)
+
+
+def squire_action(store: WorldStore, action: str, item_id: str = "", qty: int = 0) -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    town = shop.settlement_here(store)
+    try:
+        if action == "hire":
+            if not town:
+                raise PlayError("Hire a squire in a town")
+            name, people = sq_.name_for(store, town)
+            sq = sq_.hire(character, name, people, town, int(clk.read(store)["day"]))
+            line = f"{sq['name']}, a young {people} of {town['name']}, takes your coin and shoulders a pack."
+        elif action == "dismiss":
+            line = f"{sq_.dismiss(character)} bows, and heads home."
+        elif action == "give":
+            got = sq_.give(character, item_id, qty or None)
+            line = f"{character['squire']['name']} takes {got['name']}" + (f" ×{got['qty']}" if got["qty"] > 1 else "") + "."
+        elif action == "take":
+            got = sq_.take(character, item_id, qty or None)
+            line = f"You take {got['name']}" + (f" ×{got['qty']}" if got["qty"] > 1 else "") + " back."
+        elif action in sq_.ERRANDS:
+            sq_.send(character, action, qty)
+            mins = sq_.ERRAND_SECONDS // 60
+            line = f"{character['squire']['name']} sets off: {sq_.ERRANDS[action].lower()}. Back in about {mins} minutes."
+        else:
+            raise PlayError("No such order")
+    except sq_.SquireError as e:
+        raise PlayError(str(e)) from e
+    play["turn"] += 1
+    store.add_message("squire", line, {"action": action}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return renown_view(store)
+
+
+async def squire_promote(llm: LLMService, store: WorldStore) -> dict[str, Any]:
+    """A seasoned squire asks to join as a companion: the DM writes them up, and they wait to
+    be recruited like anyone found in town."""
+    play, character = _trading(store)
+    if not sq_.ready_to_promote(character):
+        raise PlayError(f"Your squire needs {sq_.PROMOTE_AFTER} errands behind them first")
+    if pty.companion_room(store, ADVENTURE.get()) < 1:
+        raise PlayError(f"Your party is full: {pty.MAX_SIZE} at most, companions included")
+    town = shop.settlement_here(store)
+    if not town:
+        raise PlayError("Talk it over in a town")
+    sq = character["squire"]
+    if sq["pack"]:
+        raise PlayError("Take your things from their pack first")
+    story = f"hired in {sq['from']}, ran {sq['errands']} errands for the player and carried their pack on the road."
+    candidate = await comp.draft_companion(llm, store, character, town, known={"name": sq["name"], "people": sq["people"], "story": story})
+    old = play.get("candidate_id")
+    if old:
+        store.delete_character(old)
+    play["candidate_id"] = candidate["id"]
+    character.pop("squire", None)
+    play["turn"] += 1
+    store.add_message("squire", f"{sq['name']} asks to fight beside you as an equal. Recruit them to say yes.", {"candidate": candidate["id"]}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return view(store)
 
 
 # ---- mounts (app/play/mounts.py) ---------------------------------------------------------

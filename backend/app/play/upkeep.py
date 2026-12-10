@@ -59,6 +59,13 @@ def _stables(store: WorldStore, character: dict[str, Any]) -> list[Line]:
     return mounts.rent_lines(store, character)
 
 
+@source
+def _squire(store: WorldStore, character: dict[str, Any]) -> list[Line]:
+    from app.play import squires
+
+    return squires.wage_lines(character)
+
+
 def owes(character: dict[str, Any]) -> int:
     return int(character.get("upkeep_owed", 0))
 

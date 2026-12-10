@@ -695,6 +695,41 @@ def pet_manage(world_id: str, body: PetBody, request: Request) -> dict[str, Any]
     return _sync(lambda: session.pet_manage(store, body.pet_id, body.action, body.name))
 
 
+@router.get("/renown")
+def renown(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.renown_view(store))
+
+
+class RenownBody(BaseModel):
+    buff: Literal["spoils", "bargain", "trade", "valor"]
+
+
+@router.post("/renown")
+def renown_buy(world_id: str, body: RenownBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.renown_buy(store, body.buff))
+
+
+class SquireBody(BaseModel):
+    action: Literal["hire", "dismiss", "give", "take", "sell", "rations"]
+    item_id: str = ""
+    qty: int = 0
+
+
+@router.post("/squire")
+def squire_action(world_id: str, body: SquireBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.squire_action(store, body.action, body.item_id, body.qty))
+
+
+@router.post("/squire/promote")
+async def squire_promote(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.squire_promote(llm, store))
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

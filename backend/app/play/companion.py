@@ -117,8 +117,11 @@ async def draft_companion(
     store: WorldStore,
     player: dict[str, Any],
     settlement: dict[str, Any],
+    known: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Write a would-be companion who lives here and build their sheet. Saved as a candidate."""
+    """Write a would-be companion who lives here and build their sheet. Saved as a candidate.
+    ``known``: someone the player already knows ({name, people, story}), such as a squire
+    who asks to join; the DM writes them up under that name."""
     races = [
         r for r in store.list_entities("race") if r["data"].get("playable", True)
     ] or store.list_entities("race")
@@ -139,7 +142,13 @@ async def draft_companion(
                 "TASK: Create an adventurer in this place who would join the player: someone with their own goal "
                 "that travelling could serve, firm opinions, and a clear voice. Pick a class that complements the "
                 "player's. Their alignment should show in what they like and dislike. They are not a pushover."
-                + (f" Name them from this list, matching their people: {names}." if names else "")
+                + (
+                    f" This is {known['name']}, a {known.get('people', '')} who has served the player as a "
+                    f"squire: {known.get('story', '')} Keep that name and people; they now ask to fight beside "
+                    "the player as an equal."
+                    if known
+                    else (f" Name them from this list, matching their people: {names}." if names else "")
+                )
             ),
         },
     ]
@@ -159,8 +168,10 @@ async def draft_companion(
     alignment = (
         draft.alignment if draft.alignment != Alignment.UNALIGNED else Alignment.N
     )
+    if known:
+        race = next((r for r in races if r["name"].lower() == str(known.get("people", "")).lower()), race)
     choices = CharacterChoices(
-        name=draft.name.strip()[:60] or "Wanderer",
+        name=(known or {}).get("name") or draft.name.strip()[:60] or "Wanderer",
         pronouns=draft.pronouns[:30],
         race_id=race["id"],
         class_id=klass["id"],

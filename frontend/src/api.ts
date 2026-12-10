@@ -288,6 +288,52 @@ export interface PetsView {
   tame_food: number;
 }
 
+/** Renown per region and squires (app/play/renown.py, app/play/squires.py). */
+export interface RenownBuff {
+  id: string;
+  label: string;
+  rank: number;
+  text: string;
+  next: string;
+  cost: number | null;
+}
+export interface RenownRegion {
+  region_id: string;
+  name: string;
+  here: boolean;
+  points: number;
+  free: number;
+  title: string;
+  today: number;
+  buffs: RenownBuff[];
+}
+export interface Squire {
+  id: string;
+  name: string;
+  people: string;
+  from: string;
+  errands: number;
+  pack: Item[];
+  slots: number;
+  errand: { kind: string; label: string; seconds_left: number; qty?: number } | null;
+  promote_after: number;
+  can_promote: boolean;
+  wage: number;
+}
+export interface RenownView {
+  regions: RenownRegion[];
+  daily_cap: number;
+  max_rank: number;
+  squire: Squire | null;
+  town: string | null;
+  hire_cost: number;
+  wage: number;
+  errands: Record<string, string>;
+  ration_price: number;
+  pack: Item[];
+  can_draft: boolean;
+}
+
 /** Mounts (app/play/mounts.py): mounts are items of kind "mount". */
 export interface MountItem extends Item {
   speed: number;
@@ -1466,6 +1512,12 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  renown: (worldId: string) => call<RenownView>(`/api/worlds/${worldId}/play/renown`),
+  renownBuy: (worldId: string, buff: string) =>
+    call<RenownView>(`/api/worlds/${worldId}/play/renown`, { method: "POST", body: JSON.stringify({ buff }) }),
+  squire: (worldId: string, action: string, itemId = "", qty = 0) =>
+    call<RenownView>(`/api/worlds/${worldId}/play/squire`, { method: "POST", body: JSON.stringify({ action, item_id: itemId, qty }) }),
+  squirePromote: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/squire/promote`, { method: "POST" }),
   mounts: (worldId: string) => call<MountsView>(`/api/worlds/${worldId}/play/mounts`),
   mountAction: (worldId: string, action: "ride" | "dismount" | "stable" | "buy" | "sell" | "horn", mountId = "") =>
     call<PlayState>(`/api/worlds/${worldId}/play/mounts`, { method: "POST", body: JSON.stringify({ action, mount_id: mountId }) }),
