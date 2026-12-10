@@ -31,7 +31,7 @@ ADDONS: dict[str, dict[str, str | bool]] = {
                            "text": "World bosses guard one-of-a-kind artifacts that level up, tier up and evolve."},
     "manpower": {"label": "Manpower and armies", "ready": True,
                  "text": "Recruit people to build, gather, staff and fight; defend towns and go to war."},
-    "building": {"label": "Building and guilds", "ready": False,
+    "building": {"label": "Building and guilds", "ready": True,
                  "text": "Found guilds, build villages and cities, and run shops."},
 }  # fmt: skip
 

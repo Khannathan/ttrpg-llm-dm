@@ -91,7 +91,7 @@ def rent_lines(store: Any, sheet: dict[str, Any]) -> list[dict[str, Any]]:
     towns = {t["id"]: t["name"] for t in store.list_entities("settlement")}
     out = []
     for m in owned(sheet):
-        if m.get("stabled_at"):
+        if m.get("stabled_at") and not m.get("own_stable"):
             out.append({"label": f"stable for {m['name']} in {towns.get(m['stabled_at'], 'a town')}", "amount": -RENT.get(m["rarity"], 2)})
     return out
 
@@ -144,6 +144,7 @@ def ride(store: Any, sheet: dict[str, Any], mount_id: str, owes: bool, anywhere:
         if not anywhere and (not town or town["id"] != m["stabled_at"]):
             raise ValueError("That mount is in another town's stable")
         where = m.pop("stabled_at")
+        m.pop("own_stable", None)
         current = riding(sheet)
         if current:
             current["equipped"] = False
@@ -159,7 +160,22 @@ def ride(store: Any, sheet: dict[str, Any], mount_id: str, owes: bool, anywhere:
 def stable(store: Any, sheet: dict[str, Any], mount_id: str) -> str:
     from app.play import shop
 
+    from app.play import building
+
     town = shop.settlement_here(store)
+    room = building.stable_room(store, sheet, town["id"]) if town else 0
+    if room:  # the hero's own stables: free, up to their size
+        kept = sum(1 for x in owned(sheet) if x.get("stabled_at") == town["id"] and x.get("own_stable"))
+        if kept < room:
+            m = next((x for x in owned(sheet) if x["id"] == mount_id), None)
+            if not m or m.get("stabled_at"):
+                raise ValueError("That mount isn't with you")
+            m["equipped"] = False
+            m["stabled_at"] = town["id"]
+            m["own_stable"] = True
+            return f"You leave {m['name']} in your own stables in {town['name']}."
+        if not has_stable(town):
+            raise ValueError(f"Your stables here are full ({room})")
     if not has_stable(town):
         raise ValueError("There's no stable here")
     m = next((x for x in owned(sheet) if x["id"] == mount_id), None)

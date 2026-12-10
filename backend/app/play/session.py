@@ -22,6 +22,7 @@ from app.play import clock as clk
 from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
+from app.play import building as bld
 from app.play import manpower as mp_
 from app.worldgen.settings import addon_on
 from app.play import renown as ren
@@ -116,11 +117,14 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     back = sq_.settle(character)  # a squire home from an errand
     for line in back:
         store.add_message("squire", line, {}, int(play.get("turn", 0)))
+    built = bld.settle(store, character, int(clk.read(store)["day"])) if character.get("id") else []
+    for line in built:
+        store.add_message("building", line, {}, int(play.get("turn", 0)))
     days = upkeep_.collect(store, character)  # the days since: wages, rent, income
     work = mp_.settle(store, character, int(clk.read(store)["day"])) if character.get("manpower") else []
     for line in work:
         store.add_message("manpower", line, {}, int(play.get("turn", 0)))
-    if days or back or work:
+    if days or back or work or built:
         _save_character(store, character)
     return play, character
 
@@ -2680,6 +2684,81 @@ def manpower_convince(store: WorldStore, dice: Dice, npc_id: str) -> dict[str, A
     _save_character(store, character)
     store.set_meta("play", play)
     return manpower_view(store)
+
+
+# ---- building (app/play/building.py) ------------------------------------------------------
+
+
+def _building_on(store: WorldStore) -> None:
+    if not addon_on(store, "building"):
+        raise PlayError("This world was made without the Building and guilds add-on")
+
+
+def building_view(store: WorldStore) -> dict[str, Any]:
+    _building_on(store)
+    _, character = _require(store)
+    return {
+        **bld.view(store, character, shop.settlement_here(store), _party_hex(store)),
+        "pack": [i for i in character.get("inventory", []) if not i.get("equipped") and not i.get("bound")],
+    }
+
+
+def building_action(
+    store: WorldStore, action: str, kind: str = "", building_id: str = "", name: str = "", item_id: str = "", markup: float = 1.0
+) -> dict[str, Any]:
+    _building_on(store)
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    town = shop.settlement_here(store)
+    holding = bld.at(store, town["id"], character["id"]) if town else None
+    try:
+        if action == "found":
+            if town:
+                raise PlayError("Found a village out in the open, not inside a settlement")
+            h = bld.found(store, character, _party_hex(store), name)
+            store.set_lore_discovered(h["settlement_id"])
+            line = f"You drive the first stake: {h['name']} is founded."
+        elif action == "plot":
+            if not town:
+                raise PlayError("Buy a plot in a town")
+            h = bld.buy_plot(store, character, town)
+            line = f"You buy a plot of land in {town['name']}."
+        elif action in ("build", "upgrade"):
+            if not holding:
+                raise PlayError("Stand in your village or on your plot to build")
+            b = bld.start(store, character, holding, kind, building_id if action == "upgrade" else "")
+            line = f"Work begins on {b['name']} (level {b['work']['to']}): done in {b['work']['until'] - int(clk.read(store)['day'])} day(s)."
+        elif action in ("stock", "unstock", "price"):
+            if not holding:
+                raise PlayError("Stand in your village or on your plot")
+            if action == "stock":
+                got = bld.stock(character, holding, building_id, item_id)
+                line = f"You put {got['name']} on the shelves."
+            elif action == "unstock":
+                got = bld.unstock(character, holding, building_id, item_id)
+                line = f"You take {got['name']} back off the shelves."
+            else:
+                m = bld.set_markup(holding, building_id, markup)
+                line = f"Prices set at {round(m * 100)}% of their worth."
+            bld._save(store, holding)
+        elif action == "collect":
+            if not holding:
+                raise PlayError("Stand in your village to take from its store")
+            n = bld.collect(character, holding)
+            if not n:
+                raise PlayError("The store is empty")
+            bld._save(store, holding)
+            line = f"You take {n} rations from the store."
+        else:
+            raise PlayError("No such order")
+    except bld.BuildError as e:
+        raise PlayError(str(e)) from e
+    play["turn"] += 1
+    store.add_message("building", line, {"action": action}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return building_view(store)
 
 
 # ---- mounts (app/play/mounts.py) ---------------------------------------------------------

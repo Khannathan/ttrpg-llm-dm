@@ -758,6 +758,33 @@ def manpower_convince(world_id: str, body: ConvinceBody, request: Request) -> di
     return _sync(lambda: session.manpower_convince(store, dice, body.npc_id))
 
 
+@router.get("/building")
+def building(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.building_view(store))
+
+
+class BuildingBody(BaseModel):
+    action: Literal["found", "plot", "build", "upgrade", "stock", "unstock", "price", "collect"]
+    kind: str = ""
+    building_id: str = ""
+    name: str = Field("", max_length=40)
+    item_id: str = ""
+    markup: float = Field(1.0, ge=0.5, le=2.0)
+
+
+@router.post("/building")
+async def building_action(world_id: str, body: BuildingBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.building_action(
+            store, body.action, body.kind, body.building_id, body.name, body.item_id, body.markup
+        )
+
+    return await _run(request, world_id, go, store)
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

@@ -4108,3 +4108,25 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   gap: 0.5rem;
   align-items: center;
 }
+
+/* Building */
+.msg-building {
+  color: var(--brass);
+}
+.building-row {
+  align-items: flex-start !important;
+}
+.shop-box {
+  margin: 0.4rem 0 0.2rem;
+  padding: 0.4rem 0.6rem;
+  border-left: 2px solid var(--line, #4b5d57);
+}
+.stock-lot {
+  margin-right: 0.6rem;
+}
+.build-new ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
