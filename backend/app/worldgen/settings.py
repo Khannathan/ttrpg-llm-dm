@@ -29,11 +29,17 @@ ADDONS: dict[str, dict[str, str | bool]] = {
                   "text": "The AI sets the world's numbers itself (card values, foe strength, and more with each update) and balances its own work through simulated fights."},
     "artifacts_of_power": {"label": "Artifacts of Power", "ready": False,
                            "text": "World bosses guard one-of-a-kind artifacts that level up, tier up and evolve."},
-    "manpower": {"label": "Manpower and armies", "ready": False,
+    "manpower": {"label": "Manpower and armies", "ready": True,
                  "text": "Recruit people to build, gather, staff and fight; defend towns and go to war."},
     "building": {"label": "Building and guilds", "ready": False,
                  "text": "Found guilds, build villages and cities, and run shops."},
 }  # fmt: skip
+
+def addon_on(store: object, addon: str) -> bool:
+    """Whether a world (by its stored settings) has an add-on ruleset on."""
+    settings = store.get_meta("settings") or {}  # type: ignore[attr-defined]
+    return addon in (settings.get("addons") or []) and bool(ADDONS.get(addon, {}).get("ready"))
+
 
 CLASS_COUNTS = {Ruleset.FIVE_E: 6, Ruleset.HOMEBREW: 5, Ruleset.NARRATIVE: 4}
 

@@ -66,6 +66,13 @@ def _squire(store: WorldStore, character: dict[str, Any]) -> list[Line]:
     return squires.wage_lines(character)
 
 
+@source
+def _manpower(store: WorldStore, character: dict[str, Any]) -> list[Line]:
+    from app.play import manpower
+
+    return manpower.upkeep_lines(character) if character.get("manpower") else []
+
+
 def owes(character: dict[str, Any]) -> int:
     return int(character.get("upkeep_owed", 0))
 

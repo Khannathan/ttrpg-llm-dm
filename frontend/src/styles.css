@@ -4091,3 +4091,20 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   max-height: 16rem;
   overflow-y: auto;
 }
+
+/* Manpower */
+.msg-manpower {
+  color: var(--brass);
+}
+.manpower-jobs {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.manpower-jobs li {
+  display: grid;
+  grid-template-columns: 8rem 5rem auto;
+  gap: 0.5rem;
+  align-items: center;
+}

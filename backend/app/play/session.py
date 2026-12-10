@@ -22,6 +22,8 @@ from app.play import clock as clk
 from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
+from app.play import manpower as mp_
+from app.worldgen.settings import addon_on
 from app.play import renown as ren
 from app.play import reputation as rep_
 from app.play import squires as sq_
@@ -114,7 +116,11 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     back = sq_.settle(character)  # a squire home from an errand
     for line in back:
         store.add_message("squire", line, {}, int(play.get("turn", 0)))
-    if upkeep_.collect(store, character) or back:  # the days since: wages, rent, income
+    days = upkeep_.collect(store, character)  # the days since: wages, rent, income
+    work = mp_.settle(store, character, int(clk.read(store)["day"])) if character.get("manpower") else []
+    for line in work:
+        store.add_message("manpower", line, {}, int(play.get("turn", 0)))
+    if days or back or work:
         _save_character(store, character)
     return play, character
 
@@ -192,6 +198,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         else None,
         "clock": clk.read(store),
         "upkeep": upkeep_.daily(store, character) if character else None,
+        "addons": [a for a in ((store.get_meta("settings") or {}).get("addons") or []) if addon_on(store, a)],
         "long_rest_ready": long_rest_ready(store),
         "short_rests_left": short_rests_left(store),
         "leveling": {**lvl.status(character), "subclass_due": sub_.due(character)} if character else None,
@@ -1004,6 +1011,7 @@ async def _end_combat(
             result = f"Victory. You gain {xp} XP and find {found}."
         gone = [c for c in fight.combatants if c.side == "enemy" and c.out]
         yielded = [c.name for c in gone if c.out == "surrendered"]
+        play["captives"] = {"names": yielded, "turn": play["turn"]} if yielded else None
         ran = [c.name for c in gone if c.out == "fled"]
         ready = lvl.status(character)
         if ready["pending"]:
@@ -2564,6 +2572,114 @@ async def squire_promote(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     _save_character(store, character)
     store.set_meta("play", play)
     return view(store)
+
+
+# ---- manpower (app/play/manpower.py) ----------------------------------------------------
+
+
+def _manpower_on(store: WorldStore) -> None:
+    from app.worldgen.settings import addon_on
+
+    if not addon_on(store, "manpower"):
+        raise PlayError("This world was made without the Manpower and armies add-on")
+
+
+def manpower_view(store: WorldStore) -> dict[str, Any]:
+    _manpower_on(store)
+    play, character = _require(store)
+    town = shop.settlement_here(store)
+    day = int(clk.read(store)["day"])
+    people = [
+        {"id": n["id"], "name": n["name"], "role": n["data"].get("role", ""),
+         "affinity": int(rep_.standing(store, n["id"])["affinity"])}  # fmt: skip
+        for n in store.list_entities("npc")
+        if town and n["data"].get("settlement_id") == town["id"] and n["data"].get("status") != "dead"
+    ]
+    leaders = {x["id"] for x in mp_.of(character)["leaders"]}
+    return {
+        **mp_.view(character, _party(store, play), town, day),
+        "captives": (play.get("captives") or {}).get("names") or [],
+        "people_here": [dict(p, leads=p["id"] in leaders, willing=p["affinity"] >= mp_.CONVINCE_AT) for p in people],
+        "convince_at": mp_.CONVINCE_AT,
+    }
+
+
+def manpower_action(store: WorldStore, action: str, n: int = 0, job: str = "") -> dict[str, Any]:
+    _manpower_on(store)
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    town = shop.settlement_here(store)
+    day = int(clk.read(store)["day"])
+    m = mp_.of(character)
+    m.setdefault("day", day)
+    try:
+        if action in ("recruit", "mercs"):
+            if not town:
+                raise PlayError("Recruit in a town")
+            got = mp_.recruit(character, town, day, n or 1, mercs=action == "mercs")
+            line = f"{got} {'mercenaries sign' if action == 'mercs' else 'people of ' + town['name'] + ' sign'} on with you."
+        elif action == "free":
+            names = (play.get("captives") or {}).get("names") or []
+            if not names:
+                raise PlayError("You hold no captives")
+            stayed = mp_.free_captives(character, len(names), random.Random())
+            play["captives"] = None
+            line = f"You cut the captives loose. {stayed} of {len(names)} choose to stay and work for you."
+        elif action == "assign":
+            got = mp_.assign(character, job, n, _party_hex(store), len(_party(store, play)))
+            line = f"{got} of your people now work at {mp_.JOBS[job].lower()}."
+        elif action in ("dismiss", "dismiss_mercs"):
+            got = mp_.dismiss(character, n or 1, mercs=action == "dismiss_mercs")
+            line = f"You let {got} {'mercenaries' if action == 'dismiss_mercs' else 'people'} go."
+        elif action == "collect":
+            got_items = mp_.collect(store, character)
+            if not got_items:
+                raise PlayError("The stores are empty")
+            line = "You take in your people's stores."
+        else:
+            raise PlayError("No such order")
+    except mp_.ManpowerError as e:
+        raise PlayError(str(e)) from e
+    play["turn"] += 1
+    store.add_message("manpower", line, {"action": action}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return manpower_view(store)
+
+
+def manpower_convince(store: WorldStore, dice: Dice, npc_id: str) -> dict[str, Any]:
+    """Ask a named NPC who likes you to lead some of your people (Persuasion)."""
+    _manpower_on(store)
+    play, character = _require(store)
+    town = shop.settlement_here(store)
+    npc = store.get_entity(npc_id)
+    if not npc or not town or npc["data"].get("settlement_id") != town["id"]:
+        raise PlayError("They aren't here")
+    affinity = int(rep_.standing(store, npc_id)["affinity"])
+    if affinity < mp_.CONVINCE_AT:
+        raise PlayError(f"{npc['name']} doesn't know you well enough to follow you")
+    asked = mp_.of(character).setdefault("asked", {})
+    day = int(clk.read(store)["day"])
+    if asked.get(npc_id) == day:
+        raise PlayError(f"{npc['name']} wants a day to think it over")
+    asked[npc_id] = day
+    dc = max(5, mp_.CONVINCE_DC - (affinity - mp_.CONVINCE_AT) // 5)
+    d20 = dice.roll("1d20").total
+    mod = check_modifier(character, "Persuasion")
+    play["turn"] += 1
+    if d20 + mod >= dc:
+        try:
+            mp_.add_leader(character, npc)
+        except mp_.ManpowerError as e:
+            raise PlayError(str(e)) from e
+        line = f"{npc['name']} agrees to lead for you. (Persuasion {d20}{mod:+d} vs DC {dc}.)"
+    else:
+        line = f"{npc['name']} hears you out, but isn't ready to leave their life here. (Persuasion {d20}{mod:+d} vs DC {dc}.)"
+    store.add_message("manpower", line, {"npc": npc_id}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return manpower_view(store)
 
 
 # ---- mounts (app/play/mounts.py) ---------------------------------------------------------
