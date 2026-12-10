@@ -222,12 +222,14 @@ def passives(sheet: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def bonus(sheet: dict[str, Any], kind: str) -> int:
-    """What the hero's relics add: "gold" and "xp" in percent, "check" in points."""
+    """What the hero's relics and feats add: "gold" and "xp" in percent, "check" in points."""
+    from app.play.cards import feats
+
     r = sheet.get("relics") or {}
     total = sum(c["n"] for c in collection_slots() if c["id"] in (r.get("collection") or []) and c["kind"] == kind)
     if kind == "check":
         total = min(CHECK_CAP, total) + len(r.get("worn") or [])
-    return total
+    return total + feats.bonus(sheet, kind)  # and the accessories' feats
 
 
 def boosted(sheet: dict[str, Any], kind: str, amount: int) -> int:

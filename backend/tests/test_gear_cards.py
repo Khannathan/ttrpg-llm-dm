@@ -43,8 +43,11 @@ def test_slots_off_hand_and_trinkets():
     for base in ("cloak", "ring", "amulet"):
         wear(s, base)
     keys = [c["key"] for c in decks.given(s)]
-    assert {"cape:wrap", "ring:spark", "amulet:mend"} <= set(keys)
-    assert len(decks.passives(s)) == 3
+    assert "cape:wrap" in keys and not any(k.startswith(("ring:", "amulet:")) for k in keys)
+    from app.play.cards import feats
+
+    assert len(feats.of(s)) == 2  # rings and amulets give feats now, not cards
+    assert len([p for p in decks.passives(s) if p["kind"] != "feat"]) == 1  # the cape's
     # A second cape replaces the first.
     wear(s, "mantle")
     assert len([i for i in s["inventory"] if i["equipped"] and i["kind"] == "cape"]) == 1
@@ -86,7 +89,8 @@ def test_card_power_starts_near_100_and_grows_with_level_and_rarity():
         wear(fancy, base, rarity="legendary")
     assert decks.card_power(fancy) > decks.card_power(plain)
     view = decks.deck_view(fancy)
-    assert view["card_power"] == decks.card_power(fancy) and len(view["passives"]) == 3
+    assert view["card_power"] == decks.card_power(fancy)
+    assert len([p for p in view["passives"] if p["kind"] != "feat"]) == 1  # the cape's; the rest are feats
     assert all(p["text"] for p in view["passives"])
 
 

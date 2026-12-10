@@ -15,17 +15,49 @@ export function itemStats(i: Item): string {
   if (i.kind === "shield") return `+${(i.ac ?? 0) + i.bonus} AC · needs ${i.training} training`;
   if (i.kind === "consumable") return `Heals ${i.heal} HP`;
   if (i.kind === "cape") return i.signature ? "Cape · its own cards and two passives" : "Cape · a card or two and a passive";
-  if (i.kind === "ring" || i.kind === "amulet") return `${i.type_label} · a card and a passive`;
+  if (i.feats?.length) return `${i.type_label} · ${i.feats.map((f) => `${f.name}: ${f.text}`).join(" · ")}`;
+  if (["ring", "earring", "amulet", "belt"].includes(i.kind)) return `${i.type_label} · feats`;
   if (i.kind === "scroll") return i.card ? `Teaches ${i.card.name}: ${i.card_text ?? ""}` : "A technique scroll";
   return i.type_label === i.name ? "" : i.type_label;
 }
 
-const WEARABLE = ["weapon", "armor", "shield", "cape", "ring", "amulet"];
-const SLOT_ORDER = ["weapon", "offhand", "shield", "armor", "cape", "ring", "amulet"];
-const slotOf = (i: Item) => (i.offhand ? "offhand" : i.kind);
+const WEARABLE = ["weapon", "armor", "shield", "cape", "ring", "earring", "amulet", "belt"];
+
+/** The paper doll's slots: where each sits around the hero, and what fits in it. */
+const DOLL: { slot: string; label: string; fits: (i: Item) => boolean; area: string }[] = [
+  { slot: "earring1", label: "Earring", fits: (i) => i.kind === "earring", area: "ea1" },
+  { slot: "earring2", label: "Earring", fits: (i) => i.kind === "earring", area: "ea2" },
+  { slot: "amulet", label: "Amulet", fits: (i) => i.kind === "amulet", area: "amu" },
+  { slot: "cape", label: "Cape", fits: (i) => i.kind === "cape", area: "cap" },
+  { slot: "armor", label: "Armor", fits: (i) => i.kind === "armor", area: "arm" },
+  { slot: "weapon", label: "Main hand", fits: (i) => i.kind === "weapon", area: "wpn" },
+  {
+    slot: "offhand",
+    label: "Off hand",
+    fits: (i) => i.kind === "shield" || (i.kind === "weapon" && (i.props ?? []).includes("light")),
+    area: "off",
+  },
+  { slot: "belt", label: "Belt", fits: (i) => i.kind === "belt", area: "blt" },
+  { slot: "ring1", label: "Ring", fits: (i) => i.kind === "ring", area: "rg1" },
+  { slot: "ring2", label: "Ring", fits: (i) => i.kind === "ring", area: "rg2" },
+];
+const slotOf = (i: Item) => i.slot ?? (i.offhand || i.kind === "shield" ? "offhand" : i.kind);
+
+const FIGURE = String.raw`
+    ___
+   /   \
+   \_ _/
+  __| |__
+ /  \_/  \
+| |     | |
+| |     | |
+(_)|   |(_)
+   | | |
+   | | |
+  _| | |_
+ (___|___)`;
 
 const GROUPS: [string, (i: Item) => boolean][] = [
-  ["Worn and wielded", (i) => i.equipped],
   ["Weapons, armor and trinkets", (i) => !i.equipped && WEARABLE.includes(i.kind)],
   ["Scrolls", (i) => i.kind === "scroll"],
   ["Potions", (i) => i.kind === "consumable"],
@@ -76,6 +108,94 @@ function ItemLine({ item, heroLevel, children }: { item: Item; heroLevel?: numbe
   );
 }
 
+/** One item's lines for the compare box. */
+function Facts({ item }: { item: Item }) {
+  return (
+    <div className={`doll-facts ${item.rarity}`}>
+      <strong>{item.name}</strong> <span className="rarity">{item.rarity}</span>
+      {itemStats(item) && <div className="item-stats num">{itemStats(item)}</div>}
+    </div>
+  );
+}
+
+/** Every slot around the hero; click one to see what's in it and what else would fit. */
+function PaperDoll({
+  inv,
+  heroLevel,
+  disabled,
+  onWear,
+  onTakeOff,
+}: {
+  inv: Item[];
+  heroLevel: number;
+  disabled: boolean;
+  onWear: (item: Item, slot: string) => void;
+  onTakeOff: (item: Item) => void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const worn = (slot: string) => inv.find((i) => i.equipped && slotOf(i) === slot) ?? null;
+  const pick = DOLL.find((d) => d.slot === open) ?? null;
+  const current = pick ? worn(pick.slot) : null;
+  const spare = pick ? inv.filter((i) => !i.equipped && pick.fits(i)) : [];
+  return (
+    <section className="paper-doll" aria-label="Worn and wielded">
+      <div className="doll-grid">
+        <pre className="doll-figure" aria-hidden="true">
+          {FIGURE}
+        </pre>
+        {DOLL.map((d) => {
+          const item = worn(d.slot);
+          return (
+            <button
+              key={d.slot}
+              className={`doll-slot ${item ? item.rarity : "empty"}${open === d.slot ? " open" : ""}`}
+              style={{ gridArea: d.area }}
+              aria-pressed={open === d.slot}
+              onClick={() => setOpen(open === d.slot ? null : d.slot)}
+              title={item ? `${item.name}${itemStats(item) ? `: ${itemStats(item)}` : ""}` : `${d.label}: empty`}
+            >
+              <span className="doll-label">{d.label}</span>
+              <span className="doll-item">{item ? item.name : "empty"}</span>
+            </button>
+          );
+        })}
+      </div>
+      {pick && (
+        <div className="doll-compare">
+          <h3>{pick.label}</h3>
+          {current ? (
+            <>
+              <Facts item={current} />
+              <button className="btn btn-quiet" disabled={disabled} onClick={() => onTakeOff(current)}>
+                Take off
+              </button>
+            </>
+          ) : (
+            <p className="muted">Nothing worn here.</p>
+          )}
+          {spare.length > 0 ? (
+            <ul className="doll-spares">
+              {spare.map((i) => {
+                const short = heroLevel < (i.level ?? 1);
+                return (
+                  <li key={i.id}>
+                    <Facts item={i} />
+                    <button className="btn" disabled={disabled || short} title={short ? `Needs level ${i.level}` : undefined} onClick={() => onWear(i, pick.slot)}>
+                      {current ? "Swap in" : "Wear"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="muted">Nothing in your pack fits here.</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function Pack({
   worldId,
   pc,
@@ -118,10 +238,18 @@ export function Pack({
         </button>
       </header>
       {error && <div className="error">{error}</div>}
+      <PaperDoll
+        inv={inv}
+        heroLevel={pc.level}
+        disabled={busy || inCombat}
+        onWear={(item, slot) =>
+          act(() => api.equip(worldId, item.id, true, slot === "offhand" && item.kind === "weapon" ? "offhand" : /\d$/.test(slot) ? slot : undefined))
+        }
+        onTakeOff={(item) => act(() => api.equip(worldId, item.id, false))}
+      />
       {inv.length === 0 && <p className="muted">You carry nothing but the clothes on your back.</p>}
       {GROUPS.map(([label, test]) => {
         const items = inv.filter(test);
-        if (label === "Worn and wielded") items.sort((a, b) => SLOT_ORDER.indexOf(slotOf(a)) - SLOT_ORDER.indexOf(slotOf(b)));
         if (!items.length) return null;
         return (
           <section key={label}>

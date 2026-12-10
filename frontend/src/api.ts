@@ -378,7 +378,7 @@ export interface CharacterChoices {
 export interface Item {
   id: string;
   base: string;
-  kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "amulet" | "consumable" | "gear" | "scroll" | "material";
+  kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "earring" | "amulet" | "belt" | "consumable" | "gear" | "scroll" | "material";
   name: string;
   type_label: string;
   rarity: Rarity;
@@ -405,6 +405,10 @@ export interface Item {
   heal?: string;
   /** Level needed to equip (gear only; missing on older items means 1). */
   level?: number;
+  /** Which slot a worn item is in (weapon, offhand, armor, cape, ring1, ring2, earring1, earring2, amulet, belt). */
+  slot?: string;
+  /** An accessory's feats. */
+  feats?: { name: string; text: string }[];
 }
 
 export interface Shop {
@@ -1339,7 +1343,7 @@ export const api = {
     call<RoutePreview>(`/api/worlds/${worldId}/play/route?col=${hex[0]}&row=${hex[1]}`),
   travel: (worldId: string, hex: [number, number]) =>
     call<PlayState>(`/api/worlds/${worldId}/play/travel`, { method: "POST", body: JSON.stringify({ hex }) }),
-  equip: (worldId: string, itemId: string, equip: boolean, slot?: "offhand") =>
+  equip: (worldId: string, itemId: string, equip: boolean, slot?: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/equip`, { method: "POST", body: JSON.stringify({ item_id: itemId, equip, slot }) }),
   useItem: (worldId: string, itemId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/use`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),

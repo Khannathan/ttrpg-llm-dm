@@ -90,7 +90,10 @@ def hero(
         "gained": {"action": 0, "draw": 0},
         "resources": copy.deepcopy(resources or {}),
         "belt": copy.deepcopy(belt or []),
-        "passives": [{"kind": p["kind"], "n": int(p["n"]), "source": p.get("source", "")} for p in passives or []],
+        "passives": [
+            {"kind": p["kind"], "n": int(p["n"]), "source": p.get("source", ""), **({"def": p["def"]} if p.get("def") else {})}
+            for p in passives or []
+        ],
         "ready": False,
         "order": "free",  # companions: free / focus / hold
         "focus_id": None,
@@ -156,6 +159,9 @@ def start_battle(
         for i, spec in enumerate(specs)
     ]
     defs = st.as_defs(status_defs)
+    feat_defs = {p["def"]["id"]: p["def"] for h in party for p in h.get("passives") or [] if p["kind"] == "feat" and p.get("def")}
+    if feat_defs:  # the heroes' feats (accessories) ride along like the world's statuses
+        defs = {**(defs or {}), **feat_defs}
     for f in foes:
         for move in f["pattern"]:
             st.localize_move(move, defs, f["name"])
@@ -193,6 +199,8 @@ def start_battle(
                 h["ward"] += p["n"]
             elif p["kind"] == "might_start":
                 st.add(h["statuses"], "might", p["n"])
+            elif p["kind"] == "feat" and p.get("def"):
+                st.add(h["statuses"], p["def"]["id"], p["n"], defs)
             else:
                 continue
             _log(battle, "passive", actor=h["name"], source=p["source"], kind=p["kind"], n=p["n"])

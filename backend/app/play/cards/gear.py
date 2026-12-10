@@ -21,8 +21,7 @@ PASSIVES: dict[str, str] = {
     "draw_first": "Draw {n} extra card{s} on the first round.",
 }
 CAPE_PASSIVES = ("ward_start", "draw_first", "guard_first", "might_start")
-RING_PASSIVES = ("might_start", "draw_first")
-AMULET_PASSIVES = ("ward_start", "guard_first")
+ACCESSORIES = ("ring", "earring", "amulet", "belt")  # give feats instead (feats.py)
 SIGNATURE_PASSIVES = ("might_start", "ward_start")  # unique weapons and armor
 
 
@@ -110,17 +109,6 @@ def trinket_cards(item: dict[str, Any], level: int = 1) -> list[dict[str, Any]]:
             ], source=src))
             out[-1]["rarity"] = item.get("rarity", "common")
         return out
-    if kind == "ring":
-        spark = cat.card("ring:spark", f"{name}: Spark", "spell", 1, "foe", [
-            {"do": "damage", "amount": cat._amount(_b(level, item, 0.75))},
-            {"do": "status", "status": "burning", "stacks": 1},
-        ], ["reach"], source=src)
-        return [cat.with_affixes(spark, item)]
-    if kind == "amulet":
-        mend = cat.card("amulet:mend", f"{name}: Mend", "spell", 1, "self", [
-            {"do": "heal", "amount": cat._amount(_b(level, item), cat.PRICE["heal"])},
-        ], source=src)
-        return [cat.with_affixes(mend, item)]
     return []
 
 
@@ -149,7 +137,9 @@ def passives_of(sheet: dict[str, Any]) -> list[dict[str, Any]]:
             for p, share in UNIQUE_CAPES[item["signature"]]["passives"]:
                 out.append({"kind": p, "n": _amount(p, level, item, share), "source": item["name"]})
             continue
-        options = {"cape": CAPE_PASSIVES, "ring": RING_PASSIVES, "amulet": AMULET_PASSIVES}.get(kind)
+        if kind in ACCESSORIES:
+            continue  # accessories give feats (feats.py)
+        options = {"cape": CAPE_PASSIVES}.get(kind)
         if options is None:
             if cat.rarity_rank(item) < 5 or (kind == "weapon" and item is offhand(worn)):
                 continue

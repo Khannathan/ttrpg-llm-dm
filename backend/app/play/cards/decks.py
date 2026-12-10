@@ -19,7 +19,7 @@ from app.play.cards import catalog as cat
 from app.play.cards import engine as eng
 from app.rules import abilities as abl
 from app.rules.character import CARD_HP_SCALE, hp_scale
-from app.play.cards import gear
+from app.play.cards import feats, gear
 from app.rules.items import TRINKETS, equipped, offhand
 
 HP_SCALE = CARD_HP_SCALE
@@ -127,11 +127,15 @@ def passives(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     factor = defense_factor(sheet)
     out = []
     from app.play import relics
+    from app.play.cards import feats
 
     for p in [*gear.passives_of(sheet), *relics.passives(sheet)]:
         if p["kind"] in ("ward_start", "guard_first") and abs(factor - 1) >= 0.01:
             p = {**p, "n": max(1, round(p["n"] * factor))}
         out.append({**p, "text": gear.passive_text(p)})
+    for f in feats.of(sheet):
+        if f["kind"] == "fight":
+            out.append({"kind": "feat", "n": f["n"], "def": f["def"], "source": f["source"], "text": f"{f['name']}: {f['text']}"})
     return out
 
 
@@ -166,6 +170,9 @@ def card_power(sheet: dict[str, Any]) -> int:
             v = SPEND_SHARE * v + (1 - SPEND_SHARE) * _cp_value(dry, level, factor)
         total += v
     for p in passives(sheet):
+        if p["kind"] == "feat":
+            total += feats.value({"kind": "fight", "def": p["def"], "n": p["n"]})
+            continue
         n = p["n"] / factor if p["kind"] in ("ward_start", "guard_first") else p["n"]
         total += gear.passive_value({**p, "n": n}, level)
     return round(100 * total / len(deck) / CP_UNIT)
