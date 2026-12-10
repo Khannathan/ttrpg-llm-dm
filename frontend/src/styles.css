@@ -4025,3 +4025,4 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   font-size: 0.8rem;
   opacity: 0.8;
 }
+.hungry { color: #c9714a; font-weight: 600; }

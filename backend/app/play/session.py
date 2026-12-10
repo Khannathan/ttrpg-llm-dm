@@ -29,6 +29,7 @@ from app.play import narrate as nar
 from app.play import grind as grd
 from app.play import bosses
 from app.play import relics as rel
+from app.play import rations as food
 from app.art import gallery
 from app.play import board as brd
 from app.play.cards import building as cbuild
@@ -1536,9 +1537,10 @@ async def travel(
     else:  # a return trip, or a stop in open country: one line from the game
         summary = nar.journey_line(random.Random(), days, through, here_name)
     first_visit = not encounter and not shut and bool(here_name) and nar.hex_key(end) not in seen
+    meals = _eat_on_the_road(store, play, character, days, end, dice)
     store.add_message(
         "travel",
-        summary,
+        summary + (f" {meals}" if meals else ""),
         {"path": [list(p) for p in path], "days": days, "encounter": bool(encounter)},
         play["turn"],
     )
@@ -1625,6 +1627,28 @@ async def travel(
         _track_quests(store, play, character, "arrive", hex_=end)
     play["suggestions"] = suggest(store, character, [f"Look around {here_name}" if here_name else "Look around"])
     return await _finish(llm, store, play, character)
+
+
+def _eat_on_the_road(
+    store: WorldStore, play: dict[str, Any], character: dict[str, Any], days: int, end: list[int], dice: Dice
+) -> str:
+    """Each hero eats a ration a day and feeds their companions; whoever has none forages.
+    Returns the line to add to the journey's."""
+    if days <= 0:
+        return ""
+    cell = next((h for h in store.load_map()["hexes"] if [h["col"], h["row"]] == list(end)), {})
+    terrain = cell.get("terrain", "plains")
+
+    def forage(sheet: dict[str, Any], dc: int) -> bool:
+        return dice.roll("1d20").total + check_modifier(sheet, "Survival") >= dc
+
+    lines = food.feed(character, _party(store, play), days, terrain, forage)
+    for ally in _party(store, play):
+        _save_character(store, ally)
+    for fellow in _fellows(store, character):
+        lines += food.feed(fellow, [], days, terrain, forage)
+        _save_character(store, fellow)
+    return " ".join(lines)
 
 
 # ---- spells and abilities outside a fight -------------------------------------------
@@ -2298,6 +2322,14 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
             "You've had your long rest today. The next is possible from tomorrow "
             f"(day {clk.read(store)['day'] + 1}; a game day is an hour of real time)."
         )
+    in_town = bool(shop.settlement_here(store))
+    meals = [food.rest(character, in_town)]
+    for ally in _party(store, play):  # companions eat from the hero's pack
+        if food.hunger(ally) and (in_town or food.take(character, 1)):
+            food.set_hunger(ally, 0)
+            meals.append(f"{ally['name']} eats well and is no longer hungry.")
+    for fellow in _fellows(store, character):
+        meals.append(food.rest(fellow, in_town))
     healed = character["max_hp"] - character["hp"]
     character["hp"] = character["max_hp"]
     _rest_powers(store, character)
@@ -2312,9 +2344,10 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     play["turn"] += 1
     play["pending_check"] = None
     note = f" and recover {healed} HP" if healed else ""
+    fed = " ".join(m for m in meals if m)
     store.add_message(
         "rest",
-        f"You take a long rest{note}. It's {clk.label(store).lower()}.",
+        f"You take a long rest{note}. It's {clk.label(store).lower()}." + (f" {fed}" if fed else ""),
         {"healed": healed},
         play["turn"],
     )

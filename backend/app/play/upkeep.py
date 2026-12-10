@@ -33,6 +33,7 @@ def rations_per_day(store: WorldStore, character: dict[str, Any]) -> int:
 
 def daily(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
     from app.play import market
+    from app.play import rations as food
 
     lines: list[Line] = []
     for fn in SOURCES:
@@ -43,5 +44,8 @@ def daily(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:
         "lines": lines,
         "coin": market.coin(store),
         "rations": rations_per_day(store, character),
+        "rations_held": food.rations_in(character),
+        "days_of_food": food.rations_in(character) // max(1, rations_per_day(store, character)),
+        "hungry": food.hunger(character),
         "note": "" if lines else "Nothing earns or costs you gold by the day yet: stables, hirelings, shops and land will.",
     }

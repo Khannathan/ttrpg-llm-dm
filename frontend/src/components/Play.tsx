@@ -1335,7 +1335,15 @@ function CharacterPanel({
               }
             >
               {upkeep.net > 0 ? "+" : ""}
-              {upkeep.net} a day · {upkeep.rations} ration{upkeep.rations === 1 ? "" : "s"}/travel day
+              {upkeep.net} a day
+            </dd>
+            <dt>Food</dt>
+            <dd
+              className={upkeep.days_of_food === 0 ? "upkeep loss" : ""}
+              title={`Each travel day the party eats ${upkeep.rations} ration${upkeep.rations === 1 ? "" : "s"}. Without food, the hungry forage, and a failed Survival check leaves them Hungry (10% less max HP each, up to 3) until a long rest with food.`}
+            >
+              {upkeep.rations_held ?? 0} rations · {upkeep.days_of_food ?? 0} days on the road
+              {upkeep.hungry ? <span className="hungry"> · Hungry {upkeep.hungry}</span> : null}
             </dd>
           </>
         )}

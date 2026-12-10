@@ -379,6 +379,7 @@ KITS: dict[str, list[str]] = {
     "support": ["mace", "shield", "healing_potion", "healing_potion", "rations"],
     "hybrid": ["spear", "dagger", "healing_potion", "rations", "torch"],
 }
+STARTING_RATIONS = 10  # a ration a day on the road (play/rations.py)
 KIT_ARMOR = {
     "heavy": "chain_mail",
     "medium": "chain_shirt",
@@ -398,7 +399,7 @@ def starting_kit(sheet: dict[str, Any]) -> None:
     if armor:
         bases.insert(0, armor)
     for base in bases:
-        item = make_item(base, source="starting kit")
+        item = make_item(base, source="starting kit", qty=STARTING_RATIONS if base == "rations" else 1)
         if item["kind"] == "shield" and not can_wear(training, item):
             continue
         add_item(sheet, item)
