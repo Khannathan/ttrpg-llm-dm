@@ -121,6 +121,8 @@ export interface WorldMap {
   roads: { from_id: string; to_id: string; path: [number, number][] }[];
   features: Record<string, MapFeature>;
   regions: Record<string, { id: string; name: string; biome: string }>;
+  /** Each region's ruling faction (faction lands), or null. */
+  lands?: Record<string, { id: string; name: string; colour: string; tax: number; patrols: number; welcome: string } | null>;
   party: { hex: [number, number] } | null;
   revealed: [number, number][];
   quests?: QuestMarker[];

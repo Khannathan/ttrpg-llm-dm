@@ -13,7 +13,7 @@ worse one if it goes badly.
 
 from __future__ import annotations
 
-from app.play import market
+from app.play import lands, market
 
 import random
 from typing import Any
@@ -187,11 +187,12 @@ def _terms(store: WorldStore) -> dict[str, Any]:
         "haggled": haggle.get("day") == day,
         "deal": deal,
         "market": market.factors(store, settlement),
+        "tax": lands.tax(lands.ruler_of(store, settlement["data"].get("region_id"))),
     }
 
 
 def _buy_price(item: dict[str, Any], terms: dict[str, Any]) -> int:
-    return max(1, round(item["price"] * terms["buy"] * _local(item, terms)))
+    return max(1, round(item["price"] * terms["buy"] * _local(item, terms) * (1 + float(terms.get("tax") or 0))))
 
 
 def _sell_price(item: dict[str, Any], terms: dict[str, Any]) -> int:

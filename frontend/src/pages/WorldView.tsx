@@ -150,6 +150,7 @@ function MapTab({ worldId, sub, continents = [] }: { worldId: string; sub?: stri
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Hex | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [lands, setLands] = useState(false);
   const [play, setPlay] = useState<PlayState | null>(null);
   const [route, setRoute] = useState<RoutePreview | null>(null);
   const [others, setOthers] = useState<PartyHero[]>([]);
@@ -181,10 +182,15 @@ function MapTab({ worldId, sub, continents = [] }: { worldId: string; sub?: stri
           route={route?.path}
           focus={focus}
           others={others.filter((o) => !play?.adventure || (o.party ?? o.id) !== play.adventure)}
+          lands={lands}
         />
         <label className="map-toggle">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
           Reveal the whole map (spoilers)
+        </label>
+        <label className="map-toggle">
+          <input type="checkbox" checked={lands} onChange={(e) => setLands(e.target.checked)} />
+          Show who rules each region
         </label>
       </div>
       <aside className="sidebar" aria-live="polite">
@@ -364,6 +370,20 @@ function HexDetails({
           <>
             <dt>Region</dt>
             <dd>{region.name}</dd>
+          </>
+        )}
+        {region && map.lands?.[region.id] && (
+          <>
+            <dt>Ruled by</dt>
+            <dd>
+              {map.lands[region.id]!.name}
+              <span className="muted small">
+                {" "}
+                ({Math.round(map.lands[region.id]!.tax * 100)}% tax
+                {map.lands[region.id]!.patrols < 0 ? ", patrolled roads" : map.lands[region.id]!.patrols > 0 ? ", lawless roads" : ""}; they
+                see you as {map.lands[region.id]!.welcome})
+              </span>
+            </dd>
           </>
         )}
         {hex.road && (

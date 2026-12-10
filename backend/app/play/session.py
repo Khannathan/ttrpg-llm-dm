@@ -1409,7 +1409,7 @@ async def travel(
     regions = {e["id"]: e for e in store.list_entities("region")}
     unrest = wld.danger_bonus(store)  # bandits, sieges and wars make roads worse
     danger = {
-        rid: min(5, int(e["data"].get("danger_level", 2)) + unrest.get(rid, 0))
+        rid: max(1, min(5, int(e["data"].get("danger_level", 2)) + unrest.get(rid, 0)))
         for rid, e in regions.items()
     }
     rng = rng or random.Random()

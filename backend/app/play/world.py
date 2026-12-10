@@ -175,7 +175,13 @@ def danger_bonus(store: WorldStore) -> dict[str, int]:
             fighting.add(rid)
     for rid in fighting:
         bonus[rid] = bonus.get(rid, 0) + 1
-    return bonus
+    from app.play import lands
+
+    for rid, fid in lands.controllers(store).items():  # the ruler's patrols
+        p = lands.patrols(store.get_entity(fid)) if fid else 0
+        if p:
+            bonus[rid] = bonus.get(rid, 0) + p
+    return {k: v for k, v in bonus.items() if v}
 
 
 # ---- the tick -------------------------------------------------------------------------
