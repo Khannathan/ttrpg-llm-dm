@@ -825,6 +825,29 @@ async def army_attack(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, lambda: session.army_attack(llm, store))
 
 
+@router.get("/ships")
+def ships(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.ships_view(store))
+
+
+class ShipBody(BaseModel):
+    action: Literal["buy", "sell", "choose", "repair", "order", "sail", "ashore"]
+    ship_id: str = ""
+    kind: str = ""
+    name: str = Field("", max_length=40)
+
+
+@router.post("/ships")
+async def ship_action(world_id: str, body: ShipBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.ship_action(store, body.action, body.ship_id, body.kind, body.name)
+
+    return await _run(request, world_id, go, store)
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

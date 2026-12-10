@@ -12,7 +12,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.worldgen.hexmap import TERRAIN_COST, hex_distance, neighbors, reveal_around
+from app.worldgen.hexmap import TERRAIN_COST, WATER, hex_distance, neighbors, reveal_around
 
 ROAD_COST = 0.5
 MOVE_PER_DAY = 6.0  # 12 road hexes, 6 plains hexes, 1 mountain hex a day
@@ -40,15 +40,24 @@ class Route:
 class Terrain:
     """The stored map, indexed for routing."""
 
-    def __init__(self, map_data: dict[str, Any], size: dict[str, int], rough: float = 1.0):
+    def __init__(
+        self, map_data: dict[str, Any], size: dict[str, int], rough: float = 1.0, fleet: dict[str, Any] | None = None
+    ):
         self.cols, self.rows = size["cols"], size["rows"]
         self.cells = {(h["col"], h["row"]): h for h in map_data["hexes"]}
         self.rough = rough  # below 1: nimble travellers (Agility) cross rough country faster
+        self.fleet = fleet  # sailing (app/play/ships.py): water is open, land only to put in
 
     def step_cost(self, h: tuple[int, int]) -> float | None:
         cell = self.cells.get(h)
         if cell is None:
             return None
+        if self.fleet:
+            from app.play import ships
+
+            sea = ships.water_cost(cell["terrain"], self.fleet)
+            if sea is not None:
+                return sea
         base = TERRAIN_COST.get(cell["terrain"])
         if base is None:
             return None
@@ -70,6 +79,8 @@ class Terrain:
                 step = self.step_cost(n)
                 if step is None:
                     continue
+                if self.fleet and n != goal and self.cells[n]["terrain"] not in WATER:
+                    continue  # a fleet only comes ashore where it's going
                 new = cost[cur] + step
                 if new < cost.get(n, math.inf):
                     cost[n] = new

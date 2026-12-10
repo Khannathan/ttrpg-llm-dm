@@ -440,6 +440,37 @@ export interface GuildView {
   manpower_on: boolean;
 }
 
+/** Ships (app/play/ships.py). */
+export interface Ship {
+  id: string;
+  type: string;
+  name: string;
+  hull: number;
+  max_hull: number;
+  hex: [number, number] | null;
+  active: boolean;
+  ready_day: number | null;
+  label: string;
+  speed: number;
+  ocean: boolean;
+  crew: number;
+  hold: number;
+  guns: number;
+  ready: boolean;
+  repair: number;
+}
+export interface ShipsView {
+  ships: Ship[];
+  port: string | null;
+  for_sale: { type: string; label: string; speed: number; ocean: boolean; crew: number; hull: number; guns: number; price: number }[];
+  shipyard: boolean;
+  build: { type: string; label: string; gold: number; wood: number; metal: number; days: number }[];
+  sailing: boolean;
+  can_sail: string;
+  at_sea: boolean;
+  crew_needed: number;
+}
+
 /** Armies and war (app/play/armies.py). */
 export interface ArmyView {
   soldiers: number;
@@ -1659,6 +1690,9 @@ export const api = {
     worldId: string,
     body: { action: string; kind?: string; building_id?: string; name?: string; item_id?: string; markup?: number },
   ) => call<BuildingView>(`/api/worlds/${worldId}/play/building`, { method: "POST", body: JSON.stringify(body) }),
+  ships: (worldId: string) => call<ShipsView>(`/api/worlds/${worldId}/play/ships`),
+  shipAct: (worldId: string, body: { action: string; ship_id?: string; kind?: string; name?: string }) =>
+    call<ShipsView>(`/api/worlds/${worldId}/play/ships`, { method: "POST", body: JSON.stringify(body) }),
   army: (worldId: string) => call<ArmyView>(`/api/worlds/${worldId}/play/army`),
   armyAttack: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/army/attack`, { method: "POST" }),
   manpower: (worldId: string) => call<ManpowerView>(`/api/worlds/${worldId}/play/manpower`),

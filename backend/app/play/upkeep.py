@@ -88,6 +88,13 @@ def _cities(store: WorldStore, character: dict[str, Any]) -> list[Line]:
     return guilds.upkeep_lines(store, character) if character.get("id") else []
 
 
+@source
+def _sailors(store: WorldStore, character: dict[str, Any]) -> list[Line]:
+    from app.play import ships
+
+    return ships.wage_lines(store, character) if character.get("ships") else []
+
+
 def owes(character: dict[str, Any]) -> int:
     return int(character.get("upkeep_owed", 0))
 
