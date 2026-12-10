@@ -237,14 +237,18 @@ def _tidy_cut_string(text: str) -> str:
     return text
 
 
-def salvage_json(text: str) -> Any:
+_SALVAGE_TRIES = 400  # repairs to try, each one item shorter
+
+
+def salvage_candidates(text: str) -> Iterator[Any]:
     """Best effort on a reply that broke off: a model that ran out of tokens, or one stuck
     repeating a character (Gemma once closed a string with a curly quote, so the string
     never ended, and then wrote zeros until the limit).
 
     Cuts the reply at the loop, ends an unfinished string at its last full sentence, and
     closes whatever is still open. If that doesn't parse, drops back to the last complete
-    item. Raises JSONDecodeError when nothing can be saved.
+    item, then the one before, and so on: each parsed repair is yielded in turn, longest
+    first, so a caller can keep the first that also passes its schema.
     """
     text = strip_thinking(text)
     start = min((i for i in (text.find("{"), text.find("[")) if i != -1), default=-1)
@@ -283,7 +287,8 @@ def salvage_json(text: str) -> Any:
             if stack:
                 stack.pop()
             if not stack:
-                return json.loads(s[: i + 1])
+                yield json.loads(s[: i + 1])
+                return
         elif ch == ",":
             commas.append((i, tuple(stack)))
     if in_str:
@@ -291,13 +296,20 @@ def salvage_json(text: str) -> Any:
     else:
         head = s[:cut].rstrip().rstrip(",")
     candidates = [head + "".join(reversed(stack))]
-    candidates += [s[:pos] + "".join(reversed(st)) for pos, st in reversed(commas[-3:])]
+    candidates += [s[:pos] + "".join(reversed(st)) for pos, st in reversed(commas)]
     for candidate in candidates:
         try:
-            return json.loads(candidate)
+            yield json.loads(candidate)
         except json.JSONDecodeError:
             continue
-    raise json.JSONDecodeError("The reply broke off and couldn't be repaired", s, cut)
+
+
+def salvage_json(text: str) -> Any:
+    """The longest repair of a reply that broke off (see ``salvage_candidates``).
+    Raises JSONDecodeError when nothing can be saved."""
+    for data in salvage_candidates(text):
+        return data
+    raise json.JSONDecodeError("The reply broke off and couldn't be repaired", text, 0)
 
 
 _THINK_BLOCKS = [
@@ -643,12 +655,21 @@ class LMStudioService:
 
     def _salvage(self, schema: type[T], text: str, json_schema: dict[str, Any]) -> T | None:
         """The usable part of a reply that ran out of tokens, if it passes validation."""
+        # The longest repair may end in a half-written item (a region without its last
+        # fields): step back one item at a time until what is left passes the schema.
         try:
-            data = schema.model_validate(unwrap(salvage_json(text), json_schema))
-        except (json.JSONDecodeError, ValidationError, ValueError):
-            return None
-        log.info("%s: kept what the model wrote before it was cut off", schema.__name__)
-        return data
+            for i, raw in enumerate(salvage_candidates(text)):
+                if i >= _SALVAGE_TRIES:
+                    break
+                try:
+                    data = schema.model_validate(unwrap(raw, json_schema))
+                except (ValidationError, ValueError):
+                    continue
+                log.info("%s: kept what the model wrote before it was cut off", schema.__name__)
+                return data
+        except json.JSONDecodeError:
+            pass
+        return None
 
     def _empty_hint(self, reply: ChatReply, profile: ModelProfile) -> str:
         if reply.finish_reason == "length":
