@@ -4026,3 +4026,18 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   opacity: 0.8;
 }
 .hungry { color: #c9714a; font-weight: 600; }
+
+/* Pets */
+.pet-list {
+  list-style: none;
+  padding: 0;
+}
+.pet-list .pet {
+  border: 1px solid var(--line, #4b5d57);
+  border-radius: 6px;
+  padding: 0.5rem 0.7rem;
+  margin: 0.4rem 0;
+}
+.pet.active {
+  border-color: #c9a646;
+}

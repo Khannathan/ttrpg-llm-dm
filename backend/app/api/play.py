@@ -655,6 +655,46 @@ async def relic_use(world_id: str, body: RelicBody, request: Request) -> dict[st
     return await _run(request, world_id, go, store)
 
 
+@router.get("/pets")
+def pets(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.pets_view(store))
+
+
+class PetBody(BaseModel):
+    animal: str = ""
+    sale_id: str = ""
+    pet_id: str = ""
+    action: Literal["activate", "rest", "release", "rename"] = "activate"
+    name: str = ""
+
+
+@router.post("/pets/tame")
+async def pet_tame(world_id: str, body: PetBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.pet_tame(store, dice, body.animal)
+
+    return await _run(request, world_id, go, store)
+
+
+@router.post("/pets/buy")
+async def pet_buy(world_id: str, body: PetBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.pet_buy(store, body.sale_id)
+
+    return await _run(request, world_id, go, store)
+
+
+@router.post("/pets/manage")
+def pet_manage(world_id: str, body: PetBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.pet_manage(store, body.pet_id, body.action, body.name))
+
+
 @router.post("/grind/well")
 async def grind_well(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

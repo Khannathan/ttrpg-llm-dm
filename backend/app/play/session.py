@@ -30,6 +30,7 @@ from app.play import grind as grd
 from app.play import bosses
 from app.play import relics as rel
 from app.play import rations as food
+from app.play import pets as pet_
 from app.art import gallery
 from app.play import board as brd
 from app.play.cards import building as cbuild
@@ -509,6 +510,10 @@ def _new_card_fight(
     heroes += [cdecks.fighter(_combat_sheet(store, s), f"pc{i + 2}", "player") for i, s in enumerate(fellows)]
     heroes += [cdecks.fighter(_combat_sheet(store, s), f"ally{i + 1}", "ai") for i, s in enumerate(companions)]
     helpers = []
+    for n, sheet in enumerate((character, *fellows)):  # each hero's active pet comes along
+        mine = pet_.active(sheet)
+        if mine:
+            helpers.append(pet_.fighter(mine, int(sheet.get("level", 1)), uid=f"pet{n + 1}"))
     friends = rep_.allies(store)
     if friends and rng.random() < rep_.ALLY_ODDS:
         name = f"A sworn blade of {friends[0]['faction']}"
@@ -686,6 +691,7 @@ def _take_loot(
             play["turn"],
         )
     rng = getattr(dice, "rng", None) or random.Random()
+    _pet_after_fight(store, play, character, fight, rng)
     finds = rel.roll_finds(rng, character, loot_.fallen(fight), _grind_of(fight), bool(_boss_of(fight)))
     if finds:
         store.add_message(
@@ -695,6 +701,31 @@ def _take_loot(
             play["turn"],
         )
     return taken
+
+
+def _pet_after_fight(
+    store: WorldStore, play: dict[str, Any], character: dict[str, Any], fight: Any, rng: random.Random
+) -> None:
+    """After a won fight: the active pet's share of the XP, what it fetched, and now and then
+    a young creature left behind among the fallen."""
+    lines = []
+    mine = pet_.active(character)
+    if mine:
+        if pet_.gain(mine, round(int(getattr(fight, "xp_total", 0)) * pet_.XP_SHARE)):
+            lines.append(f"{mine['name']} grows stronger (pet level {mine['level']}).")
+        found = pet_.find(rng, mine, int(character.get("level", 1)))
+        if found:
+            itm.add_item(character, found)
+            lines.append(f"{mine['name']} brings back {found['name']}.")
+    young = pet_.roll_drop(rng, loot_.fallen(fight), pet_.animals_here(store, _party_hex(store)))
+    if young:
+        try:
+            pet_.adopt(character, young)
+            lines.append(f"A young {young['species']} follows {character['name']} from the fight: a new pet.")
+        except ValueError:
+            pass
+    if lines:
+        store.add_message("loot", " ".join(lines), {"pet": True, "hero": character["id"]}, play["turn"])
 
 
 LOOT_WINDOW_S = 60  # how long the party has to say need or pass
@@ -1173,7 +1204,10 @@ async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
     if not check:
         raise PlayError("There's no check to roll")
     roller = store.get_character(check.get("hero") or "") or character
-    mod = check_modifier(roller, check["skill"]) + cst.check_bonus(roller) + rel.bonus(roller, "check")
+    mod = (
+        check_modifier(roller, check["skill"]) + cst.check_bonus(roller) + rel.bonus(roller, "check")
+        + pet_.check_bonus(roller, check["skill"])
+    )
     roll = dice.d20(
         mod,
         advantage=check["mode"] == "advantage",
@@ -2280,6 +2314,100 @@ def _summon(store: WorldStore, character: dict[str, Any], hero_id: str, name: st
         theirs["grind"] = None
         store.set_meta("play", theirs)
     return f"You sound {name}, and {other['name']} is drawn to your side."
+
+
+# ---- pets (app/play/pets.py) -----------------------------------------------------------
+
+
+def pets_view(store: WorldStore) -> dict[str, Any]:
+    _, character = _require(store)
+    here = _party_hex(store)
+    town = shop.settlement_here(store)
+    owned = {p["species"] for p in (character.get("pets") or {}).get("owned") or []}
+    return {
+        "pets": pet_.view(character),
+        "max_owned": pet_.MAX_OWNED,
+        "wild": [
+            {"name": a["name"], "description": a.get("description", ""), "tier": int(a.get("tier", 1)),
+             "temperament": a.get("temperament", ""), "dc": pet_.tame_dc(a),
+             "knack": pet_.KNACKS[pet_.knack_of(a["name"], a.get("description", ""))]["text"], "owned": a["name"] in owned}  # fmt: skip
+            for a in pet_.animals_here(store, here)
+        ],
+        "seller": pet_.seller(store, town, clk.read(store)["day"]) if town else [],
+        "town": town["name"] if town else None,
+        "rations": food.rations_in(character),
+        "tame_food": pet_.TAME_FOOD,
+    }
+
+
+def pet_tame(store: WorldStore, dice: Dice, animal_name: str) -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    animal = next((a for a in pet_.animals_here(store, _party_hex(store)) if a["name"].lower() == animal_name.lower()), None)
+    if not animal:
+        raise PlayError("No such animal lives here")
+    if len(pet_.of(character)["owned"]) >= pet_.MAX_OWNED:
+        raise PlayError(f"You can keep {pet_.MAX_OWNED} pets. Let one go first.")
+    if food.take(character, pet_.TAME_FOOD) < pet_.TAME_FOOD:
+        raise PlayError("You need a ration to tempt it")
+    dc = pet_.tame_dc(animal)
+    d20 = dice.roll("1d20").total
+    mod = check_modifier(character, "Animal Handling")
+    play["turn"] += 1
+    if d20 + mod >= dc:
+        pet = pet_.make(animal, "tamed")
+        pet_.adopt(character, pet)
+        line = f"You hold out a ration and wait. The {animal['name']} creeps closer, eats, and stays. (Animal Handling {d20}{mod:+d} vs DC {dc}: tamed.)"
+    else:
+        line = f"The {animal['name']} snatches the ration and is gone. (Animal Handling {d20}{mod:+d} vs DC {dc}.)"
+    store.add_message("pet", line, {"tame": animal["name"]}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return view(store)
+
+
+def pet_buy(store: WorldStore, sale_id: str) -> dict[str, Any]:
+    play, character = _require(store)
+    town = shop.settlement_here(store)
+    sale = next((x for x in (pet_.seller(store, town, clk.read(store)["day"]) if town else []) if x["id"] == sale_id), None)
+    if not sale:
+        raise PlayError("That animal is no longer for sale")
+    if int(character.get("gold", 0)) < sale["price"]:
+        raise PlayError(f"It costs {sale['price']} gold")
+    pet = pet_.make(sale["animal"], "bought")
+    try:
+        pet_.adopt(character, pet)
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    character["gold"] = int(character["gold"]) - sale["price"]
+    play["turn"] += 1
+    store.add_message("pet", f"You buy a {pet['species']} in {town['name']} for {sale['price']} gold.", {"bought": pet["id"]}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return view(store)
+
+
+def pet_manage(store: WorldStore, pet_id: str, action: str, name: str = "") -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    try:
+        if action == "activate":
+            pet_.set_active(character, pet_id)
+        elif action == "rest":
+            pet_.set_active(character, None)
+        elif action == "release":
+            gone = pet_.release(character, pet_id)
+            store.add_message("pet", f"You let {gone['name']} go.", {}, play["turn"])
+        elif action == "rename":
+            pet_.rename(character, pet_id, name)
+        else:
+            raise PlayError("Unknown pet action")
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    _save_character(store, character)
+    return pets_view(store)
 
 
 def lair_view(store: WorldStore) -> dict[str, Any] | None:

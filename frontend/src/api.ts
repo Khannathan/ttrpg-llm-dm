@@ -258,6 +258,35 @@ export interface RelicsView {
   heroes: { id: string; name: string }[];
 }
 
+/** Pets (app/play/pets.py). */
+export interface Pet {
+  id: string;
+  name: string;
+  species: string;
+  description: string;
+  tier: number;
+  rarity: string;
+  knack: string;
+  knack_text: string;
+  skill: string;
+  check_bonus: number;
+  level: number;
+  xp: number;
+  xp_next: number | null;
+  active: boolean;
+  source: string;
+}
+
+export interface PetsView {
+  pets: Pet[];
+  max_owned: number;
+  wild: { name: string; description: string; tier: number; temperament: string; dc: number; knack: string; owned: boolean }[];
+  seller: { id: string; animal: { name: string; description?: string; tier?: number }; price: number; knack: string }[];
+  town: string | null;
+  rations: number;
+  tame_food: number;
+}
+
 /** A party left grinding while its players are away, and afterwards its report. */
 export interface AwayRun {
   status: "active" | "done";
@@ -677,7 +706,7 @@ export interface PartyRoster {
   gathering?: Gathering | null;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic" | "pet";
 
 export interface PlayMessage {
   id: number;
@@ -1414,6 +1443,13 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  pets: (worldId: string) => call<PetsView>(`/api/worlds/${worldId}/play/pets`),
+  petTame: (worldId: string, animal: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/pets/tame`, { method: "POST", body: JSON.stringify({ animal }) }),
+  petBuy: (worldId: string, saleId: string) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/pets/buy`, { method: "POST", body: JSON.stringify({ sale_id: saleId }) }),
+  petManage: (worldId: string, petId: string, action: "activate" | "rest" | "release" | "rename", name = "") =>
+    call<PetsView>(`/api/worlds/${worldId}/play/pets/manage`, { method: "POST", body: JSON.stringify({ pet_id: petId, action, name }) }),
   relics: (worldId: string) => call<RelicsView>(`/api/worlds/${worldId}/play/relics`),
   relicSeek: (worldId: string, relicId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/relics/seek`, { method: "POST", body: JSON.stringify({ relic_id: relicId }) }),
