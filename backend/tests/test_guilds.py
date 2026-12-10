@@ -37,8 +37,14 @@ def test_ranks_bank_vault_and_quests(game):
     r = client.post(f"/api/worlds/{wid}/play/guild", json={"action": "donate", "n": 30})
     assert r.status_code == 200, r.text
     assert r.json()["guild"]["manpower"] == 30
+    # Today's quests are drawn from the guild's random id; pin one the hero can surely do (deliver wood).
+    gg = gld.of_hero(store, pc["id"])
+    day = gg["quests"]["day"]
+    gg["quests"] = {"day": day, "list": [{"id": f"gq:{day}:0", "kind": "deliver", "good": "wood", "n": 10, "renown": 20,
+                                          "gold": 30, "text": "Deliver 10 wood", "done": False}]}  # fmt: skip
+    gld.save(store, gg)
     done = 0
-    for q in r.json()["guild"]["quests"]:
+    for q in gg["quests"]["list"]:
         r = client.post(f"/api/worlds/{wid}/play/guild", json={"action": "quest", "target": q["id"]})
         done += r.status_code == 200
     g = client.get(f"/api/worlds/{wid}/play/guild").json()["guild"]
