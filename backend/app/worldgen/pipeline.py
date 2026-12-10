@@ -63,6 +63,7 @@ STEPS: list[tuple[str, str]] = [
     ("map", "Drawing the hex map"),
     ("grind", "Marking grind spots"),
     ("bosses", "Waking the great foes"),
+    ("relics", "Hiding the relics"),
     ("codex", "Writing the lore codex"),
 ]
 
@@ -325,6 +326,11 @@ class WorldGenerator:
             await name_bosses(self.llm, self.store, s, st)
             await self._progress("bosses", "done")
             await self._checkpoint("bosses")
+
+            await self._progress("relics", "running")
+            await write_relics(self.llm, self.store, s, st)
+            await self._progress("relics", "done")
+            await self._checkpoint("relics")
 
             await self._progress("codex", "running")
             self.build_codex({})
@@ -612,6 +618,9 @@ class WorldGenerator:
         from app.play import bosses
 
         bosses.codex(self.store)
+        from app.play import relics
+
+        relics.codex(self.store)
         from app.worldgen import freerein
 
         freerein.report(self.store)
@@ -700,6 +709,36 @@ async def name_bosses(
         if (n.get("name") or "").strip():
             named[boss["id"]] = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
     store.set_world_meta("world_bosses", named)
+
+
+async def write_relics(
+    llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None
+) -> None:
+    """The relics step: the code places the quest relics and decides every relic's power
+    (app/play/relics.py); the model writes their names and legends, once."""
+    from app.play import relics as rel
+    from app.play.cards import gear
+
+    places = rel.places(store)
+    cached = store.get_meta("gen:relics")
+    if cached is None:
+        quest = [{**r, "power": gear.PASSIVES[r["passive"]].format(n="some", s="s") + " Also +1 to every check"} for r in places]
+        curios = [{"text": rel._curio_text(c)} for c in rel.collection_slots()]
+        uber = [{"text": rel.UBER[k]["text"]} for k in rel.UBER_ORDER]
+        brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
+        task = prompts.with_guidance(prompts.relics_task(quest, curios, uber), store.get_meta("guide:relics"))
+        messages = [
+            {"role": "system", "content": prompts.system_prompt(settings)},
+            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{task}"},
+        ]
+        with llm_job("names"):
+            cached = (await llm.generate_json("worldgen", schemas.RelicWords, messages)).model_dump(mode="json")
+        store.set_meta("gen:relics", cached)
+    clean = {
+        key: [{k: " ".join(str(v or "").split()) for k, v in item.items()} for item in (cached.get(key) or [])]
+        for key in ("quest", "collection", "uber")
+    }
+    store.set_world_meta("relics", clean)
 
 
 def _brief_from_codex(store: WorldStore) -> str:

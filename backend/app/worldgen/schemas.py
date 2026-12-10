@@ -521,6 +521,32 @@ class BossNames(BaseModel):
     bosses: list[BossName] = Field(description="One per boss listed, in the same order")
 
 
+class QuestRelicWords(BaseModel):
+    name: Short = Field(description="The relic's name, e.g. 'The Lantern of Saint Ivo'")
+    description: Short = Field(description="One sentence: what it looks like and what it is")
+    legend: Short = Field(description="One or two sentences: the legend told about it in the nearby town")
+    guardian: Short = Field(description="Who or what guards it, a name, e.g. 'The Hollow Knight'")
+    guardian_attack: Short = Field(description="The guardian's attack, e.g. 'a rusted greatsword'")
+
+
+class CurioWords(BaseModel):
+    name: Short = Field(description="A small relic's name, e.g. 'Miller's Lucky Coin'")
+    description: Short = Field(description="One short sentence about it")
+
+
+class UberRelicWords(BaseModel):
+    name: Short = Field(description="The great relic's name")
+    description: Short = Field(description="One sentence: its look and story")
+
+
+class RelicWords(BaseModel):
+    """The world's relics: the game decides how many, where they are and what they do."""
+
+    quest: list[QuestRelicWords] = Field(description="One per quest relic listed, in order")
+    collection: list[CurioWords] = Field(description="One per curio listed, in order")
+    uber: list[UberRelicWords] = Field(description="One per great relic listed, in order")
+
+
 # ---- invented statuses (app/worldgen/statuses.py; the kit is app/play/cards/statuses.py) ----
 
 

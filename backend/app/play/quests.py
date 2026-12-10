@@ -329,6 +329,13 @@ def _complete(
             )
             itm.add_item(character, item)
             gift = f" {q['giver']} gives you {item['name']}."
+    if q.get("relic"):
+        from app.play import relics as rel
+
+        found = rel.quest_relic(store, q["relic"])
+        rel.give_quest_relic(store, character, q["relic"])
+        if found:
+            gift += f" You claim {found['name']}: wear it in your relics."
     store.add_message(
         "quest",
         f"Quest complete: {q['title']}. You gain {xp} XP and {gold} gold.{gift}",
@@ -339,6 +346,67 @@ def _complete(
         thanks = GIVER_THANKS.get(q["size"], 1)
         change = RepChange(who=q["giver"], change=thanks, reason=f"finished {q['title']}"[:80])
         rep_.apply_changes(store, [change], _day(store))
+
+
+def place_step(store: WorldStore, kind: str, text: str, target: dict[str, Any]) -> dict[str, Any]:
+    """A "go" or "defeat" step at a place the world knows, tracked by the game."""
+    m = place_marker(store, target, "step")
+    if not m:
+        return {"text": text, "done": False, "kind": "other"}
+    return {
+        "text": text, "done": False, "kind": kind, "target": m["place"], "target_id": m["place_id"],
+        "hex": m["hex"], "region": target["kind"] == "region",
+    }
+
+
+def start(
+    store: WorldStore,
+    *,
+    title: str,
+    giver: str,
+    summary: str,
+    steps: list[dict[str, Any]],
+    size: str,
+    level: int,
+    turn: int,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Put a quest the game made straight into the log, under way."""
+    quests = all_quests(store)
+    if sum(q["status"] == "active" and not q.get("companion_id") for q in quests) >= MAX_ACTIVE:
+        raise ValueError(f"You already have {MAX_ACTIVE} quests under way. Finish or abandon one first.")
+    first = next((s for s in steps if s.get("hex")), None)
+    quest = {
+        "id": f"quest:{uuid.uuid4().hex[:8]}",
+        "title": title,
+        "giver": giver,
+        "giver_id": None,
+        "summary": summary,
+        "objectives": steps,
+        "size": size if size in XP_PER_LEVEL else "small",
+        "reward": reward(size, level),
+        "status": "active",
+        "marker": {"place_id": first["target_id"], "place": first["target"], "hex": first["hex"], "source": "quest"} if first else None,
+        "day_offered": _day(store),
+        "day_closed": None,
+        "updated": time.time(),
+        **(extra or {}),
+    }
+    quests.append(quest)
+    _save(store, quests)
+    store.add_message("quest", f"Quest begun: {title}.", {"event": "accepted", "quest": quest}, turn)
+    return quest
+
+
+def finish(
+    store: WorldStore, quest_id: str, character: dict[str, Any], party: list[dict[str, Any]], turn: int
+) -> None:
+    """Close a quest the game decided is done (a relic's guardian beaten)."""
+    quests = all_quests(store)
+    q = _find(quests, quest_id)
+    if q["status"] == "active":
+        _complete(store, q, character, party, turn)
+        _save(store, quests)
 
 
 # ---- steps the game follows -----------------------------------------------------------
