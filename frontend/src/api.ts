@@ -256,6 +256,7 @@ export interface RelicsView {
   bonus: { gold: number; xp: number; check: number };
   towns: { id: string; name: string }[];
   heroes: { id: string; name: string }[];
+  mounts?: { id: string; name: string }[];
 }
 
 /** Pets (app/play/pets.py). */
@@ -285,6 +286,28 @@ export interface PetsView {
   town: string | null;
   rations: number;
   tame_food: number;
+}
+
+/** Mounts (app/play/mounts.py): mounts are items of kind "mount". */
+export interface MountItem extends Item {
+  speed: number;
+  mythic?: boolean;
+  stabled_at?: string;
+  stable?: string | null;
+  sell?: number;
+  rent?: number;
+}
+
+export interface MountsView {
+  mounts: MountItem[];
+  horns: Item[];
+  pace: number;
+  town: string | null;
+  stable_here: boolean;
+  for_sale: MountItem[];
+  owed: number;
+  mythic: { id: string; name: string; description: string; region: string; level: number; won: boolean } | null;
+  mythic_known: { name: string; region: string; level: number; hex: [number, number] }[];
 }
 
 /** A party left grinding while its players are away, and afterwards its report. */
@@ -407,7 +430,7 @@ export interface CharacterChoices {
 export interface Item {
   id: string;
   base: string;
-  kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "earring" | "amulet" | "belt" | "consumable" | "gear" | "scroll" | "material";
+  kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "earring" | "amulet" | "belt" | "mount" | "horn" | "consumable" | "gear" | "scroll" | "material";
   name: string;
   type_label: string;
   rarity: Rarity;
@@ -706,7 +729,7 @@ export interface PartyRoster {
   gathering?: Gathering | null;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic" | "pet";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic" | "pet" | "mount";
 
 export interface PlayMessage {
   id: number;
@@ -1443,6 +1466,10 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  mounts: (worldId: string) => call<MountsView>(`/api/worlds/${worldId}/play/mounts`),
+  mountAction: (worldId: string, action: "ride" | "dismount" | "stable" | "buy" | "sell" | "horn", mountId = "") =>
+    call<PlayState>(`/api/worlds/${worldId}/play/mounts`, { method: "POST", body: JSON.stringify({ action, mount_id: mountId }) }),
+  mythicFight: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/mounts/mythic`, { method: "POST" }),
   pets: (worldId: string) => call<PetsView>(`/api/worlds/${worldId}/play/pets`),
   petTame: (worldId: string, animal: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/pets/tame`, { method: "POST", body: JSON.stringify({ animal }) }),

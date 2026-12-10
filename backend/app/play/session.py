@@ -13,6 +13,7 @@ import logging
 import random
 import re
 import time
+import uuid
 from typing import Any
 
 from app.llm.client import LLMError
@@ -31,6 +32,7 @@ from app.play import bosses
 from app.play import relics as rel
 from app.play import rations as food
 from app.play import pets as pet_
+from app.play import mounts as mnt
 from app.art import gallery
 from app.play import board as brd
 from app.play.cards import building as cbuild
@@ -107,6 +109,8 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     character = store.get_character(hero_id)
     if not character:
         raise PlayError("The character for this adventure was deleted")
+    if upkeep_.collect(store, character):  # the days since: wages, rent, income
+        _save_character(store, character)
     return play, character
 
 
@@ -163,6 +167,8 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
     adventure = ADVENTURE.get()
     hero_id = (pty.acting_hero(store, adventure) or play["character_id"]) if play else None
     character = store.get_character(hero_id) if hero_id else None
+    if character and upkeep_.collect(store, character):  # the days since: wages, rent, income
+        _save_character(store, character)
     combat = play.get("combat") if play else None
     return {
         "active": bool(play),
@@ -692,6 +698,10 @@ def _take_loot(
         )
     rng = getattr(dice, "rng", None) or random.Random()
     _pet_after_fight(store, play, character, fight, rng)
+    horn = mnt.roll_horn(rng, _grind_of(fight))
+    if horn:
+        itm.add_item(character, horn)
+        store.add_message("loot", f"{character['name']} finds {horn['name']}!", {"hero": character["id"], "horn": True}, play["turn"])
     finds = rel.roll_finds(rng, character, loot_.fallen(fight), _grind_of(fight), bool(_boss_of(fight)))
     if finds:
         store.add_message(
@@ -1025,6 +1035,14 @@ async def _end_combat(
     spot = _grind_of(fight)
     if spot:
         _grind_result(store, play, spot, fight.status)
+    mythic = (getattr(fight, "battle", None) or {}).get("mythic_mount")
+    if mythic and fight.status == "victory":
+        beast = mnt.make("unique", random.Random(), name=mythic["name"], mythic=True, description=mythic["description"])
+        line = mnt.take_in(store, character, beast, _party_hex(store))
+        won = dict(store.get_world_meta("mythic_won") or {})
+        won.setdefault(mythic["id"], []).append(character["id"])
+        store.set_world_meta("mythic_won", won)
+        store.add_message("loot", f"{mythic['name']} bows its head to {character['name']}. {line}", {"mythic": mythic["id"]}, play["turn"])
     guarded = (getattr(fight, "battle", None) or {}).get("relic_guardian")
     if guarded and fight.status == "victory":
         q = next((q for q in qst.active(store) if q.get("relic") == guarded), None)
@@ -1042,7 +1060,7 @@ async def _end_combat(
         )
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
     # A grind spot's fights never call the DM; nor do a lair's.
-    stock = bool(spot) or bool(lair) or bool(guarded) or not nar.aftermath_needs_dm(
+    stock = bool(spot) or bool(lair) or bool(guarded) or bool(mythic) or not nar.aftermath_needs_dm(
         fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store)
     )
     if fight.status == "victory":
@@ -1513,6 +1531,8 @@ async def travel(
             stop = len(route.path) - 2
     path = route.path[: stop + 1]
     days = encounter["day"] if encounter else route.days
+    pace = mnt.speed([character, *_fellows(store, character)])
+    days = mnt.travel_days(days, pace)
     size = store.get_meta("map_size")
     store.set_meta(
         "revealed", reveal_route(size, path, store.get_meta("revealed") or [])
@@ -2166,6 +2186,7 @@ def relics_view(store: WorldStore) -> dict[str, Any]:
         for t in store.list_entities("settlement")
         if t["data"].get("hex") and nar.hex_key(t["data"]["hex"]) in play_v and t["data"].get("hex") != here
     ]
+    out["mounts"] = [{"id": m["id"], "name": m["name"]} for m in mnt.owned(character) if not m.get("equipped")]
     mine = pty.adventure_of(store, character["id"])
     out["heroes"] = [
         {"id": c["id"], "name": c["name"]}
@@ -2286,8 +2307,13 @@ def relic_use(store: WorldStore, power: str, target: str = "") -> dict[str, Any]
         line = f"You hold up {name}, and step out in {town['name']}."
     elif power == "party_summon":
         line = _summon(store, character, target, name)
+    elif power == "mount_swap":
+        try:
+            line = mnt.ride(store, character, target, owes=False, anywhere=True) + f" {name} called it to you."
+        except ValueError as e:
+            raise PlayError(str(e)) from e
     else:
-        raise PlayError("You have no mount to call yet")
+        raise PlayError("Unknown power")
     r["used"][power] = time.time()
     play["turn"] += 1
     store.add_message("relic", line, {"relic": power}, play["turn"])
@@ -2408,6 +2434,107 @@ def pet_manage(store: WorldStore, pet_id: str, action: str, name: str = "") -> d
         raise PlayError(str(e)) from e
     _save_character(store, character)
     return pets_view(store)
+
+
+# ---- mounts (app/play/mounts.py) ---------------------------------------------------------
+
+
+def mounts_view(store: WorldStore) -> dict[str, Any]:
+    play, character = _require(store)
+    town = shop.settlement_here(store)
+    towns = {t["id"]: t["name"] for t in store.list_entities("settlement")}
+    lair = mnt.mythic_at(store, _party_hex(store))
+    won = (store.get_world_meta("mythic_won") or {}).get(lair["id"], []) if lair else []
+    return {
+        "mounts": [
+            {**m, "stable": towns.get(m.get("stabled_at") or "", None), "sell": mnt.sell_price(m),
+             "rent": mnt.RENT.get(m["rarity"], 2) if m.get("stabled_at") else 0}  # fmt: skip
+            for m in mnt.owned(character)
+        ],
+        "horns": [i for i in character.get("inventory") or [] if i.get("kind") == "horn"],
+        "pace": mnt.speed([character, *_fellows(store, character)]),
+        "town": town["name"] if town else None,
+        "stable_here": mnt.has_stable(town),
+        "for_sale": mnt.stablemaster(town, clk.read(store)["day"]) if mnt.has_stable(town) else [],
+        "owed": upkeep_.owes(character),
+        "mythic": {**lair, "won": character["id"] in won} if lair else None,
+        "mythic_known": [{k: m[k] for k in ("name", "region", "level", "hex")} for m in mnt.mythic_lairs(store)],
+    }
+
+
+def mount_action(store: WorldStore, action: str, mount_id: str = "") -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    town = shop.settlement_here(store)
+    try:
+        if action == "ride":
+            line = mnt.ride(store, character, mount_id, owes=upkeep_.owes(character) > 0)
+        elif action == "dismount":
+            mnt.dismount(character)
+            line = "You go on foot."
+        elif action == "stable":
+            line = mnt.stable(store, character, mount_id)
+        elif action == "buy":
+            sale = next((m for m in mnt.stablemaster(town, clk.read(store)["day"]) if m["id"] == mount_id), None) if town else None
+            if not sale:
+                raise ValueError("That mount is no longer for sale")
+            if int(character.get("gold", 0)) < sale["price"]:
+                raise ValueError(f"It costs {sale['price']} gold")
+            character["gold"] = int(character["gold"]) - sale["price"]
+            bought = {**sale, "id": uuid.uuid4().hex[:10]}
+            line = f"You buy {bought['name']} for {sale['price']} gold. " + mnt.take_in(store, character, bought, _party_hex(store))
+        elif action == "sell":
+            if not mnt.has_stable(town):
+                raise ValueError("Only a stablemaster buys mounts")
+            m = next((x for x in mnt.owned(character) if x["id"] == mount_id), None)
+            if not m:
+                raise ValueError("You don't have that mount")
+            if m.get("mythic"):
+                raise ValueError("A mythic mount is bound to you: it won't go to anyone else")
+            price = mnt.sell_price(m)
+            itm.remove_item(character, m["id"])
+            character["gold"] = int(character.get("gold", 0)) + price
+            line = f"You sell {m['name']} for {price} gold."
+        elif action == "horn":
+            horn = next((i for i in character.get("inventory") or [] if i["id"] == mount_id and i.get("kind") == "horn"), None)
+            if not horn:
+                raise ValueError("You don't have that horn")
+            itm.remove_item(character, horn["id"])
+            beast = mnt.make(horn["rarity"], random.Random())
+            line = f"You blow the horn, and {beast['name'].lower()} answers. " + mnt.take_in(store, character, beast, _party_hex(store))
+        else:
+            raise ValueError("Unknown action")
+    except ValueError as e:
+        raise PlayError(str(e)) from e
+    play["turn"] += 1
+    store.add_message("mount", line, {}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return view(store)
+
+
+async def mythic_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """Challenge the mythic beast whose lair the party stands in."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError(fight_busy(play))
+    lair = mnt.mythic_at(store, _party_hex(store))
+    if not lair:
+        raise PlayError("No mythic beast lives here")
+    if character["id"] in (store.get_world_meta("mythic_won") or {}).get(lair["id"], []):
+        raise PlayError(f"{lair['name']} already bowed to you")
+    spec = {"name": lair["name"], "threat": "boss", "count": 1, "description": lair["description"],
+            "attack_name": lair["attack_name"], "hp_mult": mnt.MYTHIC_HP}  # fmt: skip
+    fight = _new_card_fight(store, play, character, [spec], dice, foe_level=lair["level"])
+    fight.battle["mythic_mount"] = {k: lair[k] for k in ("id", "name", "description")}
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message("combat", f"{lair['name']} rears up. Only one who masters it can ride it.", {"mythic": lair["id"]}, play["turn"])
+    _open_fight(store, play, character, fight)
+    if fight.status != "active":
+        await _end_combat(llm, store, play, character, fight, dice)
+    return await _finish(llm, store, play, character)
 
 
 def lair_view(store: WorldStore) -> dict[str, Any] | None:

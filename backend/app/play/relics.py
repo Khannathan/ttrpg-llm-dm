@@ -47,7 +47,7 @@ COOLDOWN_S = 600  # an uber power, once every ten minutes of real time
 UBER: dict[str, dict[str, str]] = {
     "endless_healing": {"name": "The Bottomless Draught", "text": "Heal half your HP, outside a fight."},
     "endless_mana": {"name": "The Unfailing Well", "text": "Refill your spell slots and class pools, outside a fight."},
-    "mount_swap": {"name": "The Stable Key", "text": "Call any mount you own to you (mounts come in a later update)."},
+    "mount_swap": {"name": "The Stable Key", "text": "Call any mount you own to you, from any stable."},
     "town_teleport": {"name": "The Wayfarer's Stone", "text": "Step to any settlement you have visited."},
     "party_summon": {"name": "The Calling Horn", "text": "Call a hero in this world to your side, if they aren't fighting."},
 }

@@ -19,13 +19,14 @@ function Power({
   onUse: (power: string, target?: string) => void;
 }) {
   const [target, setTarget] = useState("");
-  const choices = relic.id === "town_teleport" ? view.towns : relic.id === "party_summon" ? view.heroes : null;
+  const choices =
+    relic.id === "town_teleport" ? view.towns : relic.id === "party_summon" ? view.heroes : relic.id === "mount_swap" ? (view.mounts ?? []) : null;
   const blocked = !!busy || inFight || relic.wait > 0 || (choices !== null && !target);
   return (
     <div className="begin-row">
       {choices && (
         <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label={relic.id === "town_teleport" ? "Where to" : "Who to call"}>
-          <option value="">{relic.id === "town_teleport" ? "Pick a settlement you've visited…" : "Pick a hero…"}</option>
+          <option value="">{relic.id === "town_teleport" ? "Pick a settlement you've visited…" : relic.id === "mount_swap" ? "Pick a mount…" : "Pick a hero…"}</option>
           {choices.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
