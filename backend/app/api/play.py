@@ -859,6 +859,32 @@ async def naval_board(world_id: str, body: BoardBody, request: Request) -> dict[
     return await _run(request, world_id, lambda: session.naval_board(llm, dice, store, body.target_id))
 
 
+@router.get("/artifacts")
+def artifacts(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.artifacts_view(store))
+
+
+class ArtifactBody(BaseModel):
+    action: Literal["design", "tier", "evolve"]
+    item_id: str = ""
+    index: int = Field(0, ge=0, le=2)
+    name: str = Field("", max_length=40)
+    slot: str = ""
+    description: str = Field("", max_length=300)
+
+
+@router.post("/artifacts")
+async def artifact_action(world_id: str, body: ArtifactBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(
+        request, world_id,
+        lambda: session.artifact_action(llm, store, body.action, body.item_id, body.index, body.name, body.slot, body.description),
+        store,
+    )  # fmt: skip
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

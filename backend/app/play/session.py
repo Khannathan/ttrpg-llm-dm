@@ -23,6 +23,7 @@ from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
 from app.play import armies as arm
+from app.play import artifacts as arts
 from app.play import naval
 from app.play import ships as ships_
 from app.play import building as bld
@@ -44,6 +45,7 @@ from app.play import pets as pet_
 from app.play import mounts as mnt
 from app.art import gallery
 from app.play import board as brd
+from app.play.cards import catalog as cat
 from app.play.cards import building as cbuild
 from app.play.cards import decks as cdecks
 from app.play.cards import engine as ceng
@@ -762,6 +764,41 @@ def _renown_buff(store: WorldStore, character: dict[str, Any], buff: str) -> flo
     return ren.factor(character, region["id"] if region else None, buff)
 
 
+def _cape_slot(item: dict[str, Any]) -> dict[str, Any]:
+    """Artifacts of Power: about one epic-or-better cape in a thousand lets its wearer
+    carry a second artifact."""
+    if item.get("kind") == "cape" and cat.rarity_rank(item) >= 3 and random.random() < 1 / arts.CAPE_SLOT_ODDS:
+        item["artifact_slot"] = True
+        item["description"] = (item.get("description") or "") + " Its clasp could bear a second artifact."
+    return item
+
+
+def _artifact_spoils(store: WorldStore, play: dict[str, Any], character: dict[str, Any], fight: Any) -> None:
+    """Artifacts of Power: worn artifacts grow, a boss leaves essence, and a world boss
+    may give up its artifact (app/play/artifacts.py)."""
+    rng = random.Random()
+    for h in (character, *_fellows(store, character)):
+        lines = arts.gain(h, int(fight.xp_total))
+        for line in lines:
+            store.add_message("loot", line, {"artifact": True}, play["turn"])
+        if lines and h is not character:
+            _save_character(store, h)
+    lair = _boss_of(fight)
+    if not lair:
+        return
+    itm.add_item(character, arts.essence(lair, rng.randint(2, 4) if lair["world"] else rng.randint(1, 2)))
+    if lair["world"]:
+        found = arts.on_kill(store, lair, rng)
+        if found:
+            itm.add_item(character, found)
+            store.add_message(
+                "loot",
+                f"{lair['name']} gives up its artifact: {found['name']}! Only one exists in the world.",
+                {"artifact": found["id"], "hero": character["id"]},
+                play["turn"],
+            )
+
+
 def ordinary_loot(
     dice: Dice, fight: Any, level: int = 1, hero_id: str = "", chance: float = 1.0
 ) -> list[dict[str, Any]]:
@@ -806,8 +843,9 @@ def _take_loot(
     dice: Dice,
 ) -> list[dict[str, Any]]:
     """Each hero's own drops go straight into their pack."""
+    arts_on = addon_on(store, "artifacts_of_power")
     taken = [
-        itm.add_item(character, item)
+        itm.add_item(character, _cape_slot(item) if arts_on else item)
         for item in ordinary_loot(
             dice, fight, int(character.get("level", 1)), character["id"], chance=1 + _renown_buff(store, character, "spoils")
         )
@@ -1198,6 +1236,8 @@ async def _end_combat(
         q = next((q for q in qst.active(store) if q.get("relic") == guarded), None)
         if q:
             qst.finish(store, q["id"], character, _party(store, play), play["turn"])
+    if fight.status == "victory" and addon_on(store, "artifacts_of_power"):
+        _artifact_spoils(store, play, character, fight)
     lair = _boss_of(fight)
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
@@ -3168,6 +3208,60 @@ def ship_action(store: WorldStore, action: str, ship_id: str = "", kind: str = "
     _save_character(store, character)
     store.set_meta("play", play)
     return ships_view(store)
+
+
+# ---- Artifacts of Power (app/play/artifacts.py) --------------------------------------------
+
+
+def _artifacts_on(store: WorldStore) -> None:
+    if not addon_on(store, "artifacts_of_power"):
+        raise PlayError("This world was made without the Artifacts of Power add-on")
+
+
+def artifacts_view(store: WorldStore) -> dict[str, Any]:
+    _artifacts_on(store)
+    _, character = _require(store)
+    reg = arts.registry(store)
+    return {
+        **arts.view(character),
+        "world": [
+            {"boss": e["boss"], "name": e["name"], "slot": e["slot"], "held": e["held"],
+             "chance": round(arts.chance(e) * 100, 2), "kills": e["kills"]}  # fmt: skip
+            for e in reg.values()
+        ],
+    }
+
+
+async def artifact_action(
+    llm: LLMService, store: WorldStore, action: str, item_id: str = "", index: int = 0,
+    name: str = "", slot: str = "", description: str = "",
+) -> dict[str, Any]:  # fmt: skip
+    _artifacts_on(store)
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    item = next((i for i in character.get("inventory") or [] if i["id"] == item_id and i.get("artifact")), None)
+    try:
+        if action == "design":
+            made = arts.design(character, name, slot, description)
+            line = f"You shape {made['name']}: an artifact of your own, ready to grow with you."
+        elif not item:
+            raise PlayError("You don't have that artifact")
+        elif action == "tier":
+            opts = await arts.offer(llm, store, character, item)
+            line = f"{item['name']} drinks the essence. Choose how it changes: " + "; ".join(o["name"] for o in opts) + "."
+        elif action == "evolve":
+            chosen = arts.evolve(item, index)
+            line = f"{item['name']} evolves: {chosen['name']}. {chosen['text']}"
+        else:
+            raise PlayError("No such order")
+    except arts.ArtifactError as e:
+        raise PlayError(str(e)) from e
+    play["turn"] += 1
+    store.add_message("loot", line, {"artifact": action}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return artifacts_view(store)
 
 
 # ---- mounts (app/play/mounts.py) ---------------------------------------------------------

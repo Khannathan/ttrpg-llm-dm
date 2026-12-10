@@ -440,6 +440,39 @@ export interface GuildView {
   manpower_on: boolean;
 }
 
+/** Artifacts of Power (app/play/artifacts.py). */
+export interface ArtifactEvolution {
+  name: string;
+  text: string;
+  kind: string;
+}
+export interface ArtifactInfo {
+  id: string;
+  name: string;
+  kind: string;
+  description: string;
+  equipped: boolean;
+  level: number;
+  xp: number;
+  xp_next: number;
+  tier: number;
+  next_tier: number | null;
+  can_tier: boolean;
+  essence_needed: number;
+  evolutions: ArtifactEvolution[];
+  offer: ArtifactEvolution[] | null;
+  boss: boolean;
+}
+export interface ArtifactsView {
+  artifacts: ArtifactInfo[];
+  slots: number;
+  essence: number;
+  can_design: boolean;
+  max_level: number;
+  tiers: number[];
+  world: { boss: string; name: string; slot: string; held: boolean; chance: number; kills: number }[];
+}
+
 /** Ships (app/play/ships.py). */
 export interface Ship {
   id: string;
@@ -1692,6 +1725,11 @@ export const api = {
     worldId: string,
     body: { action: string; kind?: string; building_id?: string; name?: string; item_id?: string; markup?: number },
   ) => call<BuildingView>(`/api/worlds/${worldId}/play/building`, { method: "POST", body: JSON.stringify(body) }),
+  artifacts: (worldId: string) => call<ArtifactsView>(`/api/worlds/${worldId}/play/artifacts`),
+  artifactAct: (
+    worldId: string,
+    body: { action: string; item_id?: string; index?: number; name?: string; slot?: string; description?: string },
+  ) => call<ArtifactsView>(`/api/worlds/${worldId}/play/artifacts`, { method: "POST", body: JSON.stringify(body) }),
   navalBoard: (worldId: string, targetId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/naval/board`, { method: "POST", body: JSON.stringify({ target_id: targetId }) }),
   ships: (worldId: string) => call<ShipsView>(`/api/worlds/${worldId}/play/ships`),

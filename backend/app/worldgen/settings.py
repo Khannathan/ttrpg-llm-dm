@@ -27,7 +27,7 @@ AddOn = Literal["free_rein", "artifacts_of_power", "manpower", "building"]
 ADDONS: dict[str, dict[str, str | bool]] = {
     "free_rein": {"label": "Free rein", "ready": True,
                   "text": "The AI sets the world's numbers itself (card values, foe strength, and more with each update) and balances its own work through simulated fights."},
-    "artifacts_of_power": {"label": "Artifacts of Power", "ready": False,
+    "artifacts_of_power": {"label": "Artifacts of Power", "ready": True,
                            "text": "World bosses guard one-of-a-kind artifacts that level up, tier up and evolve."},
     "manpower": {"label": "Manpower and armies", "ready": True,
                  "text": "Recruit people to build, gather, staff and fight; defend towns and go to war."},
