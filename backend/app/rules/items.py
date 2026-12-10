@@ -19,10 +19,13 @@ RARITIES: list[str] = ["common", "uncommon", "rare", "epic", "legendary", "uniqu
 MAGIC_BONUS = {"common": 0, "uncommon": 1, "rare": 2, "epic": 2, "legendary": 3, "unique": 3}
 RARITY_PRICE = {"common": 0, "uncommon": 150, "rare": 900, "epic": 3000, "legendary": 8000, "unique": 15000}
 SELL_RATE = 0.5
-# Gear slots: weapon, off-hand (a shield or a light second weapon), armor, cape, ring, amulet.
-WEARABLE = ("weapon", "armor", "shield", "cape", "ring", "amulet")
-TRINKETS = ("cape", "ring", "amulet")  # give a card or two and one passive
-SLOTS = ("weapon", "offhand", "armor", "cape", "ring", "amulet")
+# Gear slots: weapon, off-hand (a shield or a light second weapon), armor, cape, two rings,
+# two earrings, an amulet and a belt.
+WEARABLE = ("weapon", "armor", "shield", "cape", "ring", "earring", "amulet", "belt")
+TRINKETS = ("cape",)  # gives a card or two and one passive
+ACCESSORIES = ("ring", "earring", "amulet", "belt")  # give feats (play/cards/feats.py)
+PAIRED = {"ring": 2, "earring": 2}  # kinds worn two at a time
+SLOTS = ("weapon", "offhand", "armor", "cape", "ring1", "ring2", "earring1", "earring2", "amulet", "belt")
 # The lowest level that can use gear of each rarity, wherever it came from.
 RARITY_LEVEL = {"common": 1, "uncommon": 3, "rare": 6, "epic": 16, "legendary": 26, "unique": 26}
 
@@ -62,7 +65,9 @@ BASES: dict[str, dict[str, Any]] = {
     "cloak": {"kind": "cape", "label": "Cloak", "price": 20},
     "mantle": {"kind": "cape", "label": "Mantle", "price": 40},
     "ring": {"kind": "ring", "label": "Ring", "price": 30},
+    "earring": {"kind": "earring", "label": "Earring", "price": 30},
     "amulet": {"kind": "amulet", "label": "Amulet", "price": 30},
+    "belt": {"kind": "belt", "label": "Belt", "price": 25},
     # consumables: heal dice
     "healing_potion": {"kind": "consumable", "label": "Potion of healing", "heal": "2d4+2", "price": 50},
     "greater_healing_potion": {"kind": "consumable", "label": "Potion of greater healing", "heal": "4d4+4", "price": 150},
@@ -185,6 +190,21 @@ def equipped(inv: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
     return next((i for i in inv if i["equipped"] and i["kind"] == kind and not i.get("offhand")), None)
 
 
+def worn_all(inv: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
+    """Every worn item of a kind (two rings, two earrings), first slot first."""
+    out = [i for i in inv if i["equipped"] and i["kind"] == kind and not i.get("offhand")]
+    return sorted(out, key=lambda i: i.get("slot", ""))
+
+
+def slot_of(item: dict[str, Any]) -> str:
+    """Which slot a worn item is in (for the gear screen)."""
+    if item.get("offhand"):
+        return "offhand"
+    if item["kind"] in PAIRED:
+        return item.get("slot") or f"{item['kind']}1"
+    return "offhand" if item["kind"] == "shield" else item["kind"]
+
+
 def offhand(inv: list[dict[str, Any]]) -> dict[str, Any] | None:
     """A light weapon carried in the off hand, if any."""
     return next((i for i in inv if i["equipped"] and i.get("offhand")), None)
@@ -208,6 +228,7 @@ def equip(sheet: dict[str, Any], item_id: str, on: bool = True, slot: str | None
     if not on:
         item["equipped"] = False
         item.pop("offhand", None)
+        item.pop("slot", None)
         recompute(sheet)
         return f"You put away {item['name']}."
     need = level_of(item)
@@ -226,6 +247,7 @@ def equip(sheet: dict[str, Any], item_id: str, on: bool = True, slot: str | None
         if other and other is not item:
             other["equipped"] = False
             other.pop("offhand", None)
+            other.pop("slot", None)
             notes.append(other["name"])
 
     main = equipped(inv, "weapon")
@@ -236,6 +258,16 @@ def equip(sheet: dict[str, Any], item_id: str, on: bool = True, slot: str | None
             put_away(main)
         put_away(offhand(inv))
         put_away(equipped(inv, "shield"))
+    elif item["kind"] in PAIRED:
+        kind = item["kind"]
+        worn = [i for i in worn_all(inv, kind) if i is not item]
+        names = [f"{kind}{n + 1}" for n in range(PAIRED[kind])]
+        want = slot if slot in names else None
+        taken = {i.get("slot") or names[0]: i for i in worn}
+        if want is None:  # the first free slot, else the first
+            want = next((n for n in names if n not in taken), names[0])
+        put_away(taken.get(want))
+        item["slot"] = want
     else:
         put_away(equipped(inv, item["kind"]))
         if offhand(inv) is item:

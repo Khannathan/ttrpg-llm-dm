@@ -782,7 +782,8 @@ async def choose_subclass(world_id: str, body: SubclassRequest, request: Request
 class EquipRequest(BaseModel):
     item_id: str
     equip: bool = True
-    slot: Literal["offhand"] | None = None  # a light weapon in the off hand
+    # "offhand": a light weapon in the off hand; ring1/ring2/earring1/earring2: which of a pair
+    slot: Literal["offhand", "ring1", "ring2", "earring1", "earring2"] | None = None
 
 
 class ItemRequest(BaseModel):

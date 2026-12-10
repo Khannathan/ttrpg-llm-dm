@@ -170,7 +170,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
             for h in (_fellows(store, character) if character else [])
         ],
         "play": play and {k: v for k, v in play.items() if k != "combat"},
-        "character": character,
+        "character": _with_gear_notes(character),
         "combat": card_view(combat, character, store) if combat else None,
         "party": store.get_meta("party"),
         "companions": [{**c, "card_power": cdecks.power_of(c)} for c in _party(store, play)] if play else [],
@@ -2430,6 +2430,24 @@ async def _camp_scene(
 
 
 # ---- gear ------------------------------------------------------------------------------
+
+
+def _with_gear_notes(character: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The sheet for the screen: each worn item's slot, and each accessory's feats."""
+    if not character:
+        return character
+    from app.play.cards import feats
+
+    level = int(character.get("level", 1))
+    inv = []
+    for item in character.get("inventory") or []:
+        extra: dict[str, Any] = {}
+        if item.get("equipped") and item.get("kind") in itm.WEARABLE:
+            extra["slot"] = itm.slot_of(item)
+        if item.get("kind") in feats.OPTIONS:
+            extra["feats"] = [{"name": f["name"], "text": f["text"]} for f in feats.of_item(item, level)]
+        inv.append({**item, **extra} if extra else item)
+    return {**character, "inventory": inv}
 
 
 def equip(store: WorldStore, item_id: str, on: bool, slot: str | None = None) -> dict[str, Any]:

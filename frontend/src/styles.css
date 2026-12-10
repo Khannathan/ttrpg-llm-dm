@@ -3937,3 +3937,91 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .drop-table th.rarity-rare { color: var(--r-rare); }
 .drop-table th.rarity-epic { color: var(--r-epic); }
 .drop-table th.rarity-legendary { color: var(--r-legendary); }
+
+/* The paper doll (gear screen) */
+.paper-doll {
+  margin: 0.6rem 0 1rem;
+}
+.doll-grid {
+  display: grid;
+  grid-template-columns: 1fr minmax(9rem, auto) 1fr;
+  grid-template-areas:
+    "ea1 fig ea2"
+    "amu fig cap"
+    "wpn fig arm"
+    "off fig blt"
+    "rg1 fig rg2";
+  gap: 0.35rem 0.6rem;
+  align-items: stretch;
+}
+.doll-figure {
+  grid-area: fig;
+  margin: 0;
+  align-self: center;
+  justify-self: center;
+  line-height: 1.1;
+  font-size: 0.95rem;
+  opacity: 0.85;
+}
+.doll-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--line, #4b5d57);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.doll-slot.empty {
+  border-style: dashed;
+  opacity: 0.7;
+}
+.doll-slot.open {
+  outline: 2px solid #c9a646;
+}
+.doll-slot.uncommon { border-color: var(--r-uncommon); }
+.doll-slot.rare { border-color: var(--r-rare); }
+.doll-slot.epic { border-color: var(--r-epic); }
+.doll-slot.legendary { border-color: var(--r-legendary); }
+.doll-slot.unique { border-color: #c9a646; }
+.doll-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+.doll-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.doll-compare {
+  border: 1px solid var(--line, #4b5d57);
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  margin-top: 0.6rem;
+}
+.doll-compare h3 {
+  margin: 0 0 0.3rem;
+}
+.doll-spares {
+  list-style: none;
+  padding: 0;
+}
+.doll-spares li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  align-items: center;
+  border-top: 1px solid var(--line, #4b5d57);
+  padding: 0.35rem 0;
+}
+.doll-facts .rarity {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
