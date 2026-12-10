@@ -237,6 +237,41 @@ def _tidy_cut_string(text: str) -> str:
     return text
 
 
+_PRUNE_ROUNDS = 6
+
+
+def _quiet(gen: Callable[[str], Iterator[Any]], text: str) -> Iterator[Any]:
+    try:
+        yield from gen(text)
+    except json.JSONDecodeError:
+        return
+
+
+def _drop_bad_items(data: Any, exc: ValidationError) -> bool:
+    """Remove every list item an error points into (the innermost list on its path).
+    False when an error isn't inside a list item, so nothing can be dropped."""
+    doomed: dict[int, tuple[list[Any], set[int]]] = {}
+    for err in exc.errors():
+        loc = list(err["loc"])
+        cut = max((i for i, k in enumerate(loc) if isinstance(k, int)), default=None)
+        if cut is None:
+            return False
+        node = data
+        try:
+            for k in loc[:cut]:
+                node = node[k]
+        except (KeyError, IndexError, TypeError):
+            return False
+        if not isinstance(node, list):
+            return False
+        doomed.setdefault(id(node), (node, set()))[1].add(loc[cut])
+    for node, idx in doomed.values():
+        for i in sorted(idx, reverse=True):
+            if i < len(node):
+                del node[i]
+    return bool(doomed)
+
+
 _SALVAGE_TRIES = 400  # repairs to try, each one item shorter
 
 
@@ -671,6 +706,24 @@ class LMStudioService:
             pass
         return None
 
+    def _pruned(self, schema: type[T], text: str, json_schema: dict[str, Any]) -> T | None:
+        """Last resort: the reply with its invalid list items left out (a class missing a
+        field, a status with a part the game doesn't know), if what remains validates."""
+        try:
+            data = extract_json(text)
+        except (json.JSONDecodeError, ValueError):
+            data = next(iter(_quiet(salvage_candidates, text)), None)
+        if data is None:
+            return None
+        data = copy.deepcopy(unwrap(data, json_schema))
+        for _ in range(_PRUNE_ROUNDS):
+            try:
+                return schema.model_validate(data)
+            except ValidationError as exc:
+                if not _drop_bad_items(data, exc):
+                    return None
+        return None
+
     def _empty_hint(self, reply: ChatReply, profile: ModelProfile) -> str:
         if reply.finish_reason == "length":
             return (
@@ -703,6 +756,7 @@ class LMStudioService:
         use_format = True
         max_tokens = profile.max_tokens
         problems: list[str] = []
+        answers: list[str] = []  # every non-empty reply, for the last-resort pruning
         async with self.gate(role).use(profile.model):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
@@ -768,6 +822,7 @@ class LMStudioService:
                     use_format = not use_format if attempt == 1 else False
                     convo = list(messages)
                     continue
+                answers.append(text)
                 try:
                     return schema.model_validate(unwrap(extract_json(text), json_schema))
                 except (json.JSONDecodeError, ValidationError, ValueError) as exc:
@@ -808,6 +863,11 @@ class LMStudioService:
                             f"{_short_error(exc)}\nReply again with ONLY the corrected JSON object.",
                         },
                     ]
+            for text in reversed(answers):
+                kept = self._pruned(schema, text, json_schema)
+                if kept is not None:
+                    log.warning("%s: kept the valid items of a reply, leaving out the rest", schema.__name__)
+                    return kept
         last = problems[-1] if problems else ""
         raise StructuredOutputError(
             f"The model failed to produce valid {schema.__name__} after "

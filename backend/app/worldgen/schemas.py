@@ -394,12 +394,12 @@ class NPC(BaseModel):
     race: Short = Field(description="Name of one of the world's races")
     occupation: Short
     settlement: Short = Field(description="Name of the settlement they live in")
-    faction: Short = Field(description="Name of their faction, or empty")
+    faction: Short = Field("", description="Name of their faction, or empty")
     alignment: AlignmentField
     personality: Text(400)
     appearance: Text(300)
-    wants: Text(300) = Field(description="What they want right now")
-    secret: Text(300) = Field(description="Something the player doesn't know yet")
+    wants: Text(300) = Field("", description="What they want right now")
+    secret: Text(300) = Field("", description="Something the player doesn't know yet")
 
 
 class NPCList(BaseModel):
@@ -510,9 +510,9 @@ class GrindNames(BaseModel):
 
 class BossName(BaseModel):
     name: Short = Field(description="The boss's name, 1-4 words, e.g. 'Grandmother Rot' or 'Vael the Unburied'")
-    title: Short = Field(description="Its title, 2-5 words, e.g. 'Queen of the Sunken Wood'")
+    title: Short = Field("", description="Its title, 2-5 words, e.g. 'Queen of the Sunken Wood'")
     description: Short = Field(description="One or two sentences: what it is and what its lair is like")
-    attack_name: Short = Field(description="Its signature attack, e.g. 'a tide of black water'")
+    attack_name: Short = Field("", description="Its signature attack, e.g. 'a tide of black water'")
 
 
 class BossNames(BaseModel):
@@ -524,9 +524,9 @@ class BossNames(BaseModel):
 class QuestRelicWords(BaseModel):
     name: Short = Field(description="The relic's name, e.g. 'The Lantern of Saint Ivo'")
     description: Short = Field(description="One sentence: what it looks like and what it is")
-    legend: Short = Field(description="One or two sentences: the legend told about it in the nearby town")
+    legend: Short = Field("", description="One or two sentences: the legend told about it in the nearby town")
     guardian: Short = Field(description="Who or what guards it, a name, e.g. 'The Hollow Knight'")
-    guardian_attack: Short = Field(description="The guardian's attack, e.g. 'a rusted greatsword'")
+    guardian_attack: Short = Field("", description="The guardian's attack, e.g. 'a rusted greatsword'")
 
 
 class CurioWords(BaseModel):
@@ -601,8 +601,39 @@ class StatusLinger(str, Enum):
     long = "long"
 
 
+# Words models write for a part instead of the kit's own (often a status's name).
+_PART_WORDS = {
+    "poison": "hurt", "poisoned": "hurt", "burn": "hurt", "burning": "hurt", "bleed": "hurt", "damage": "hurt",
+    "heal": "mend", "regen": "mend", "regenerate": "mend", "guard": "shield", "ward": "shield",
+    "weak": "weaker", "weaken": "weaker", "strong": "stronger", "might": "stronger", "fierce": "fiercer",
+    "vulnerable": "exposed", "expose": "exposed", "tough": "sturdy", "frightened": "fewer_cards",
+    "stunned": "lose_turn", "stun": "lose_turn", "restrained": "short_reach", "restrain": "short_reach",
+    "check": "checks",
+}
+
+
+def _part_word(v):
+    v = _norm_enum_text(v)
+    return _PART_WORDS.get(v, v) if isinstance(v, str) else v
+
+
+def _like_from_parts(raw: dict) -> str:
+    """The game status an invented one most likely stands in for, from what it does."""
+    parts = {_part_word(p.get("part")) for p in raw.get("parts") or [] if isinstance(p, dict)}
+    for part, like in (("lose_turn", "stunned"), ("short_reach", "restrained"), ("fewer_cards", "frightened"),
+                       ("exposed", "prone"), ("hurt", "poisoned"), ("weaker", "blinded")):  # fmt: skip
+        if part in parts:
+            return like
+    if parts & {"stronger", "fiercer", "mend", "shield", "sturdy", "more_cards"}:
+        return "might"
+    return "poisoned"
+
+
 class StatusPart(BaseModel):
-    part: LooseEnum(StatusPartKind) = Field(
+    # A part the kit doesn't know is kept as written here and dropped, with a note, by the
+    # game's checks (app/play/cards/statuses.check), instead of failing the whole list.
+    part: Annotated[str, BeforeValidator(_part_word)] = Field(
+        json_schema_extra={"enum": [k.value for k in StatusPartKind]},
         description="hurt: lose HP equal to stacks each turn; mend: regain HP equal to stacks; shield: gain Guard "
         "equal to stacks; weaker/fiercer: its attacks deal pct% less/more; stronger: +stacks damage per attack; "
         "exposed/sturdy: takes pct% more/less attack damage; fewer_cards/more_cards: a hero draws n fewer/more; "
@@ -623,21 +654,31 @@ class StatusFade(BaseModel):
 
 class InventedStatus(BaseModel):
     name: Short = Field(description="Its name in this world, 1-3 words, e.g. 'Rotblight', 'Saint's Grace'")
-    word: Short = Field(description="How the story says it: 'X is ___', e.g. 'rotting', 'graced'")
+    word: Short = Field("", description="How the story says it: 'X is ___', e.g. 'rotting', 'graced'")
     like: LooseEnum(StatusLike) = Field(
         description="The game status it replaces in this world: foes and abilities that would inflict that one "
         "inflict this instead. might = a blessing that strengthens attacks; the rest are harmful"
     )
-    flavor: Text(200) = Field(description="One sentence: what it looks and feels like")
-    tags: list[Short] = Field(description="1-3 one-word kinds a cure can name, e.g. poison, curse, fire, mind")
+    flavor: Text(200) = Field("", description="One sentence: what it looks and feels like")
+    tags: list[Short] = Field(default_factory=list, description="1-3 one-word kinds a cure can name, e.g. poison, curse, fire, mind")
     parts: list[StatusPart] = Field(description="1-3 parts from the kit; what it does in a fight")
     stacking: LooseEnum(StatusStacking) = Field(
-        description="add: more stacks pile up; once: never more than 1; max: a stronger dose replaces a weaker"
+        StatusStacking.add,
+        description="add: more stacks pile up; once: never more than 1; max: a stronger dose replaces a weaker",
     )
-    fades: StatusFade
+    fades: StatusFade = Field(default_factory=lambda: StatusFade(how=StatusFadeHow.one, when=TurnEdge.end))
     linger: LooseEnum(StatusLinger) = Field(
-        description="none, or it stays on a hero after the fight until a short or long rest (use with a checks part)"
+        StatusLinger.none,
+        description="none, or it stays on a hero after the fight until a short or long rest (use with a checks part)",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_in(cls, data):
+        # Gemma (2026-12-10) left out "like" on some and "linger" on most.
+        if isinstance(data, dict) and not data.get("like"):
+            data = {**data, "like": _like_from_parts(data)}
+        return data
 
 
 class StatusList(BaseModel):
