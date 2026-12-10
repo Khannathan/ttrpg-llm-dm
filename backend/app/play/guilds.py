@@ -235,12 +235,18 @@ def quests(g: dict[str, Any], day: int) -> list[dict[str, Any]]:
         size = 1 + len(g["members"]) // 2
         out = []
         for i in range(QUESTS_PER_DAY):
-            kind = rng.choice(("deliver", "deliver", "muster"))
+            kind = rng.choice(("deliver", "deliver", "muster", "war"))
             if kind == "deliver":
                 good = rng.choice(("rations", "wood", "metal"))
                 n = rng.randint(8, 20) * size
                 out.append({"id": f"gq:{day}:{i}", "kind": "deliver", "good": good, "n": n, "renown": 10 + n,
                             "gold": n * 3, "text": f"Deliver {n} {good} to the guild stores", "done": False})  # fmt: skip
+            elif kind == "war":
+                from app.play import armies
+
+                foe = rng.randint(*armies.WAR_BAND) * size
+                out.append({"id": f"gq:{day}:{i}", "kind": "war", "foe": foe, "renown": 20 + foe // 2, "gold": foe * 5,
+                            "text": f"Break a rival war band (strength about {foe}) with your army", "done": False})  # fmt: skip
             else:
                 n = rng.randint(5, 15) * size
                 days = rng.randint(1, 3)
@@ -271,6 +277,19 @@ def do_quest(store: Any, g: dict[str, Any], sheet: dict[str, Any], quest_id: str
             if bld.held(sheet, q["good"]) < q["n"]:
                 raise GuildError(f"You need {q['n']} {q['good']} in your pack")
             bld._use(sheet, q["good"], q["n"])
+    elif q["kind"] == "war":
+        from app.play import armies
+
+        power = armies.strength(sheet)
+        if not power:
+            raise GuildError("You have no army: put some of your people on the army job")
+        result = armies.battle(random.Random(), power, int(q["foe"]))
+        dead = armies.lose_soldiers(sheet, result["loss"])
+        if not result["won"]:
+            q["done"] = True
+            note(g, f"{sheet['name']}'s army was beaten by a rival war band ({dead} lost).", day)
+            return {"quest": q, "renown": 0, "lost": dead, "won": False}
+        q["lost"] = dead
     else:
         busy = sum(int(m["n"]) for m in g.get("mustered") or [] if int(m["until"]) > day)
         if int(g["manpower"]) - busy < q["n"]:
@@ -281,7 +300,7 @@ def do_quest(store: Any, g: dict[str, Any], sheet: dict[str, Any], quest_id: str
     g["renown"] = int(g["renown"]) + gain
     g["bank"] = int(g["bank"]) + int(q["gold"])
     note(g, f"{sheet['name']}: {q['text']} (+{gain} guild renown, +{q['gold']} gold to the bank)", day)
-    return {"quest": q, "renown": gain}
+    return {"quest": q, "renown": gain, "lost": int(q.get("lost", 0)), "won": True}
 
 
 def buy_buff(g: dict[str, Any], hero_id: str, buff: str) -> int:
@@ -362,7 +381,9 @@ def tax_income(store: Any, holding: dict[str, Any], g: dict[str, Any] | None) ->
 
 def defence(store: Any, holding: dict[str, Any], sheet: dict[str, Any] | None = None) -> int:
     g = all_(store).get(holding.get("guild_id") or "")
-    army = int((((sheet or {}).get("manpower") or {}).get("jobs") or {}).get("army", 0)) // 10
+    from app.play import armies
+
+    army = armies.strength(sheet or {}) // 5
     return bld.defence(holding) + bld.WALL_DEFENCE * bld.power(holding, "walls") + round(buff(g, "walls")) + army
 
 

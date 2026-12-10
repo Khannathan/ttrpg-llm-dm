@@ -395,7 +395,7 @@ export interface BuildingView {
 /** Guilds and cities (app/play/guilds.py). */
 export interface GuildQuest {
   id: string;
-  kind: "deliver" | "muster";
+  kind: "deliver" | "muster" | "war";
   text: string;
   renown: number;
   gold: number;
@@ -438,6 +438,16 @@ export interface GuildView {
   pack: Item[];
   idle_people: number;
   manpower_on: boolean;
+}
+
+/** Armies and war (app/play/armies.py). */
+export interface ArmyView {
+  soldiers: number;
+  strength: number;
+  commanders: number;
+  region: { id: string; name: string; ruler: string | null; garrison: number; ours: boolean } | null;
+  ready: boolean;
+  battles: { day: number; where: string; foe: string; won: boolean; lost: number; report: string }[];
 }
 
 /** Manpower (app/play/manpower.py). */
@@ -1649,6 +1659,8 @@ export const api = {
     worldId: string,
     body: { action: string; kind?: string; building_id?: string; name?: string; item_id?: string; markup?: number },
   ) => call<BuildingView>(`/api/worlds/${worldId}/play/building`, { method: "POST", body: JSON.stringify(body) }),
+  army: (worldId: string) => call<ArmyView>(`/api/worlds/${worldId}/play/army`),
+  armyAttack: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/army/attack`, { method: "POST" }),
   manpower: (worldId: string) => call<ManpowerView>(`/api/worlds/${worldId}/play/manpower`),
   manpowerAct: (worldId: string, action: string, n = 0, job = "") =>
     call<ManpowerView>(`/api/worlds/${worldId}/play/manpower`, { method: "POST", body: JSON.stringify({ action, n, job }) }),
