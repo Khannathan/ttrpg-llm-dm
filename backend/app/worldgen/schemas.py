@@ -728,13 +728,22 @@ class Plant(BaseModel):
     hazard: bool = Field(description="True if it stings, poisons or bewilders whoever gathers it carelessly")
 
 
+def _threat_or_standard(v):
+    v = _norm_enum_text(v)
+    return v if v in {t.value for t in FoeThreat} else FoeThreat.standard.value
+
+
 class Animal(BaseModel):
     name: Short = Field(description="Its name, 1-3 words")
     description: Text(240) = Field(description="One or two sentences: what it is and how people hunt it")
     tier: ClampedInt(1, 6, "How rare and prized its hide and meat are: 1 common, 6 legendary")
     temperament: LooseEnum(Temperament) = Field(description="docile, wary, or hostile (it attacks travellers)")
-    threat: LooseEnum(FoeThreat) = Field(description="If hostile: how dangerous in a fight")
-    attack_name: Short = Field(description="How it fights, e.g. 'raking claws'")
+    # Models leave these out (or write "none") for docile and wary animals; a hostile one
+    # without them fights as a standard foe with teeth and claws (see nature.settle).
+    threat: Annotated[FoeThreat, BeforeValidator(_threat_or_standard)] = Field(
+        default=FoeThreat.standard, description="If hostile: how dangerous in a fight"
+    )
+    attack_name: Short = Field(default="", description="How it fights, e.g. 'raking claws'")
 
 
 class RegionNature(BaseModel):

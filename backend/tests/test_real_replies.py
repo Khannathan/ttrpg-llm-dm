@@ -10,7 +10,7 @@ import respx
 
 from app.characters.backstory import BackstoryDraft
 from app.llm.structured import LMStudioService, extract_json, llm_schema, salvage_json, unwrap
-from app.worldgen.schemas import ClassList, RegionList, SettlementList, SkillNames, Text
+from app.worldgen.schemas import ClassList, NatureList, RegionList, SettlementList, SkillNames, Text
 from tests.test_structured import BASE, loaded_worldgen, settings, thinking_reply
 
 REPLIES = json.loads((Path(__file__).parent / "fixtures" / "real_replies.json").read_text(encoding="utf-8"))
@@ -67,6 +67,24 @@ def test_region_list_cut_off_inside_a_foe_keeps_the_regions_before_it():
     kept = LMStudioService._salvage(None, RegionList, raw, llm_schema(RegionList))  # type: ignore[arg-type]
     assert kept is not None and len(kept.regions) == 10
     assert kept.regions[0].name == "The Rime-Waste" and kept.regions[-1].name == "Crimson Crags"
+
+
+def test_docile_animals_may_leave_out_threat_and_attack():
+    # 2026-12-10: Gemma wrote no threat or attack for docile animals (or "none").
+    regions = parse(NatureList, "nature_list_docile_without_threat").regions
+    assert len(regions) == 9
+    hare = regions[0].animals[0]
+    assert hare.temperament.value == "docile" and hare.threat.value == "standard" and hare.attack_name == ""
+
+
+def test_reply_that_stopped_mid_string_keeps_its_whole_items():
+    # Finish "stop", yet the reply ends inside a string: salvaged like a cut-off one.
+    raw = REPLIES["nature_list_stopped_mid_string"]["content"]
+    with pytest.raises(json.JSONDecodeError):
+        extract_json(raw)
+    kept = LMStudioService._salvage(None, NatureList, raw, llm_schema(NatureList))  # type: ignore[arg-type]
+    assert kept is not None and kept.regions[0].region == "Oakhaven Basin"
+    assert all(a.description for a in kept.regions[0].animals)
 
 
 def test_long_text_is_trimmed_at_a_sentence_end():
