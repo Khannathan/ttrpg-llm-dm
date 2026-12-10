@@ -362,7 +362,7 @@ export interface Building {
 }
 export interface Holding {
   id: string;
-  kind: "village" | "plot";
+  kind: "village" | "plot" | "city";
   name: string;
   settlement_id: string;
   hex: [number, number];
@@ -382,7 +382,7 @@ export interface BuildingView {
   site: string;
   ruler: string | null;
   found_cost: number;
-  types: { id: string; label: string; plot: boolean; max: number; first: BuildCost; text: string }[];
+  types: { id: string; label: string; plot: boolean; city?: boolean; max: number; first: BuildCost; text: string }[];
   wood: number;
   metal: number;
   workers_free: number | null;
@@ -390,6 +390,54 @@ export interface BuildingView {
   staffing: number;
   staff_needed: number;
   pack: Item[];
+}
+
+/** Guilds and cities (app/play/guilds.py). */
+export interface GuildQuest {
+  id: string;
+  kind: "deliver" | "muster";
+  text: string;
+  renown: number;
+  gold: number;
+  done: boolean;
+}
+export interface GuildInfo {
+  id: string;
+  name: string;
+  founded_in: string;
+  bank: number;
+  vault: Item[];
+  manpower: number;
+  manpower_free: number;
+  log: { day: number; text: string }[];
+  renown: number;
+  renown_free: number;
+  my_rank: string;
+  members: { id: string; name: string; rank: string }[];
+  can_invite: { id: string; name: string }[];
+  quests: GuildQuest[];
+  buffs: { id: string; label: string; rank: number; max: number; text: string; cost: number }[];
+  city: {
+    id: string;
+    name: string;
+    population: number;
+    tax: number;
+    tax_max: number;
+    happiness: number;
+    aim: number;
+    income: number;
+    defence: number;
+  } | null;
+}
+export interface GuildView {
+  guild: GuildInfo | null;
+  invites: { id: string; name: string }[];
+  found_cost: number;
+  town: string | null;
+  villages: { id: string; name: string }[];
+  pack: Item[];
+  idle_people: number;
+  manpower_on: boolean;
 }
 
 /** Manpower (app/play/manpower.py). */
@@ -1593,6 +1641,9 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  guild: (worldId: string) => call<GuildView>(`/api/worlds/${worldId}/play/guild`),
+  guildAct: (worldId: string, body: { action: string; name?: string; target?: string; n?: number; rank?: string }) =>
+    call<GuildView>(`/api/worlds/${worldId}/play/guild`, { method: "POST", body: JSON.stringify(body) }),
   building: (worldId: string) => call<BuildingView>(`/api/worlds/${worldId}/play/building`),
   buildingAct: (
     worldId: string,

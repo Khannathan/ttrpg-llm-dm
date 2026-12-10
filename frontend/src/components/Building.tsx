@@ -91,7 +91,7 @@ function HoldingCard({ h, view, off, act }: { h: Holding; view: BuildingView; of
     <li className="renown-region">
       <strong>{h.name}</strong>{" "}
       <span className="muted">
-        · {h.kind === "village" ? "your village" : "your plot"} · {h.buildings.length}/{h.cap} buildings
+        · {{ village: "your village", city: "the guild's city", plot: "your plot" }[h.kind]} · {h.kind === "city" ? h.buildings.length : `${h.buildings.length}/${h.cap}`} buildings
         {h.defence ? ` · defence ${h.defence}` : ""}
         {h.here ? " · you are here" : ""}
       </span>
@@ -132,7 +132,7 @@ function HoldingCard({ h, view, off, act }: { h: Holding; view: BuildingView; of
           <h4>Build</h4>
           <ul>
             {view.types
-              .filter((t) => h.kind === "village" || t.plot)
+              .filter((t) => (h.kind === "plot" ? t.plot : !t.city || h.kind === "city"))
               .map((t) => (
                 <li key={t.id}>
                   <button className="btn btn-small" disabled={off} onClick={() => act({ action: "build", kind: t.id })}>

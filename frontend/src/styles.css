@@ -4130,3 +4130,7 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   display: grid;
   gap: 0.3rem;
 }
+
+.msg-guild {
+  color: var(--brass);
+}

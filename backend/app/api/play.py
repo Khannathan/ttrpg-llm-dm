@@ -785,6 +785,33 @@ async def building_action(world_id: str, body: BuildingBody, request: Request) -
     return await _run(request, world_id, go, store)
 
 
+@router.get("/guild")
+def guild(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.guild_view(store))
+
+
+class GuildBody(BaseModel):
+    action: Literal[
+        "found", "join", "leave", "invite", "rank", "deposit", "withdraw", "vault_in", "vault_out",
+        "donate", "quest", "buff", "charter", "tax",
+    ]
+    name: str = Field("", max_length=40)
+    target: str = ""
+    n: int = Field(0, ge=0, le=10_000_000)
+    rank: str = ""
+
+
+@router.post("/guild")
+async def guild_action(world_id: str, body: GuildBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+
+    async def go() -> dict[str, Any]:
+        return session.guild_action(store, body.action, body.name, body.target, body.n, body.rank)
+
+    return await _run(request, world_id, go, store)
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
