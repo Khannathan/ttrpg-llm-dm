@@ -61,6 +61,8 @@ TYPES: dict[str, dict[str, Any]] = {
                    "text": "Holds {n} rations and goods from your farms."},
     "watchtower": {"label": "Watchtower", "max": 3, "gold": 90, "wood": 4, "metal": 4, "workers": 3, "days": 2, "plot": False,
                    "text": "Defence {n} against raids."},
+    "shipyard": {"label": "Shipyard", "max": 1, "gold": 250, "wood": 20, "metal": 6, "workers": 6, "days": 3, "plot": False,
+                 "water": True, "text": "Builds ships for less than a port sells them (app/play/ships.py)."},
     # A guild's city only (app/play/guilds.py):
     "walls": {"label": "Walls", "max": 4, "gold": 200, "wood": 10, "metal": 10, "workers": 6, "days": 3, "plot": False,
               "city": True, "text": "Defence {n} against raids."},
@@ -272,6 +274,11 @@ def start(store: Any, sheet: dict[str, Any], h: dict[str, Any], kind: str, build
     t = TYPES[kind]
     if t.get("city") and h["kind"] != "city":
         raise BuildError(f"Only a guild's city can raise {t['label'].lower()}")
+    if t.get("water"):
+        from app.play import ships
+
+        if not ships.touches_water(store, h["hex"]):
+            raise BuildError(f"A {t['label'].lower()} must stand by the water")
     if h["kind"] == "plot" and not t["plot"]:
         raise BuildError(f"A town plot has no room for {t['label'].lower()}: build that in a village of your own")
     if building_id:

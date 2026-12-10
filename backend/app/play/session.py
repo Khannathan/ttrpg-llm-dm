@@ -23,6 +23,7 @@ from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
 from app.play import armies as arm
+from app.play import ships as ships_
 from app.play import building as bld
 from app.play import guilds as gld
 from app.play import manpower as mp_
@@ -1478,17 +1479,25 @@ def _plan(store: WorldStore, dest: list[int]):
     if not here:
         raise PlayError("The party isn't on the map")
     revealed = {tuple(h) for h in store.get_meta("revealed") or []}
-    if tuple(dest) not in revealed:
+    sailing = bool((get_play(store) or {}).get("fleet"))
+    if tuple(dest) not in revealed and not sailing:  # a ship may sail into unmapped waters
         raise PlayError("You can only travel to places you've seen on the map")
-    terrain = Terrain(store.load_map(), store.get_meta("map_size"), rough=_agility(store))
+    fleet = ships_.fleet(_heroes(store)) if sailing else None
+    terrain = Terrain(store.load_map(), store.get_meta("map_size"), rough=_agility(store), fleet=fleet)
     route = terrain.route(tuple(here), tuple(dest))
     if route is None:
         raise PlayError(
-            "There's no way to get there on foot"
+            ("There's no way to sail there" + ("" if (fleet or {}).get("ocean") else ": a rowboat can't cross open ocean")
+             if sailing else "There's no way to get there on foot")
             if tuple(here) != tuple(dest)
             else "You're already there"
-        )
+        )  # fmt: skip
     return terrain, route
+
+
+def _heroes(store: WorldStore) -> list[dict[str, Any]]:
+    """Every player's hero in this party (fresh from the store)."""
+    return [h for h in (store.get_character(x) for x in pty.players(store, ADVENTURE.get())) if h]
 
 
 def _agility(store: WorldStore) -> float:
@@ -1548,10 +1557,24 @@ async def travel(
         for rid, e in regions.items()
     }
     rng = rng or random.Random()
-    encounter = roll_encounter(rng, terrain, route, danger)
+    sailing = bool(play.get("fleet"))
+    encounter = None if sailing else roll_encounter(rng, terrain, route, danger)
+    sea_lines: list[str] = []
+    if sailing:  # the sea's own trouble instead of the road's
+        sea = ships_.roll_sea(rng, ships_.sea_days(route.path, terrain.cells))
+        if sea and sea["kind"] == "beast":
+            at = max(1, min(len(route.path) - 2, round((len(route.path) - 1) * sea["day"] / max(1, route.days))))
+            encounter = {"index": at, "day": sea["day"], "region_id": None, "danger": 2, "sea": sea}
+        elif sea and sea["kind"] == "storm":
+            fleet_sheets = [character, *_fellows(store, character)]
+            hit = ships_.storm(fleet_sheets, sea["harm"])
+            sea_lines.append(f"On day {sea['day']} a storm batters the fleet: {', '.join(hit)}.")
+        elif sea and sea["kind"] == "flotsam":
+            character["gold"] = int(character.get("gold", 0)) + int(sea["gold"])
+            sea_lines.append(f"On day {sea['day']} you fish {sea['gold']} gold's worth of salvage from the water.")
     hunters = None
     wanted = rep_.wanted_by(store)
-    if not encounter and wanted and len(route.path) > 2 and rng.random() < rep_.BOUNTY_ODDS:
+    if not encounter and not sailing and wanted and len(route.path) > 2 and rng.random() < rep_.BOUNTY_ODDS:
         # Someone put a price on the player's head, and the hunters catch up on the road.
         at = len(route.path) // 2
         hunters = {"by": wanted[0], "index": at}
@@ -1573,14 +1596,20 @@ async def travel(
             stop = len(route.path) - 2
     path = route.path[: stop + 1]
     days = encounter["day"] if encounter else route.days
-    pace = mnt.speed([character, *_fellows(store, character)])
-    days = mnt.travel_days(days, pace)
+    if not sailing:  # ships set their own pace (in the route's cost); mounts stay aboard
+        pace = mnt.speed([character, *_fellows(store, character)])
+        days = mnt.travel_days(days, pace)
     size = store.get_meta("map_size")
     store.set_meta(
         "revealed", reveal_route(size, path, store.get_meta("revealed") or [])
     )
     end = list(path[-1])
     store.set_meta("party", {"hex": end})
+    if sailing:
+        ships_.move([character], end)
+        for fellow in _fellows(store, character):
+            ships_.move([fellow], end)
+            _save_character(store, fellow)
     # The world's clock runs in real time; one party's journey doesn't move it.
 
     origin = _place_name(store, list(route.path[0])) or "the wilds"
@@ -1611,7 +1640,7 @@ async def travel(
     day_word = "day" if days == 1 else "days"
     if encounter:
         region = regions.get(encounter["region_id"] or "")
-        where = region["name"] if region else "the wilds"
+        where = region["name"] if region else ("the open sea" if sailing else "the wilds")
         summary = f"You set out from {origin} for {target}. On day {encounter['day']}, in {where}, trouble finds you."
         if hunters:
             summary = (
@@ -1634,9 +1663,11 @@ async def travel(
         summary = nar.journey_line(random.Random(), days, through, here_name)
     first_visit = not encounter and not shut and bool(here_name) and nar.hex_key(end) not in seen
     meals = _eat_on_the_road(store, play, character, days, end, dice)
+    if sailing:
+        summary = summary.replace("You travel", "You sail").replace("You set out", "You set sail")
     store.add_message(
         "travel",
-        summary + (f" {meals}" if meals else ""),
+        summary + "".join(f" {x}" for x in sea_lines) + (f" {meals}" if meals else ""),
         {"path": [list(p) for p in path], "days": days, "encounter": bool(encounter)},
         play["turn"],
     )
@@ -1659,6 +1690,9 @@ async def travel(
              "ranged": False, "description": f"Leads the hunters {by} sent."},
         ]  # fmt: skip
         where = f"the road, hunted by agents of {by}"
+    elif encounter and encounter.get("sea"):
+        specs = ships_.beast_specs(encounter["sea"], 2)
+        where = "the open sea, from the deep"
     elif encounter:
         region = regions.get(encounter["region_id"] or "")
         specs = plan_ambush(
@@ -2937,6 +2971,87 @@ async def army_attack(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     _save_character(store, character)
     store.set_meta("play", play)
     return view(store)
+
+
+# ---- ships (app/play/ships.py) --------------------------------------------------------------
+
+
+def ships_view(store: WorldStore) -> dict[str, Any]:
+    play, character = _require(store)
+    town = shop.settlement_here(store)
+    here = _party_hex(store)
+    day = int(clk.read(store)["day"])
+    yard = bool(town and any(b["type"] == "shipyard" and int(b["level"]) >= 1 for b in (bld.at(store, town["id"], character["id"]) or {}).get("buildings", [])))
+    return {
+        "ships": ships_.view(character, day),
+        "port": town["name"] if ships_.is_port(store, town) else None,
+        "for_sale": ships_.for_sale(store, town),
+        "shipyard": yard,
+        "build": [{"type": k, "label": t["label"], "gold": round(t["price"] * ships_.BUILD_SHARE), "wood": t["price"] // 40,
+                   "metal": t["price"] // 120, "days": ships_.BUILD_DAYS[k]} for k, t in ships_.TYPES.items()] if yard else [],  # fmt: skip
+        "sailing": bool(play.get("fleet")),
+        "can_sail": "" if play.get("fleet") else ships_.fleet_problem(store, _heroes(store), here, day),
+        "at_sea": bool(here and (store.get_hexes([tuple(here)]) or [{}])[0].get("terrain") in ships_.WATER),
+        "crew_needed": ships_.crew_needed(character),
+    }
+
+
+def ship_action(store: WorldStore, action: str, ship_id: str = "", kind: str = "", name: str = "") -> dict[str, Any]:
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    town = shop.settlement_here(store)
+    here = _party_hex(store)
+    day = int(clk.read(store)["day"])
+    try:
+        if action == "buy":
+            if not town:
+                raise PlayError("Buy ships at a port")
+            s = ships_.buy(store, character, town, kind, name.strip()[:40])
+            line = f"You buy {s['name']}, a {ships_.TYPES[kind]['label'].lower()}, in {town['name']}."
+        elif action == "sell":
+            if not town:
+                raise PlayError("Sell ships at a port")
+            line = f"You sell a ship for {ships_.sell(store, character, town, ship_id)} gold."
+        elif action == "choose":
+            line = f"{ships_.choose(character, ship_id)['name']} is now the ship you sail."
+        elif action == "repair":
+            if not ships_.is_port(store, town):
+                raise PlayError("Repair ships at a port")
+            line = f"Shipwrights make your ship whole for {ships_.repair(character, ship_id, here)} gold."
+        elif action == "order":
+            h = bld.at(store, town["id"], character["id"]) if town else None
+            if not h or not any(b["type"] == "shipyard" and int(b["level"]) >= 1 for b in h["buildings"]):
+                raise PlayError("Order ships at your own shipyard")
+            if kind not in ships_.TYPES:
+                raise PlayError("No such ship")
+            s = ships_.order(character, kind, here, day, name.strip()[:40])
+            line = f"Your shipyard lays down {s['name']}: ready on day {s['ready_day']}."
+        elif action == "sail":
+            if play.get("fleet"):
+                raise PlayError("You're already under sail")
+            problem = ships_.fleet_problem(store, _heroes(store), here, day)
+            if problem:
+                raise PlayError(problem)
+            play["fleet"] = {"since": day}
+            line = "You go aboard and set sail: pick a destination over the water."
+        elif action == "ashore":
+            if not play.get("fleet"):
+                raise PlayError("You aren't at sea")
+            cell = (store.get_hexes([tuple(here)]) or [{}])[0] if here else {}
+            if cell.get("terrain") in ships_.WATER:
+                raise PlayError("Sail to a shore first")
+            play["fleet"] = None
+            line = "You go ashore; your ships ride at anchor here."
+        else:
+            raise PlayError("No such order")
+    except ships_.ShipError as e:
+        raise PlayError(str(e)) from e
+    play["turn"] += 1
+    store.add_message("travel", line, {"ship": action}, play["turn"])
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return ships_view(store)
 
 
 # ---- mounts (app/play/mounts.py) ---------------------------------------------------------

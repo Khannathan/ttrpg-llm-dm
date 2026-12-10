@@ -37,6 +37,7 @@ JOBS = {
     "gathering": "Gathering",
     "hunting": "Hunting",
     "staffing": "Staffing",
+    "crew": "Ship's crew",
 }
 COMMAND_BASE = 20
 COMMAND_PER_LEADER = 30
@@ -188,7 +189,7 @@ def _desert(m: dict[str, Any]) -> int:
     gone = max(1, round(int(m["people"]) * DESERT_SHARE)) if int(m["people"]) else 0
     m["people"] = int(m["people"]) - gone
     over = assigned(m) - int(m["people"]) - int(m["mercs"])
-    for job in ("staffing", "building", "gathering", "hunting", "army"):
+    for job in ("staffing", "building", "gathering", "hunting", "crew", "army"):
         if over <= 0:
             break
         cut = min(over, int(m["jobs"].get(job, 0)))

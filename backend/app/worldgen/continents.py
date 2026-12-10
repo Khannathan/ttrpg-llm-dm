@@ -10,7 +10,7 @@ own, settlements and places, laid out on a map block of the same size as the fir
 blocks sit side by side with open sea between them, so the world's map grows to the right
 and downwards and every hex already on it keeps its coordinates. A finished continent's
 hexes start in fog like the rest of the unexplored world; the player hears of it as a
-rumour in the codex. Until boats come (stage 25 of the plan), the sea can't be crossed.
+rumour in the codex. Sea-going ships (app/play/ships.py) cross the open sea between them.
 
 Everything a step makes is cached as ``gen:c<k>:<step>`` before it's used, so a restart
 picks up where it stopped.
