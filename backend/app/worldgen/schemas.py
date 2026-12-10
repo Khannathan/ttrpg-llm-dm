@@ -455,6 +455,7 @@ class MaterialList(BaseModel):
     fish: list[Short] = _six("Six fish or catches, commonest first")
     herbs: list[Short] = _six("Six herbs or plants used in medicine and magic, commonest first")
     beasts: list[Short] = _six("Six game animals hunted for hides, commonest first, ending with something dangerous")
+    coin: Short = Field("gold", description="What people call their money, one or two words in the plural, e.g. 'crowns' or 'salt marks'")
 
 
 class SkillSlot(str, Enum):

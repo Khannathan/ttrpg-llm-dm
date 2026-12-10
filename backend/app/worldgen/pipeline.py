@@ -630,6 +630,8 @@ async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSett
 
     mats = await ask("materials", schemas.MaterialList, prompts.materials_task())
     store.set_world_meta("materials", {k: v for k, v in mats.items() if isinstance(v, list)})
+    coin = " ".join(str(mats.get("coin") or "").split())[:24]
+    store.set_world_meta("coin", coin if coin and coin.lower() != "gold" else None)
     if settings.skills == "generated":
         names = await ask("skill_names", schemas.SkillNames, prompts.skills_task())
         store.set_world_meta("skill_names", [{"id": x["slot"], "name": x["name"], "text": x["text"]} for x in names["skills"]])

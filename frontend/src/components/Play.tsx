@@ -469,6 +469,7 @@ export function Play({ worldId }: { worldId: string }) {
           leveling={state.leveling}
           titles={state.titles ?? []}
           wanted={state.wanted ?? []}
+          upkeep={state.upkeep ?? null}
         />
         <p className="muted small play-mode">{modeLine(state.play.difficulty, state.play.permadeath)}</p>
         <LootShares state={state} worldId={worldId} onState={setState} />
@@ -1272,6 +1273,7 @@ function CharacterPanel({
   leveling,
   titles,
   wanted,
+  upkeep,
 }: {
   worldId: string;
   pc: Character;
@@ -1280,6 +1282,7 @@ function CharacterPanel({
   leveling: Leveling | null;
   titles: Title[];
   wanted: Wanted[];
+  upkeep?: PlayState["upkeep"];
 }) {
   return (
     <div className="pc-panel">
@@ -1307,8 +1310,24 @@ function CharacterPanel({
       <dl className="facts num">
         <dt>Armor class</dt>
         <dd>{pc.armor_class}</dd>
-        <dt>Gold</dt>
+        <dt>{upkeep?.coin && upkeep.coin !== "gold" ? upkeep.coin[0].toUpperCase() + upkeep.coin.slice(1) : "Gold"}</dt>
         <dd>{pc.gold}</dd>
+        {upkeep && (
+          <>
+            <dt>Upkeep</dt>
+            <dd
+              className={`upkeep ${upkeep.net > 0 ? "gain" : upkeep.net < 0 ? "loss" : ""}`}
+              title={
+                (upkeep.lines.length
+                  ? upkeep.lines.map((l) => `${l.amount > 0 ? "+" : ""}${l.amount} ${l.label}`).join("\n")
+                  : upkeep.note) + `\nRations: ${upkeep.rations} a travel day`
+              }
+            >
+              {upkeep.net > 0 ? "+" : ""}
+              {upkeep.net} a day · {upkeep.rations} ration{upkeep.rations === 1 ? "" : "s"}/travel day
+            </dd>
+          </>
+        )}
         <dt>Experience</dt>
         <dd>
           {pc.xp}

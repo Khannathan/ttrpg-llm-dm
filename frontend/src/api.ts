@@ -326,6 +326,9 @@ export interface Shop {
   can_write_specials: boolean;
   sell_prices: Record<string, number>;
   terms?: { affinity: number; tier: string; buy: number; sell: number; haggled?: boolean; deal?: number; times?: number; conditions?: string[] };
+  /** Supply and demand here: what the land makes cheaply and what is scarce. */
+  goods?: { good: string; name: string; factor: number; note: string }[];
+  coin?: string;
 }
 
 export interface SaveSlot {
@@ -746,6 +749,8 @@ export interface PlayState {
   candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: WorldClock;
+  /** Gold gained or lost per game day, with the breakdown, and rations per travel day. */
+  upkeep?: { net: number; lines: { label: string; amount: number }[]; coin: string; rations: number; note: string } | null;
   long_rest_ready?: boolean;
   short_rests_left?: number;
   leveling: Leveling | null;

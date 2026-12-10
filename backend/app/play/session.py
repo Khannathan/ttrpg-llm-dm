@@ -33,6 +33,7 @@ from app.play.cards import decks as cdecks
 from app.play.cards import engine as ceng
 from app.play.cards import fight as cfight
 from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
+from app.play import upkeep as upkeep_
 from app.play.cards import statuses as cst
 from app.rules import rulebook
 from app.play.cards import style as cstyle
@@ -174,6 +175,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         if play and play.get("candidate_id")
         else None,
         "clock": clk.read(store),
+        "upkeep": upkeep_.daily(store, character) if character else None,
         "long_rest_ready": long_rest_ready(store),
         "short_rests_left": short_rests_left(store),
         "leveling": {**lvl.status(character), "subclass_due": sub_.due(character)} if character else None,
