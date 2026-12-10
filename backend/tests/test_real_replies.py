@@ -10,7 +10,7 @@ import respx
 
 from app.characters.backstory import BackstoryDraft
 from app.llm.structured import LMStudioService, extract_json, llm_schema, salvage_json, unwrap
-from app.worldgen.schemas import ClassList, SettlementList, SkillNames, Text
+from app.worldgen.schemas import ClassList, RegionList, SettlementList, SkillNames, Text
 from tests.test_structured import BASE, loaded_worldgen, settings, thinking_reply
 
 REPLIES = json.loads((Path(__file__).parent / "fixtures" / "real_replies.json").read_text(encoding="utf-8"))
@@ -55,6 +55,18 @@ def test_salvage_closes_what_is_open_and_drops_a_half_written_item():
     assert salvage_json('Here: {"a": "x"} and more') == {"a": "x"}
     with pytest.raises(json.JSONDecodeError):
         salvage_json("no json at all")
+
+
+def test_region_list_cut_off_inside_a_foe_keeps_the_regions_before_it():
+    # 2026-12-10, thinking on: the reply ran out of tokens halfway through region 11's
+    # second foe. The longest repair keeps that half foe (no "ranged", no "description"),
+    # which fails the schema; stepping back drops region 11 and keeps the 10 whole ones.
+    raw = REPLIES["region_list_cut_mid_foe"]["content"]
+    with pytest.raises(json.JSONDecodeError):
+        extract_json(raw)
+    kept = LMStudioService._salvage(None, RegionList, raw, llm_schema(RegionList))  # type: ignore[arg-type]
+    assert kept is not None and len(kept.regions) == 10
+    assert kept.regions[0].name == "The Rime-Waste" and kept.regions[-1].name == "Crimson Crags"
 
 
 def test_long_text_is_trimmed_at_a_sentence_end():
