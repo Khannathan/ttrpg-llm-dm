@@ -154,8 +154,12 @@ def pace(store: Any) -> float:
         return 1.0
 
 
-def product(store: Any, s: dict[str, Any], tier: int) -> str:
-    """What one success gives, by name ("Iron ore", "Raw Trout")."""
+def product(store: Any, s: dict[str, Any], tier: int, hex_: Any = None) -> str:
+    """What one success gives, by name ("Iron ore", "Raw Trout"). Herbs and game are the
+    region's own plant or animal of that tier where it has one (app/worldgen/nature.py)."""
     if s.get("material"):
-        return s["item"].format(m=materials(store)[s["material"]][tier])
+        from app.worldgen import nature
+
+        own = nature.local(store, s["material"], tier, hex_) if hex_ else None
+        return s["item"].format(m=own["name"] if own else materials(store)[s["material"]][tier])
     return COURSES[tier] if s["id"] == "agility" else MARKS[tier]

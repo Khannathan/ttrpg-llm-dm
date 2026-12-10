@@ -205,7 +205,7 @@ def spots(world_id: str, col: int, row: int, request: Request) -> list[dict[str,
     out = []
     for spot in spots_at(store, [col, row]):
         s = cat.skill(store, spot["skill"])
-        out.append({**spot, "name": s["name"], "best": cat.product(store, s, spot["tier"]), "need": cat.TIER_LEVEL[spot["tier"]]})
+        out.append({**spot, "name": s["name"], "best": cat.product(store, s, spot["tier"], [col, row]), "need": cat.TIER_LEVEL[spot["tier"]]})
     return out
 
 

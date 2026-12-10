@@ -45,8 +45,8 @@ def free_slots(sheet: dict[str, Any]) -> int:
     return cat.PACK_SLOTS - used
 
 
-def material_item(store: Any, s: dict[str, Any], tier: int, qty: int = 1) -> dict[str, Any]:
-    item = itm.make_item("material", cat.product(store, s, tier), qty=qty, source=s["id"])
+def material_item(store: Any, s: dict[str, Any], tier: int, qty: int = 1, name: str | None = None) -> dict[str, Any]:
+    item = itm.make_item("material", name or cat.product(store, s, tier), qty=qty, source=s["id"])
     item["price"] = cat.TIER_PRICE[tier]
     item["material"] = {"skill": s["id"], "kind": s.get("material"), "tier": tier}
     return item
@@ -69,8 +69,8 @@ def options(store: Any, sheet: dict[str, Any], hex_: list[int] | None) -> list[d
                 "skill": s["id"],
                 "skill_name": s["name"],
                 "tier": tier,
-                "label": f"{s['verb']} {cat.product(store, s, tier)}" if s.get("material") else f"{s['verb']} the {cat.product(store, s, tier).lower()}",
-                "product": cat.product(store, s, tier),
+                "label": f"{s['verb']} {cat.product(store, s, tier, hex_)}" if s.get("material") else f"{s['verb']} the {cat.product(store, s, tier).lower()}",
+                "product": cat.product(store, s, tier, hex_),
                 "need": need,
                 "ok": level >= need,
                 "why": "" if level >= need else f"Needs {s['name']} {need}",
@@ -288,7 +288,7 @@ def advance(store: Any, sheet: dict[str, Any], now: float | None = None, rng: ra
                 if not _fits(sheet, t["product"]):
                     stop(sheet, "Your pack is full.")
                     break
-                itm.add_item(sheet, material_item(store, s, tier))
+                itm.add_item(sheet, material_item(store, s, tier, name=t.get("product")))
                 t["made"] += 1
             elif s["id"] == "thieving":
                 coins = rng.randint(1, 3) * cat.TIER_PRICE[tier]
@@ -303,6 +303,14 @@ def advance(store: Any, sheet: dict[str, Any], now: float | None = None, rng: ra
             after = cat.level_for(xp_map[s["id"]])
             if after > before:
                 events.append({"type": "level", "skill": s["id"], "name": s["name"], "level": after})
+        elif s["id"] == "herbalism" and t.get("hex"):
+            from app.worldgen import nature
+
+            stung = nature.hazard(store, sheet, t["hex"], tier, rng.random())
+            if stung:
+                stop(sheet, f"The {stung} stings your hands (-1 to checks until a short rest).")
+                events.append({"type": "stung", "skill": s["id"], "plant": stung})
+                break
         elif s["id"] == "thieving" and rng.random() < CAUGHT_ODDS:
             stop(sheet, "A hand closes on your wrist: you're caught, and the town won't forget it.")
             events.append({"type": "caught", "skill": s["id"]})
