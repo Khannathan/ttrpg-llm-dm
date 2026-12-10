@@ -282,3 +282,16 @@ def peoples_numbers_revise(misses: list[str]) -> str:
         + "\n".join(f"- {m}" for m in misses[:16])
         + "\nWrite all the numbers again, fixing these and keeping the rest."
     )
+
+
+def foe_numbers_task(lines: str) -> str:
+    return (
+        "FREE REIN: set how tough (hp) and how hard-hitting (hit) each of this world's foes is, as multiples of "
+        "what its threat level normally has (1 = standard). Make them feel like themselves: a lumbering brute "
+        "might have hp 1.4 and hit 0.8, a glass-jawed assassin hp 0.6 and hit 1.6. Each must be 0.5-2, and hp "
+        "times hit must stay between 0.7 and 1.5 so the foe is still worth its threat level.\n" + lines
+    )
+
+
+def foe_numbers_revise(misses: list[str]) -> str:
+    return "These foes break the rules:\n" + "\n".join(f"- {m}" for m in misses[:20]) + "\nWrite every foe's numbers again, fixing these."

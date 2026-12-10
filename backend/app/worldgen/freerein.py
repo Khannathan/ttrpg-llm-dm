@@ -209,5 +209,8 @@ def report(store: WorldStore) -> None:
         lines.append(f"\n*Second opinion ({op['verdict']}, {took}):* {op.get('notes', '')}")
     from app.worldgen import fr_peoples
 
+    from app.worldgen import fr_foes
+
     lines += fr_peoples.report_lines(store)
+    lines += fr_foes.report_lines(store)
     store.add_lore("Balance report", "world", "\n".join(lines), tags=["free-rein"])

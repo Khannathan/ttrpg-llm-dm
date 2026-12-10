@@ -28,7 +28,10 @@ KEY = {
 ORDER = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 
 
-def hero(role: str, level: int, ruleset: str = "5e_like", numbers: dict[str, Any] | None = None) -> dict[str, Any]:
+def hero(
+    role: str, level: int, ruleset: str = "5e_like", numbers: dict[str, Any] | None = None,
+    progression: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """A hero at the start of rank ``level`` (1-10, the old ten levels the balance windows
     were set for): rank 3 is hero level 11, with exactly that rank's numbers.
     ``numbers``: a free rein class's own (hit_die, saving_throws, primary_abilities,
@@ -38,7 +41,7 @@ def hero(role: str, level: int, ruleset: str = "5e_like", numbers: dict[str, Any
     klass_data = apply_class_template(
         {"role": role, "key_ability": key, "features": [], **(numbers or {})}
     )
-    prog = abl.default_progression(role)
+    prog = progression or abl.default_progression(role)
     klass = {
         "id": "class:x",
         "name": role.title(),
@@ -104,11 +107,12 @@ def fights(
     pool_left: float = 1.0,
     party: int = 1,
     numbers: dict[str, Any] | None = None,
+    progression: list[dict[str, Any]] | None = None,
 ) -> dict[str, float]:
     """Win rate, average rounds and average share of HP left after a win."""
     encounters = encounters or ENCOUNTERS
     rng = random.Random(seed)
-    sheet = hero(role, level, numbers=numbers)
+    sheet = hero(role, level, numbers=numbers, progression=progression)
     res = sheet["resources"]
     if res.get("pool"):
         res["pool"]["points"] = int(res["pool"]["max"] * pool_left)

@@ -70,6 +70,13 @@ def num(key: str) -> float:
     return DEFAULTS[key]
 
 
+def foe_scale(name: str) -> tuple[float, float]:
+    """A free rein foe's own (HP, blow) against its threat's curve; (1, 1) otherwise."""
+    book = ACTIVE.get()
+    f = ((book or {}).get("foes") or {}).get((name or "").strip().lower())
+    return (float(f["hp"]), float(f["hit"])) if f else (1.0, 1.0)
+
+
 def activate(book: dict[str, Any] | None) -> None:
     ACTIVE.set(book if book and book.get("numbers") else None)
 

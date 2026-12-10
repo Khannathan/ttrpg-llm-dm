@@ -658,3 +658,15 @@ class PeoplesNumbers(BaseModel):
 
     classes: list[ClassNumbers] = Field(description="One per class, every class")
     races: list[RaceNumbers] = Field(description="One per people, every people")
+
+
+class FoeNumbers(BaseModel):
+    name: Short = Field(description="The foe's name, exactly as given")
+    hp: float = Field(description="Its HP against its threat's standard: 1 = standard, 0.5-2")
+    hit: float = Field(description="Its blow against its threat's standard: 1 = standard, 0.5-2")
+
+
+class FoeNumbersList(BaseModel):
+    """Free rein: how tough and hard-hitting each of the world's foes is."""
+
+    foes: list[FoeNumbers] = Field(description="One per foe listed")

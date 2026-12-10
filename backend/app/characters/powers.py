@@ -114,6 +114,11 @@ async def ensure_class_powers(llm: LLMService, store: WorldStore, class_id: str)
     except LLMError as exc:
         log.warning("Couldn't generate abilities for %s, using defaults: %s", klass["name"], exc)
         progression = abl.default_progression(role)
+    if "free_rein" in ((store.get_meta("settings") or {}).get("addons") or []):
+        from app.characters import fr_cards
+
+        with llm_job("drafts"):
+            progression = await fr_cards.design_cards(llm, store, klass, progression)
     store.put_entity("class", klass["name"], {**data, "abilities": progression}, entity_id=class_id)
     store.log_event("class_abilities", {"class_id": class_id, "count": len(progression)})
     return progression

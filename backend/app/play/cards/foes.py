@@ -234,8 +234,10 @@ def build(
     s = scaled(
         threat, level, damage_scale * (1 + ROOM_DAMAGE * (extra - 1)), difficulty
     )
-    s["hp"] = max(1, round(s["hp"] * extra))
-    area_hit = scaled(threat, level, damage_scale, difficulty)["hit"]
+    own_hp, own_hit = _rb.foe_scale(spec.get("name") or "")
+    s["hp"] = max(1, round(s["hp"] * extra * own_hp))
+    s["hit"] = max(1, round(s["hit"] * own_hit))
+    area_hit = max(1, round(scaled(threat, level, damage_scale, difficulty)["hit"] * own_hit))
     special = tac.pick_special(
         rng, threat, spec.get("attack_name") or "", spec.get("description", ""), lv.rank(level)
     )

@@ -55,6 +55,7 @@ STEPS: list[tuple[str, str]] = [
     ("statuses", "Inventing statuses"),
     ("rulebook", "Balancing the world's numbers"),
     ("fr_peoples", "Setting the numbers of peoples and classes"),
+    ("fr_foes", "Setting the numbers of foes"),
     ("opening", "Writing the opening"),
     ("npcs", "Populating the starting town"),
     ("materials", "Naming materials and trades"),
@@ -254,6 +255,19 @@ class WorldGenerator:
                 await self._checkpoint("fr_peoples")
             else:
                 await self._progress("fr_peoples", "done", "tested templates (free rein is off)")
+
+            if s.has("free_rein"):
+                from app.worldgen import fr_foes
+
+                await self._progress("fr_foes", "running")
+                await fr_foes.write_foes(
+                    self.llm, self.store, st["regions"]["regions"],
+                    prompts.brief(st, include=("overview", "regions")), prompts.system_prompt(s),
+                )
+                await self._progress("fr_foes", "done")
+                await self._checkpoint("fr_foes")
+            else:
+                await self._progress("fr_foes", "done", "standard foes (free rein is off)")
 
             await self._progress("opening", "running")
             names = [t["name"] for t in st["settlements"]["settlements"]]
