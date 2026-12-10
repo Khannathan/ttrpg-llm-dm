@@ -366,7 +366,7 @@ export function Play({ worldId }: { worldId: string }) {
         )}
         {panel === "manpower" && (
           <div className="story-log">
-            <ManpowerPanel worldId={worldId} busy={busy} inFight={!!state.combat} onClose={() => setPanel("story")} />
+            <ManpowerPanel worldId={worldId} busy={busy} inFight={!!state.combat} onRun={run} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "renown" && (

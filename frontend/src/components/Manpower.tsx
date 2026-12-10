@@ -2,17 +2,71 @@
 // Recruit in towns, free captives, win over named leaders, hire mercenaries; put people on
 // jobs within your command; collect what gathering and hunting parties bring in.
 import { useEffect, useState } from "react";
-import { api, type ManpowerView } from "../api";
+import { api, type ArmyView, type ManpowerView, type PlayState } from "../api";
+
+type Run = (label: string, fn: () => Promise<PlayState>) => Promise<boolean>;
+
+function ArmySection({ worldId, busy, off, onRun }: { worldId: string; busy: string | null; off: boolean; onRun: Run }) {
+  const [army, setArmy] = useState<ArmyView | null>(null);
+  useEffect(() => {
+    api.army(worldId).then(setArmy).catch(() => setArmy(null));
+  }, [worldId, busy]);
+  if (!army) return null;
+  const r = army.region;
+  return (
+    <section>
+      <h3>Army</h3>
+      <p>
+        {army.soldiers} soldiers · strength <strong>{army.strength}</strong> · {army.commanders} commander{army.commanders === 1 ? "" : "s"}
+      </p>
+      {r && (
+        <p>
+          {r.name}:{" "}
+          {r.ours
+            ? "yours."
+            : r.ruler
+              ? `held by ${r.ruler} (garrison about ${r.garrison}).`
+              : "no one rules it."}{" "}
+          {r.ruler && !r.ours && (
+            <button
+              className="btn btn-small"
+              disabled={off || !army.soldiers || !army.ready}
+              title={!army.ready ? "Your army needs a day to recover" : `${r.ruler} will never forget it`}
+              onClick={() => onRun(`Marching on ${r.name}…`, () => api.armyAttack(worldId))}
+            >
+              Go to war for {r.name}
+            </button>
+          )}
+        </p>
+      )}
+      <p className="muted small">Your army also defends your villages and cities from raids, and fights the guild's war quests.</p>
+      {army.battles.length > 0 && (
+        <details>
+          <summary>Battles</summary>
+          <ul className="small">
+            {army.battles.map((b, i) => (
+              <li key={i}>
+                Day {b.day}, {b.where} against {b.foe}: {b.won ? "won" : "lost"} ({b.lost} fell). {b.report}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
 
 export function ManpowerPanel({
   worldId,
   busy,
   inFight,
+  onRun,
   onClose,
 }: {
   worldId: string;
   busy: string | null;
   inFight: boolean;
+  onRun: Run;
   onClose: () => void;
 }) {
   const [view, setView] = useState<ManpowerView | null>(null);
@@ -97,6 +151,7 @@ export function ManpowerPanel({
               with buildings, guilds and armies.
             </p>
           </section>
+          <ArmySection worldId={worldId} busy={busy} off={off} onRun={onRun} />
           <section>
             <h3>Stores</h3>
             {view.stores.length ? (

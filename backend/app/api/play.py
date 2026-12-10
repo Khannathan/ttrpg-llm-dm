@@ -812,6 +812,19 @@ async def guild_action(world_id: str, body: GuildBody, request: Request) -> dict
     return await _run(request, world_id, go, store)
 
 
+@router.get("/army")
+def army(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.army_view(store))
+
+
+@router.post("/army/attack")
+async def army_attack(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.army_attack(llm, store))
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

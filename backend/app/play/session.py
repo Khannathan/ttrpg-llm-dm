@@ -22,6 +22,7 @@ from app.play import clock as clk
 from app.play import loot as loot_
 from app.play import companion as comp
 from app.play import quests as qst
+from app.play import armies as arm
 from app.play import building as bld
 from app.play import guilds as gld
 from app.play import manpower as mp_
@@ -52,6 +53,7 @@ from app.rules import rulebook
 from app.play.cards import style as cstyle
 from app.play.dm import (
     DMTurn,
+    RepChange,
     check_label,
     check_modifier,
     dm_aftermath,
@@ -2827,7 +2829,11 @@ def guild_action(
                 line = f"You give {gld.donate_people(g, character, n)} of your people to the guild."
             elif action == "quest":
                 done = gld.do_quest(store, g, character, target)
-                line = f"Guild quest done: {done['quest']['text']} (+{done['renown']} guild renown)."
+                lost = f" {done['lost']} soldiers fell." if done.get("lost") else ""
+                if done.get("won", True):
+                    line = f"Guild quest done: {done['quest']['text']} (+{done['renown']} guild renown).{lost}"
+                else:
+                    line = f"Your army was beaten: {done['quest']['text']} failed.{lost}"
             elif action == "buff":
                 r = gld.buy_buff(g, character["id"], target)
                 line = f"{g['name']} spends renown: {gld.CITY_BUFFS[target]['label']} rank {r}."
@@ -2857,6 +2863,80 @@ def guild_action(
     _save_character(store, character)
     store.set_meta("play", play)
     return guild_view(store)
+
+
+# ---- armies and war (app/play/armies.py) -------------------------------------------------
+
+
+def army_view(store: WorldStore) -> dict[str, Any]:
+    _manpower_on(store)
+    play, character = _require(store)
+    companions = len(_party(store, play))
+    region = ren.region_here(store)
+    g = arm.garrison(store, region["id"]) if region else None
+    mine_ = arm.banner(store, character)["id"] if (g and g["ruler"] and g["ruler"]["data"].get("player_banner")) else None
+    day = int(clk.read(store)["day"])
+    last = (character.get("manpower") or {}).get("last_battle")
+    return {
+        "soldiers": arm.soldiers(character),
+        "strength": arm.strength(character, companions),
+        "commanders": arm.commanders(character, companions),
+        "region": {
+            "id": region["id"],
+            "name": region["name"],
+            "ruler": g["ruler"]["name"] if g["ruler"] else None,
+            "garrison": g["strength"] if g["ruler"] else 0,
+            "ours": bool(g["ruler"] and g["ruler"]["id"] == mine_),
+        }
+        if region and g
+        else None,
+        "ready": last is None or day - int(last) >= arm.WAR_COOLDOWN,
+        "battles": list((character.get("manpower") or {}).get("battles") or [])[:10],
+    }
+
+
+async def army_attack(llm: LLMService, store: WorldStore) -> dict[str, Any]:
+    """March on the faction that rules the region the party stands in."""
+    _manpower_on(store)
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    region = ren.region_here(store)
+    if not region:
+        raise PlayError("Stand in the region you mean to take")
+    g = arm.garrison(store, region["id"])
+    ruler = g["ruler"]
+    if not ruler:
+        raise PlayError(f"No one rules {region['name']}: there's nothing to take")
+    flag = ruler["data"].get("player_banner")
+    if flag and flag in (character["id"], (gld.of_hero(store, character["id"]) or {}).get("id")):
+        raise PlayError(f"{region['name']} is already yours")
+    power = arm.strength(character, len(_party(store, play)))
+    if not arm.soldiers(character):
+        raise PlayError("You have no army: put some of your people on the army job")
+    m = mp_.of(character)
+    day = int(clk.read(store)["day"])
+    if m.get("last_battle") is not None and day - int(m["last_battle"]) < arm.WAR_COOLDOWN:
+        raise PlayError("Your army needs a day to recover")
+    result = arm.battle(random.Random(), power, int(g["strength"]))
+    dead = arm.lose_soldiers(character, result["loss"])
+    m["last_battle"] = day
+    took = False
+    if result["won"]:
+        flag = arm.banner(store, character)
+        took = arm.take_region(store, region["id"], flag["id"]) > 0
+    rep_.apply_changes(store, [RepChange(who=ruler["name"], change=arm.ANGER, reason=f"attacked {region['name']}")], day)
+    text = await arm.report(llm, store, region["name"], ruler["name"], result, dead, took)
+    m["battles"] = ([{"day": day, "where": region["name"], "foe": ruler["name"], "won": result["won"], "lost": dead, "report": text}]
+                    + list(m.get("battles") or []))[:20]  # fmt: skip
+    play["turn"] += 1
+    store.add_message("war", text, {"won": result["won"], "region_id": region["id"], "took": took}, play["turn"])
+    if took:
+        store.add_message("war", f"{region['name']} now answers to your banner.", {"region_id": region["id"]}, play["turn"])
+    store.log_event("battle", {"region_id": region["id"], "won": result["won"], "lost": dead})
+    _save_character(store, character)
+    store.set_meta("play", play)
+    return view(store)
 
 
 # ---- mounts (app/play/mounts.py) ---------------------------------------------------------
