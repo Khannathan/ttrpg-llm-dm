@@ -334,6 +334,27 @@ export interface RenownView {
   can_draft: boolean;
 }
 
+/** Manpower (app/play/manpower.py). */
+export interface ManpowerView {
+  people: number;
+  mercs: number;
+  total: number;
+  idle: number;
+  jobs: { id: string; label: string; n: number }[];
+  morale: number;
+  leaders: { id: string; name: string; role: string }[];
+  command: number;
+  stores: { skill: string; name: string; qty: number }[];
+  costs: { wages: number; mercs: number; food: number };
+  recruit_cost: number;
+  merc_cost: number;
+  room_today: number;
+  town: string | null;
+  captives: string[];
+  people_here: { id: string; name: string; role: string; affinity: number; leads: boolean; willing: boolean }[];
+  convince_at: number;
+}
+
 /** Mounts (app/play/mounts.py): mounts are items of kind "mount". */
 export interface MountItem extends Item {
   speed: number;
@@ -944,6 +965,8 @@ export interface PlayState {
   candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: WorldClock;
+  /** Add-on rulesets this world has on (manpower, building...). */
+  addons?: string[];
   /** Gold gained or lost per game day, with the breakdown, and rations per travel day. */
   upkeep?: {
     net: number;
@@ -1512,6 +1535,11 @@ export const api = {
   awayStart: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "POST" }),
   awayStop: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away`, { method: "DELETE" }),
   awaySeen: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/away/seen`, { method: "POST" }),
+  manpower: (worldId: string) => call<ManpowerView>(`/api/worlds/${worldId}/play/manpower`),
+  manpowerAct: (worldId: string, action: string, n = 0, job = "") =>
+    call<ManpowerView>(`/api/worlds/${worldId}/play/manpower`, { method: "POST", body: JSON.stringify({ action, n, job }) }),
+  manpowerConvince: (worldId: string, npcId: string) =>
+    call<ManpowerView>(`/api/worlds/${worldId}/play/manpower/convince`, { method: "POST", body: JSON.stringify({ npc_id: npcId }) }),
   renown: (worldId: string) => call<RenownView>(`/api/worlds/${worldId}/play/renown`),
   renownBuy: (worldId: string, buff: string) =>
     call<RenownView>(`/api/worlds/${worldId}/play/renown`, { method: "POST", body: JSON.stringify({ buff }) }),

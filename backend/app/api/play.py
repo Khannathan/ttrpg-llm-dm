@@ -730,6 +730,34 @@ async def squire_promote(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, lambda: session.squire_promote(llm, store))
 
 
+@router.get("/manpower")
+def manpower(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.manpower_view(store))
+
+
+class ManpowerBody(BaseModel):
+    action: Literal["recruit", "mercs", "free", "assign", "dismiss", "dismiss_mercs", "collect"]
+    n: int = Field(0, ge=0, le=10000)
+    job: str = ""
+
+
+@router.post("/manpower")
+def manpower_action(world_id: str, body: ManpowerBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.manpower_action(store, body.action, body.n, body.job))
+
+
+class ConvinceBody(BaseModel):
+    npc_id: str
+
+
+@router.post("/manpower/convince")
+def manpower_convince(world_id: str, body: ConvinceBody, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    return _sync(lambda: session.manpower_convince(store, dice, body.npc_id))
+
+
 @router.get("/mounts")
 def mounts(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)
