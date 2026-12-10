@@ -771,10 +771,12 @@ class LMStudioService:
                 try:
                     return schema.model_validate(unwrap(extract_json(text), json_schema))
                 except (json.JSONDecodeError, ValidationError, ValueError) as exc:
-                    if reply.finish_reason == "length":
-                        saved = self._salvage(schema, text, json_schema)
-                        if saved is not None:
-                            return saved
+                    # A reply can break off with finish "stop" too (LM Studio ended it, or
+                    # the model closed early): keep its whole items whatever the reason.
+                    # A reply that is complete JSON is only re-checked as it is.
+                    saved = self._salvage(schema, text, json_schema)
+                    if saved is not None:
+                        return saved
                     problems.append(_short_error(exc))
                     log.warning(
                         "%s attempt %d invalid: %s",
