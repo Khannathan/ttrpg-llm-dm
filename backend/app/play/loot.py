@@ -146,6 +146,21 @@ def roll_drops(
     return out
 
 
+def trophy(
+    rng: random.Random, level: int, hero_id: str, floor: str, foe: dict[str, Any], unique: float = 0.0
+) -> dict[str, Any]:
+    """A great foe's trophy for one hero: gear of at least ``floor`` rarity (a boss's own
+    roll, raised to it), now and then (``unique``) a unique."""
+    if unique and rng.random() < unique:
+        return bind(unique_drop(rng, level), hero_id)
+    names = [r for r, _ in RARITY_ODDS]
+    rarity = names[max(names.index(_rarity(rng, "boss")), names.index(floor))]
+    words = re.findall(r"[a-z]+", (foe.get("attack_name") or "").lower())
+    base = next((WEAPON_WORDS[w] for w in words if w in WEAPON_WORDS), None) or rng.choice(GEAR_BASES)
+    item = itm.make_item(base, gear_name(rng, base, rarity, foe.get("name", "")), rarity, source="loot", level=level)
+    return bind(item, hero_id)
+
+
 def unique_drop(rng: random.Random, level: int) -> dict[str, Any]:
     """One of the hand-made unique items (until world bosses bring more)."""
     from app.play.cards import gear

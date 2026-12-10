@@ -166,6 +166,7 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
         return True
     lay_out(store, settings, k)
     await name_new_spots(llm, store, settings)
+    await name_new_bosses(llm, store, settings)
     _set(store, k, status="ready", finished_at=time.time())
     land = store.get_meta(f"gen:c{k}:land") or {}
     store.add_lore(
@@ -321,6 +322,27 @@ async def name_new_spots(llm: Any, store: WorldStore, settings: WorldSettings) -
         if (n.get("name") or "").strip():
             named[spot["id"]] = {"name": n["name"].strip(), "description": (n.get("description") or "").strip()}
     store.set_world_meta("grind_spots", named)
+
+
+async def name_new_bosses(llm: Any, store: WorldStore, settings: WorldSettings) -> None:
+    """Lairs appear on the new land by themselves (play/bosses.py); the model names their
+    bosses, once."""
+    from app.play import bosses
+
+    named = dict(store.get_world_meta("world_bosses") or {})
+    fresh = [b for b in bosses.compute(store) if b["id"] not in named]
+    if not fresh:
+        return
+    messages = [
+        {"role": "system", "content": prompts.system_prompt(settings)},
+        {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_brief_from_codex(store)}\n\nTASK:\n{prompts.bosses_task(fresh)}"},
+    ]
+    with llm_job("names"):
+        out = (await llm.generate_json("worldgen", sc.BossNames, messages)).model_dump(mode="json")
+    for boss, n in zip(fresh, out.get("bosses") or []):
+        if (n.get("name") or "").strip():
+            named[boss["id"]] = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
+    store.set_world_meta("world_bosses", named)
 
 
 class ContinentWorker:

@@ -224,6 +224,22 @@ def grind_task(spots: list[dict]) -> str:
     )
 
 
+def bosses_task(bosses: list[dict]) -> str:
+    lines = "\n".join(
+        f"{i + 1}. "
+        + ("WORLD BOSS, " if b["world"] else "")
+        + f"lair in {b['region']} ({b['terrain']}, danger {b['danger']}/5, level {b['level']})"
+        + (f"; the greatest of the region's {b['kin']}s, or something that rules them" if b.get("kin") else "")
+        for i, b in enumerate(bosses)
+    )
+    return (
+        "Each region has one great foe in its lair, a boss heroes seek out for glory and treasure. The world "
+        "bosses are the mightiest of all: legends that threaten the whole world, fit for a party at the height "
+        "of its power. Give each a name, a title, one or two sentences on what it is and its lair, and its "
+        "signature attack. Make them memorable and different from each other. Keep the order.\n" + lines
+    )
+
+
 def statuses_task(n: int) -> str:
     return (
         f"Invent {n} statuses that belong to this world: its poisons, curses, fears, blessings and wounds. Each "

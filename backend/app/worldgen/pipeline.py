@@ -62,6 +62,7 @@ STEPS: list[tuple[str, str]] = [
     ("materials", "Naming materials and trades"),
     ("map", "Drawing the hex map"),
     ("grind", "Marking grind spots"),
+    ("bosses", "Waking the great foes"),
     ("codex", "Writing the lore codex"),
 ]
 
@@ -319,6 +320,11 @@ class WorldGenerator:
             await name_grind_spots(self.llm, self.store, s, st)
             await self._progress("grind", "done")
             await self._checkpoint("grind")
+
+            await self._progress("bosses", "running")
+            await name_bosses(self.llm, self.store, s, st)
+            await self._progress("bosses", "done")
+            await self._checkpoint("bosses")
 
             await self._progress("codex", "running")
             self.build_codex({})
@@ -603,6 +609,9 @@ class WorldGenerator:
         from app.worldgen import nature
 
         nature.codex(self.store)
+        from app.play import bosses
+
+        bosses.codex(self.store)
         from app.worldgen import freerein
 
         freerein.report(self.store)
@@ -662,6 +671,35 @@ async def name_grind_spots(
         if (n.get("name") or "").strip():
             named[spot["id"]] = {"name": n["name"].strip(), "description": (n.get("description") or "").strip()}
     store.set_world_meta("grind_spots", named)
+
+
+async def name_bosses(
+    llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None
+) -> None:
+    """The bosses step: the code places a lair in every region and the world bosses'
+    lairs (app/play/bosses.py); the model names them, once. A boss it skips keeps a name
+    from the code."""
+    from app.play import bosses
+
+    found = bosses.compute(store)
+    if not found:
+        return
+    cached = store.get_meta("gen:bosses")
+    if cached is None:
+        brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
+        task = prompts.with_guidance(prompts.bosses_task(found), store.get_meta("guide:bosses"))
+        messages = [
+            {"role": "system", "content": prompts.system_prompt(settings)},
+            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{task}"},
+        ]
+        with llm_job("names"):
+            cached = (await llm.generate_json("worldgen", schemas.BossNames, messages)).model_dump(mode="json")
+        store.set_meta("gen:bosses", cached)
+    named = {}
+    for boss, n in zip(found, cached.get("bosses") or []):
+        if (n.get("name") or "").strip():
+            named[boss["id"]] = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
+    store.set_world_meta("world_bosses", named)
 
 
 def _brief_from_codex(store: WorldStore) -> str:

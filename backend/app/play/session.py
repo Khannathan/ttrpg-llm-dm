@@ -26,6 +26,7 @@ from app.play import world as wld
 from app.play import parties as pty
 from app.play import narrate as nar
 from app.play import grind as grd
+from app.play import bosses
 from app.art import gallery
 from app.play import board as brd
 from app.play.cards import building as cbuild
@@ -634,10 +635,23 @@ def ordinary_loot(dice: Dice, fight: Any, level: int = 1, hero_id: str = "") -> 
     spot = _grind_of(fight)
     if spot:
         level = int(spot["level"])
+    if _boss_of(fight):
+        level = int(_boss_of(fight)["level"])
     found = loot_.roll_drops(rng, foes, level, hero_id) + loot_.pouch_finds(rng, foes)
     if spot and spot.get("hardest") and rng.random() < grd.UNIQUE_CHANCE:
         found.append(loot_.bind(loot_.unique_drop(rng, level), hero_id))
+    boss = _boss_of(fight)
+    if boss and getattr(fight, "status", "") == "victory":
+        floor = bosses.WORLD_FLOOR if boss["world"] else bosses.REGION_FLOOR
+        unique = bosses.WORLD_UNIQUE if boss["world"] else 0.0
+        found.insert(0, loot_.trophy(rng, int(boss["level"]), hero_id, floor, boss, unique))
     return found
+
+
+def _boss_of(fight: Any) -> dict[str, Any] | None:
+    """The great foe a card fight is against (a lair), as the fight recorded it, or None."""
+    battle = getattr(fight, "battle", None)
+    return (battle or {}).get("world_boss") if isinstance(battle, dict) else None
 
 
 def _grind_of(fight: Any) -> dict[str, Any] | None:
@@ -968,9 +982,19 @@ async def _end_combat(
     spot = _grind_of(fight)
     if spot:
         _grind_result(store, play, spot, fight.status)
+    lair = _boss_of(fight)
+    if lair and fight.status == "victory":
+        bosses.slain(store, lair["id"])
+        back = (bosses.WORLD_RESPAWN if lair["world"] else bosses.REGION_RESPAWN) // 3600
+        store.add_message(
+            "combat",
+            f"{lair['name']} falls. Its lair stands empty, for now: in about {back} hours something new will claim it.",
+            {"boss": lair["id"], "slain": True},
+            play["turn"],
+        )
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
-    # A grind spot's fights never call the DM.
-    stock = bool(spot) or not nar.aftermath_needs_dm(
+    # A grind spot's fights never call the DM; nor do a lair's.
+    stock = bool(spot) or bool(lair) or not nar.aftermath_needs_dm(
         fight, bool(play.get("permadeath")), qst.active(store), _party_hex(store)
     )
     if fight.status == "victory":
@@ -1964,6 +1988,7 @@ def grind_view(store: WorldStore) -> dict[str, Any]:
 
     return {
         "here": spot,
+        "lair": lair_view(store),
         "run": run,
         "away": play.get("away"),
         "away_hours": away_.MAX_HOURS,
@@ -2012,6 +2037,44 @@ async def grind_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[st
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
     return await _finish(llm, store, play, character)
+
+
+async def boss_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """Challenge the great foe whose lair the party stands in."""
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError(fight_busy(play))
+    boss = bosses.at(store, _party_hex(store))
+    if not boss:
+        raise PlayError("There's no lair here")
+    if not boss["alive"]:
+        raise PlayError(f"The lair stands empty since {boss['name']} fell; something new will claim it soon")
+    if int(character.get("hp", 0)) <= 0:
+        raise PlayError("You're in no state to fight")
+    fight = _new_card_fight(store, play, character, [bosses.spec(boss)], dice, foe_level=boss["level"])
+    fight.battle["world_boss"] = {
+        k: boss[k] for k in ("id", "name", "title", "level", "world", "attack_name")
+    }
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message(
+        "combat",
+        f"You enter the lair of {boss['name']}, {boss['title']}.",
+        {"boss": boss["id"]},
+        play["turn"],
+    )
+    _open_fight(store, play, character, fight)
+    if fight.status != "active":
+        await _end_combat(llm, store, play, character, fight, dice)
+    return await _finish(llm, store, play, character)
+
+
+def lair_view(store: WorldStore) -> dict[str, Any] | None:
+    """The great foe whose lair the party stands in, if any."""
+    boss = bosses.at(store, _party_hex(store))
+    if not boss:
+        return None
+    return {**bosses.marker(boss), "description": boss["description"], "region": boss["region"]}
 
 
 def grind_well(store: WorldStore, dice: Dice) -> dict[str, Any]:
