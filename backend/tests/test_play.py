@@ -631,7 +631,7 @@ def test_companion_fights_beside_you(game):
         f"/api/worlds/{wid}/play/act", json={"text": "I draw steel"}
     ).json()
     if state["play"]["mode"] == "combat":
-        sides = [f["side"] for f in state["combat"]["fighters"]]
+        sides = [f["side"] for f in state["combat"]["fighters"] if not f.get("minion")]  # a thrall isn't a member
         assert sides.count("party") == 2
         state = fight_on(client, wid, state)
     assert state["play"]["mode"] == "explore"

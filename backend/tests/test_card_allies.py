@@ -93,7 +93,7 @@ def test_orders_through_the_game(game):
         {"name": "Bandit", "threat": "standard", "count": 2, "description": "A thug",
          "attack_name": "a club", "ranged": False}]))  # fmt: skip
     state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I draw my blade"}).json()
-    pal = next(f for f in state["combat"]["fighters"] if f["side"] == "party" and f["controlled"] == "ai")
+    pal = next(f for f in state["combat"]["fighters"] if f["side"] == "party" and f["controlled"] == "ai" and not f.get("minion"))
     assert "plan" in pal
     foe_id = next(f["id"] for f in state["combat"]["fighters"] if f["side"] == "foe")
     r = client.post(f"/api/worlds/{wid}/play/combat/order", json={"ally_id": pal["id"], "order": "focus", "target_id": foe_id})
