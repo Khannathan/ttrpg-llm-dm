@@ -30,7 +30,7 @@ from pydantic import BaseModel, ValidationError
 from app.llm.structured import LLMService
 from app.llm.structured import job as llm_job
 from app.storage.world_store import WorldStore
-from app.worldgen import prompts
+from app.worldgen import census, prompts
 from app.worldgen import schemas as sc
 from app.worldgen.pipeline import MAP_BUILT, STEPS, WorldGenerator
 from app.worldgen.settings import WorldSettings
@@ -202,6 +202,7 @@ def view(store: WorldStore) -> dict[str, Any]:
             and (k not in ("rulebook", "fr_peoples", "fr_foes") or "free_rein" in (settings.get("addons") or []))
         ],
         "checks": _status_checks(store) if step == "statuses" else None,
+        "census": census.from_drafts(store) if at >= ORDER.index("regions") else None,
         "balance": _balance(store) if step == "rulebook" else _peoples_balance(store) if step == "fr_peoples" else None,
         "parts": parts,
         "map": step == "map",

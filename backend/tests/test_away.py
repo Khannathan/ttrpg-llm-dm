@@ -16,7 +16,7 @@ def spot_here(game, monkeypatch):
     client, wid, pc, dm = game
     _cards(client, wid, pc)
     _sturdy(client, wid, pc)
-    spot = grind.compute(_store(client, wid))[0]
+    spot = min(grind.compute(_store(client, wid)), key=lambda s: s["level"])
     _stand_on(client, wid, pc, spot)
     return client, wid, pc, spot
 
@@ -40,7 +40,7 @@ def test_the_party_must_be_strong_enough_to_be_left(spot_here, monkeypatch):
     monkeypatch.setattr(grind, "OFFLINE_FACTOR", 50.0)
     r = client.post(f"/api/worlds/{wid}/play/away")
     assert r.status_code == 400 and "card power" in r.json()["detail"]
-    monkeypatch.setattr(grind, "OFFLINE_FACTOR", 0.5)
+    monkeypatch.setattr(grind, "OFFLINE_FACTOR", 0.25)
     r = client.post(f"/api/worlds/{wid}/play/away")
     assert r.status_code == 200, r.text
     run = r.json()["play"]["away"]
@@ -50,7 +50,7 @@ def test_the_party_must_be_strong_enough_to_be_left(spot_here, monkeypatch):
 
 
 def _leave(client, wid, monkeypatch):
-    monkeypatch.setattr(grind, "OFFLINE_FACTOR", 0.5)
+    monkeypatch.setattr(grind, "OFFLINE_FACTOR", 0.25)
     assert client.post(f"/api/worlds/{wid}/play/away").status_code == 200
 
 

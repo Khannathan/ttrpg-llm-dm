@@ -134,8 +134,8 @@ def _task(step: str, settings: WorldSettings, n: dict[str, int]) -> tuple[type[B
 
 
 def counts(settings: WorldSettings) -> dict[str, int]:
-    c = settings.counts
-    return {**c, "factions": max(1, min(2, settings.faction_count // 2))}
+    """Each new continent is made at the same scale as the first (app/worldgen/scale.py)."""
+    return settings.counts
 
 
 async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bool:

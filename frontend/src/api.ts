@@ -37,8 +37,8 @@ export interface WorldSettings {
   world_size: "small" | "medium" | "large" | "huge" | "epic";
   addons?: string[];
   continents?: number;
-  race_count: number;
-  faction_count: number;
+  race_count: number | null;
+  faction_count: number | null;
   content_rating: "family" | "teen" | "mature";
   ruleset: "5e_like" | "homebrew" | "narrative";
   npcs_per_settlement: number;
@@ -1456,6 +1456,16 @@ export interface ReviewPart {
   schema: JsonSchema;
 }
 
+export interface CensusData {
+  continents: {
+    index: number;
+    name: string;
+    rows: { kind: string; label: string; have: number; want: number }[];
+    regions: { name: string; settlements: number; points: number; plants: number; animals: number; foes: number; ruler: string | null }[];
+    short: string[];
+  }[];
+}
+
 export interface ReviewState {
   step: string;
   label: string;
@@ -1475,6 +1485,7 @@ export interface ReviewState {
     labels: Record<string, string>;
   } | null;
   checks?: { kept: { name: string; like: string; text: string; price: number }[]; notes: string[] } | null;
+  census?: CensusData | null;
 }
 
 export const review = {
@@ -1543,13 +1554,14 @@ export const api = {
   worlds: () => call<WorldSummary[]>("/api/worlds"),
   world: (id: string) => call<WorldDetail>(`/api/worlds/${id}`),
   worldOptions: () =>
-    call<{ sizes: Record<string, { regions: number; settlements: number; points: number }>; addons: AddOnInfo[] }>("/api/world-options"),
+    call<{ sizes: Record<string, Record<string, number>>; addons: AddOnInfo[] }>("/api/world-options"),
   createWorld: (settings: WorldSettings) =>
     call<{ world_id: string; job_id: string }>("/api/worlds", { method: "POST", body: JSON.stringify(settings) }),
   resumeWorld: (id: string) => call<{ world_id: string; job_id: string }>(`/api/worlds/${id}/resume`, { method: "POST" }),
   deleteWorld: (id: string) => call<void>(`/api/worlds/${id}`, { method: "DELETE" }),
   job: (id: string) => call<Job>(`/api/jobs/${id}`),
   map: (id: string) => call<WorldMap>(`/api/worlds/${id}/map`),
+  census: (id: string) => call<CensusData>(`/api/worlds/${id}/census`),
   entities: (worldId: string, kind?: string) =>
     call<Entity[]>(`/api/worlds/${worldId}/entities${kind ? `?kind=${kind}` : ""}`),
   entity: (worldId: string, entityId: string) =>

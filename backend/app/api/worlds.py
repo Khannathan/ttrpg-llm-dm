@@ -117,6 +117,14 @@ def get_world(world_id: str, request: Request) -> dict[str, Any]:
     }
 
 
+@router.get("/worlds/{world_id}/census")
+def get_census(world_id: str, request: Request) -> dict[str, Any]:
+    """What each continent holds against what its size calls for (app/worldgen/census.py)."""
+    from app.worldgen import census
+
+    return census.world(_open(request, world_id))
+
+
 @router.delete("/worlds/{world_id}", status_code=204)
 def delete_world(world_id: str, request: Request) -> None:
     _open(request, world_id)

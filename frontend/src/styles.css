@@ -4138,3 +4138,12 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .msg-war {
   color: #c9714a;
 }
+
+/* World census (components/Census.tsx) */
+.census-continent + .census-continent { margin-top: 0.8rem; }
+.census-continent h4 { margin: 0.4rem 0 0.2rem; }
+.census table { border-collapse: collapse; width: 100%; }
+.census td, .census th { padding: 0.15rem 0.4rem; text-align: left; }
+.census .num { text-align: right; white-space: nowrap; }
+.census-totals tr.census-short td { color: var(--danger, #b5523b); }
+.census-regions th { font-weight: 600; border-bottom: 1px solid var(--line, #ccc); }

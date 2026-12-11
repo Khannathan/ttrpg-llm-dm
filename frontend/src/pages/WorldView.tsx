@@ -8,6 +8,7 @@ import { HexMap, QuestFlag, GrindMark, BossMark, TERRAIN_NAMES } from "../compon
 import { Play } from "../components/Play";
 import { Players } from "../components/Players";
 import { WorldReview } from "../components/WorldReview";
+import { WorldCensus } from "../components/Census";
 import { useIsHost } from "../account";
 import { go } from "../router";
 import { key } from "../hex";
@@ -195,6 +196,7 @@ function MapTab({ worldId, sub, continents = [] }: { worldId: string; sub?: stri
       </div>
       <aside className="sidebar" aria-live="polite">
         <Growing continents={continents} />
+        <WorldCensus worldId={worldId} />
         <HexDetails worldId={worldId} map={map} hex={selected} showAll={showAll} lore={lore} />
         {play?.active && selected && (
           <TravelBox worldId={worldId} map={map} play={play} hex={selected} onRoute={setRoute} />

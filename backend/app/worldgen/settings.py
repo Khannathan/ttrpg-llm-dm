@@ -7,19 +7,12 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.domain import Ruleset
+from app.worldgen import scale
 
 WorldSize = Literal["small", "medium", "large", "huge", "epic"]
 
-# How much the LLM is asked to make, by world size.
-SIZE_COUNTS: dict[str, dict[str, int]] = {
-    "small": {"regions": 4, "settlements": 6, "points": 5},
-    "medium": {"regions": 6, "settlements": 10, "points": 8},
-    "large": {"regions": 8, "settlements": 14, "points": 12},
-    "huge": {"regions": 12, "settlements": 20, "points": 16},
-    "epic": {"regions": 16, "settlements": 26, "points": 20},
-}
-
-STATUS_COUNTS = {"small": 8, "medium": 10, "large": 12, "huge": 14, "epic": 15}
+# How much the LLM is asked to make, by world size: see app/worldgen/scale.py.
+SIZE_COUNTS = scale.table()
 
 # Add-on rulesets: checkboxes that add mechanics on top of the base ruleset. Each one
 # turns on when its stage of the plan is built; until then the wizard shows it greyed out.
@@ -58,8 +51,12 @@ class WorldSettings(BaseModel):
         "stone age", "bronze age", "medieval", "renaissance", "industrial", "modern", "futuristic"
     ] = "medieval"
     world_size: WorldSize = "medium"
-    race_count: int = Field(4, ge=1, le=10)
-    faction_count: int = Field(4, ge=1, le=10)
+    race_count: int | None = Field(
+        None, ge=1, le=scale.MAX_PICK, description="Peoples on the first continent; empty = by world size"
+    )
+    faction_count: int | None = Field(
+        None, ge=1, le=scale.MAX_PICK, description="Factions on each continent; empty = by world size"
+    )
     content_rating: Literal["family", "teen", "mature"] = "teen"
     ruleset: Ruleset = Ruleset.FIVE_E
     addons: list[AddOn] = Field(
@@ -101,9 +98,6 @@ class WorldSettings(BaseModel):
     @property
     def counts(self) -> dict[str, int]:
         return {
-            **SIZE_COUNTS[self.world_size],
-            "statuses": STATUS_COUNTS[self.world_size],
-            "races": self.race_count,
-            "factions": self.faction_count,
+            **scale.counts(self.world_size, self.race_count, self.faction_count),
             "classes": CLASS_COUNTS[self.ruleset],
         }

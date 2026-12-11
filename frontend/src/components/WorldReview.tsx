@@ -1,5 +1,6 @@
 // Reviewing world creation one step at a time: look over what the model made, edit it,
 // have parts rewritten or the whole step redone, then continue (app/worldgen/review.py).
+import { CensusTable } from "./Census";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, review, type Entity, type JsonSchema, type ReviewPart, type ReviewState } from "../api";
 import { MapEditor } from "./Editor";
@@ -422,6 +423,17 @@ export function WorldReview({ worldId, onFinished }: { worldId: string; onFinish
             </section>
           ) : (
             <>
+            {state.census && (
+              <details className="panel review-checks" open={state.census.continents[0]?.short.length > 0}>
+                <summary>
+                  <strong>World census</strong>{" "}
+                  <span className="muted small">
+                    {state.census.continents[0]?.short.length ? "some things are short of the world size's targets" : "everything so far meets the world size's targets"}
+                  </span>
+                </summary>
+                <CensusTable data={state.census} />
+              </details>
+            )}
             {state.balance && (
               <section className="panel review-checks">
                 <h3>{state.balance.ok ? "The simulated fights pass" : "The simulated fights miss the targets"}</h3>

@@ -70,6 +70,13 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         offhand=offhand(inv),
         trinkets=[t for t in (equipped(inv, k) for k in TRINKETS) if t],
     )
+    # A hero with few abilities (a skirmisher without magic, say) would come up short of a
+    # whole deck: their weapon's basic cards fill it.
+    basics = [c for c in deck if str(c.get("key", "")).startswith("weapon:")] or list(deck)
+    i = 0
+    while len(deck) < MIN_DECK and basics:
+        deck.append(cat.copy_card(basics[i % len(basics)]))
+        i += 1
     rec = sheet.get("deck") or {}
     upgraded = set(rec.get("upgraded") or [])
     removed = set(rec.get("removed") or [])

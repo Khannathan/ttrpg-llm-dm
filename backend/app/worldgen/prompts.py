@@ -105,6 +105,20 @@ def brief(state: dict[str, Any], *, include: tuple[str, ...]) -> str:
     return "\n\n".join(parts)
 
 
+def more(task: str, made: list[str], limit: int = 80) -> str:
+    """A batch's task once part of the list exists: the model sees what's made and adds new,
+    different entries with new names."""
+    if not made:
+        return task
+    shown = made[-limit:]
+    return (
+        task
+        + f"\n\nThis list is being made a few at a time; {len(made)} already exist:\n"
+        + "\n".join(f"- {m}" for m in shown)
+        + "\nMake only new ones, different from these, each with a new name."
+    )
+
+
 def overview_task(s: WorldSettings) -> str:
     extra = f"\nThe player also asks: {s.notes}" if s.notes else ""
     return (
