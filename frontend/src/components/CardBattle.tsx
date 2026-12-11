@@ -171,6 +171,7 @@ export function CardBattle({
                     {c.upgraded ? " · upgraded" : ""}
                   </span>
                   <span className="card-text">{c.text}</span>
+                  {c._foretold && <span className="card-foretold">Foretold: +40%</span>}
                   {!c.powered && <span className="card-weak">Nothing left to power it: plays weaker</span>}
                   {!c.playable && c.why && <span className="card-why">{c.why}</span>}
                 </button>
@@ -379,6 +380,72 @@ export function GimmickBar({ w, name }: { w: GimmickWidget; name: string }) {
         <strong>{w.label}</strong> {w.name}:{" "}
         {w.fallen ? <span className="muted">fallen (reforms next turn)</span> : `${w.hp} / ${w.max_hp} HP`}
         {w.rank > 0 && <span className="muted small"> · Bond rank {w.rank}</span>}
+      </p>
+    );
+  if (w.kind === "toggle")
+    return (
+      <p className="cb-gimmick" aria-label={name}>
+        <strong>{w.label}</strong>{" "}
+        {w.options.map((o) => (
+          <span key={o} className={`gimmick-mark${o === w.value ? " ripe" : " muted"}`}>
+            {o}
+          </span>
+        ))}
+        {w.note && <span className="muted small"> · {w.note}</span>}
+      </p>
+    );
+  if (w.kind === "meter")
+    return (
+      <p className="cb-gimmick" aria-label={name}>
+        <strong>{w.label}</strong>{" "}
+        <meter className="gimmick-meter" min={0} max={w.max} value={w.value} high={w.mark ?? undefined} aria-label={`${w.value} of ${w.max}`} />{" "}
+        <span>
+          {w.value}/{w.max}
+        </span>
+        {w.note && <span className="muted small"> · {w.note}</span>}
+      </p>
+    );
+  if (w.kind === "slots")
+    return (
+      <p className="cb-gimmick" aria-label={name}>
+        <strong>{w.label}</strong>{" "}
+        {w.slots.length ? (
+          w.slots.map((sl, i) => (
+            <span key={i} className="gimmick-mark" title={sl.text}>
+              {sl.name} · {sl.left}
+            </span>
+          ))
+        ) : (
+          <span className="muted small">None yet (up to {w.max})</span>
+        )}
+      </p>
+    );
+  if (w.kind === "dice")
+    return (
+      <p className="cb-gimmick" aria-label={name}>
+        <strong>{w.label}</strong>{" "}
+        {w.dice.length ? (
+          w.dice.map((d, i) => (
+            <span key={i} className="gimmick-die" aria-label={`die showing ${d}`}>
+              {d}
+            </span>
+          ))
+        ) : (
+          <span className="muted small">All spent this turn</span>
+        )}
+      </p>
+    );
+  if (w.kind === "peek")
+    return (
+      <p className="cb-gimmick" aria-label={name}>
+        <strong>{w.label}:</strong>{" "}
+        {w.cards.map((c, i) => (
+          <span key={i} className={`gimmick-mark${c.foretold ? " ripe" : ""}`}>
+            {c.name}
+            {c.foretold ? " ✦" : ""}
+          </span>
+        ))}
+        {w.foretold_in_hand > 0 && <span className="muted small"> · {w.foretold_in_hand} Foretold in hand (+40%)</span>}
       </p>
     );
   return (

@@ -19,13 +19,15 @@ from app.rules import sim
 
 RARITIES = cat.RARITY_ORDER
 FIRST_FOUR = ("thrall", "tribute", "reckoning", "flow")
+ALL = tuple(sorted(gm.REGISTRY))
 
 
 # ---- the cards are on the curve ------------------------------------------------------------
 
 
-def test_the_first_four_gimmicks_are_registered_with_their_cards():
-    for gid in FIRST_FOUR:
+def test_sixteen_gimmicks_are_registered_with_their_cards():
+    assert len(ALL) >= 16
+    for gid in ALL:
         g = gm.get(gid)
         assert g and len(g.recipes) >= 12, gid
         assert len(g.starters) == 2 and all(gm.recipe(k) for k in g.starters)
@@ -230,7 +232,7 @@ def test_flow_halves_at_the_end_of_the_turn():
 # ---- decks and companions ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("gid", FIRST_FOUR)
+@pytest.mark.parametrize("gid", ALL)
 def test_a_gimmick_hero_starts_with_its_starters_and_two_class_cards(gid):
     sheet = sim.hero("caster", 3, gimmick=gid)
     deck = decks.build_deck(sheet)
@@ -249,7 +251,7 @@ def test_none_means_a_plain_deck_and_classes_get_a_gimmick_by_default():
     assert gm.of_sheet({"gimmick": "thrall", "class": {"name": "Witch", "gimmick": "flow"}}) == "thrall"
 
 
-@pytest.mark.parametrize("gid", FIRST_FOUR)
+@pytest.mark.parametrize("gid", ALL)
 def test_companions_play_gimmick_decks_and_win_ordinary_fights(gid):
     r = sim.fights("hybrid", 3, n=6, gimmick=gid)
     assert r["win"] >= 0.8, (gid, r)

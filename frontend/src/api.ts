@@ -1036,6 +1036,8 @@ export interface HandCard extends GameCard {
   powered: boolean;
   /** What it costs right now (discounts; an X card takes every Action left). */
   cost_now?: number;
+  /** Omens: seen before it was drawn, so it hits and guards harder. */
+  _foretold?: boolean;
 }
 
 export interface CardFighter {
@@ -1082,7 +1084,12 @@ export interface CardFighter {
 export type GimmickWidget =
   | { kind: "counter"; label: string; value: number; max: number; note?: string }
   | { kind: "minion"; label: string; name: string; hp: number; max_hp: number; rank: number; fallen: boolean }
-  | { kind: "foe_marks"; label: string; marks: { id: string; name: string; stacks: number; hp: number }[] };
+  | { kind: "foe_marks"; label: string; marks: { id: string; name: string; stacks: number; hp: number }[] }
+  | { kind: "toggle"; label: string; value: string; options: string[]; note?: string }
+  | { kind: "meter"; label: string; value: number; max: number; mark?: number; note?: string }
+  | { kind: "slots"; label: string; max: number; slots: { name: string; left: number; text: string }[] }
+  | { kind: "dice"; label: string; dice: number[] }
+  | { kind: "peek"; label: string; cards: { name: string; foretold: boolean }[]; foretold_in_hand: number };
 
 /** Growth a gimmick keeps between fights (a thrall's Bond, a Regalia's forge). */
 export interface GimmickGrowth {
