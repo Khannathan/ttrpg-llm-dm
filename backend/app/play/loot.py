@@ -13,16 +13,14 @@ hides). A learned card nobody wants goes for gold by rarity.
 
 from __future__ import annotations
 
-from app.rules import rulebook as rb
-
 import random
 import re
 import uuid
 from typing import Any
 
 from app.play.cards import catalog as cat
-from app.rules import abilities as abl
 from app.rules import items as itm
+from app.rules import rulebook as rb
 
 # Chance a fallen foe drops something, per hero.
 DROP_CHANCE = {"minion": 0.05, "standard": 0.10, "elite": 0.40, "boss": 1.0}
@@ -79,31 +77,16 @@ def gear_name(rng: random.Random, base: str, rarity: str, foe: str = "") -> str:
     return f"{rng.choice(words)} {label[0].lower() + label[1:]}" if words else label
 
 
-def _scroll_pool() -> list[dict[str, Any]]:
-    seen, out = set(), []
-    for role in ("martial", "skirmisher", "caster", "support", "hybrid"):
-        for p in abl.default_progression(role):
-            if p.get("effect") != "utility" and p["name"] not in seen:
-                seen.add(p["name"])
-                out.append(p)
-    return out
-
-
 def scroll_card(rng: random.Random, rarity: str, level: int) -> dict[str, Any]:
-    """A card a scroll teaches: an ability at its at-will strength, grown by rarity."""
-    p = rng.choice(_scroll_pool())
-    c = cat.ability_card(p, level, spends=False)
-    assert c is not None
-    f = cat.rarity_factor({"rarity": rarity})
-    for e in c["effects"]:
-        if "amount" in e:
-            e["amount"] = max(1, round(e["amount"] * f))
-    c["key"] = f"scroll:{p['name'].lower().replace(' ', '-')}"
+    """A card a scroll teaches: a card from the neutral library (cards/recipes.py), its
+    numbers grown by rarity."""
+    from app.play.cards import recipes
+
+    r = recipes.pick(rng, rarity)
+    c = recipes.build(r, level, rarity)
+    c["key"] = f"scroll:{r['key'].removeprefix('n.')}"
     c["source"] = "scroll"
-    c["spend"] = None
-    c["fallback"] = None
-    c["tier"] = 0
-    return cat.with_affixes(c, {"id": f"{p['name']}{rarity}", "rarity": rarity})
+    return c
 
 
 def make_scroll(rng: random.Random, rarity: str, level: int) -> dict[str, Any]:

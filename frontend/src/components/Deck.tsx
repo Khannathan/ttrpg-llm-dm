@@ -1,4 +1,5 @@
 import { AsciiArt } from "./Art";
+import { CardCost } from "../cardCost";
 import { useEffect, useState } from "react";
 import { api, type DeckView, type GameCard } from "../api";
 
@@ -52,9 +53,7 @@ export function Deck({ worldId, characterId }: { worldId: string; characterId: s
       <ul className="card-grid">
         {deck.cards.map((c) => (
           <li key={c.id} className={`game-card type-${c.type}${c.rarity ? ` rarity-${c.rarity}` : ""}${c.active === false ? " left-out" : ""}`}>
-            <span className="card-cost" title={`${c.cost} Action${c.cost === 1 ? "" : "s"}`}>
-              {c.cost}
-            </span>
+            <CardCost c={c} />
             <span className="card-name">{c.name}</span>
                   <AsciiArt rows={c.art} />
             <span className="card-type">

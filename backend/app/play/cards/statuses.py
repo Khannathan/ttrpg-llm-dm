@@ -310,16 +310,38 @@ def stand_in(name: str, stacks: int, defs: Defs, key: str) -> tuple[str, int]:
 
 
 def localize_card(card: dict[str, Any], defs: Defs) -> dict[str, Any]:
-    """A card with the world's statuses in place of the game's own (a copy if changed)."""
-    if not defs or not any(e.get("do") == "status" for e in card.get("effects", [])):
+    """A card with the world's statuses in place of the game's own (a copy if changed):
+    in its effects, their conditions and scaling, its triggers and next-turn effects."""
+    if not defs:
         return card
-    out = {**card, "effects": [dict(e) for e in card["effects"]]}
-    for e in out["effects"]:
-        if e.get("do") == "status":
-            e["status"], e["stacks"] = stand_in(e["status"], int(e.get("stacks", 1)), defs, card.get("name", ""))
-            d = lookup(e["status"], defs)
-            if d and e["status"] not in BASE:
-                e["label"] = d["name"]
+    import copy as _copy
+
+    out = _copy.deepcopy(card)
+    key = card.get("name", "")
+
+    def name_of(s: str) -> str:
+        return stand_in(s, 1, defs, key)[0] if s in BASE else s
+
+    def fix(effects: list[dict[str, Any]]) -> None:
+        for e in effects or []:
+            if e.get("do") == "status":
+                e["status"], e["stacks"] = stand_in(e["status"], int(e.get("stacks", 1)), defs, key)
+                d = lookup(e["status"], defs)
+                if d and e["status"] not in BASE:
+                    e["label"] = d["name"]
+            elif e.get("status"):  # detonate, multiply, spread
+                e["status"] = name_of(e["status"])
+            if e.get("if_status"):
+                e["if_status"] = name_of(e["if_status"])
+            if (e.get("scale") or {}).get("status"):
+                e["scale"]["status"] = name_of(e["scale"]["status"])
+            if e.get("do") == "next_turn":
+                fix(e.get("effects") or [])
+
+    fix(out.get("effects", []))
+    fix(out.get("fallback") or [])
+    for effects in (out.get("on") or {}).values():
+        fix(effects)
     return out
 
 

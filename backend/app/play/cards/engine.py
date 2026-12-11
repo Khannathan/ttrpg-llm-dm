@@ -23,6 +23,7 @@ import uuid
 from typing import Any
 
 from app.play import tactics as tac
+from app.play.cards import blocks as blk
 from app.play.cards import catalog as cat
 from app.play.cards import foes as foe_
 from app.play.cards import statuses as st
@@ -95,6 +96,10 @@ def hero(
             for p in passives or []
         ],
         "ready": False,
+        "played_turn": 0,  # cards played this turn (conditions, scaling)
+        "last_card": None,  # the last card played this turn (replay)
+        "next": [],  # effects waiting for the start of next turn
+        "next_hand": [],  # Echo copies waiting for next turn's hand
         "order": "free",  # companions: free / focus / hold
         "focus_id": None,
         "out": "",
@@ -317,10 +322,19 @@ def _start_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -
                 h["guard"] += p["n"]
             elif p["kind"] == "draw_first":
                 size += p["n"]
-    _draw(h, max(0, size - len(h["hand"])), rng)
+    h["played_turn"] = 0
+    h["last_card"] = None
+    echoes, h["next_hand"] = h.get("next_hand") or [], []
+    for c in echoes:
+        if len(h["hand"]) < MAX_HAND:
+            h["hand"].append(c)
+    _draw(h, max(0, size - len(h["hand"])), rng, battle)
+    waiting, h["next"] = h.get("next") or [], []
+    for e in waiting:
+        _trigger(battle, rng, h, {"name": "", "uid": ""}, [e])
 
 
-def _draw(h: dict[str, Any], n: int, rng: random.Random) -> int:
+def _draw(h: dict[str, Any], n: int, rng: random.Random, battle: dict[str, Any] | None = None) -> int:
     drawn = 0
     for _ in range(n):
         if len(h["hand"]) >= MAX_HAND:
@@ -330,8 +344,11 @@ def _draw(h: dict[str, Any], n: int, rng: random.Random) -> int:
                 break
             h["draw"], h["discard"] = h["discard"], []
             rng.shuffle(h["draw"])
-        h["hand"].append(h["draw"].pop(0))
+        c = h["draw"].pop(0)
+        h["hand"].append(c)
         drawn += 1
+        if battle is not None and (c.get("on") or {}).get("draw") and battle["status"] == "active":
+            _trigger(battle, rng, h, c, c["on"]["draw"])
     return drawn
 
 
@@ -436,17 +453,76 @@ def finish_hero_phase(battle: dict[str, Any], rng: random.Random) -> None:
     if battle["status"] != "active":
         return
     for h in party(battle):
-        _end_turn(battle, h)
+        _end_turn(battle, h, rng)
     _foe_phase(battle, rng)
     if battle["status"] == "active":
         _start_round(battle, rng)
 
 
-def _end_turn(battle: dict[str, Any], h: dict[str, Any]) -> None:
-    kept = [c for c in h["hand"] if "keep" in c.get("keywords", [])]
-    h["discard"].extend(c for c in h["hand"] if "keep" not in c.get("keywords", []))
+def _end_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random | None = None) -> None:
+    rng = rng or random.Random(battle["id"] + str(battle["round"]) + h["id"])
+    for c in list(h["hand"]):  # what hurts (or helps) while it's held
+        held = (c.get("on") or {}).get("held")
+        if held and alive(h) and battle["status"] == "active":
+            _trigger(battle, rng, h, c, held)
+    keep_all = h.pop("_keep_all", False)
+    kept, gone = [], []
+    for c in h["hand"]:
+        c.pop("_discount", None)
+        kws = c.get("keywords", [])
+        if "volatile" in kws:
+            _fade(battle, rng, h, c)
+        elif keep_all or "keep" in kws or "charge" in kws:
+            if "charge" in kws:
+                _grow_charge(c, battle)
+            kept.append(c)
+        else:
+            gone.append(c)
+    h["discard"].extend(gone)
     h["hand"] = kept
     _tick(battle, h, st.end_of_turn(h["statuses"], _defs(battle)))
+
+
+def _grow_charge(c: dict[str, Any], battle: dict[str, Any]) -> None:
+    step = max(1, round(blk.CHARGE_STEP * cat.power(int(battle.get("level", 1)))))
+    for e in c["effects"]:
+        if e["do"] == "damage" and "amount" in e:
+            e["amount"] = int(e["amount"]) + step
+            c["charged"] = int(c.get("charged", 0)) + step
+            break
+
+
+def _fade(battle: dict[str, Any], rng: random.Random, h: dict[str, Any], c: dict[str, Any]) -> None:
+    """A card leaves the fight (Fade, Volatile): its 'when it Fades' effects happen."""
+    if c.get("type") != "junk":
+        h["faded"].append(c)
+    _log(battle, "faded", actor=h["name"], card=c["name"])
+    fx = (c.get("on") or {}).get("fade")
+    if fx and battle["status"] == "active":
+        _trigger(battle, rng, h, c, fx)
+
+
+def _trigger(battle: dict[str, Any], rng: random.Random, h: dict[str, Any], c: dict[str, Any], effects: list[dict[str, Any]]) -> None:
+    """Effects that happen by themselves (a trigger, or next turn's): harm goes to a random
+    foe this hero can reach, everything else to the hero."""
+    for e in effects:
+        if battle["status"] != "active" or not alive(h):
+            return
+        if e["do"] == "action_loss":
+            h["actions"] = max(0, h["actions"] - int(e.get("n", 1)))
+            continue
+        harmful = (e["do"] in ("damage", "status") or e["do"] in blk.ON_FOE) and not e.get("self")
+        pseudo = {"name": c.get("name", ""), "uid": c.get("uid", ""), "keywords": [], "effects": [e],
+                  "target": "foe" if harmful else "self", "type": "gambit", "cost": 0}  # fmt: skip
+        tid = None
+        if harmful:
+            aims = targets_for(battle, h, {**pseudo, "keywords": ["reach"]})
+            if not aims:
+                continue
+            tid = rng.choice(aims)
+        if c.get("name"):
+            _log(battle, "trigger", actor=h["name"], card=c["name"])
+        _resolve(battle, rng, h, pseudo, [e], tid)
 
 
 def _foe_phase(battle: dict[str, Any], rng: random.Random) -> None:
@@ -542,7 +618,7 @@ def _act(
         return
     if kind == "junk":
         for _ in range(int(move.get("n", 1))):
-            target["discard"].append(cat.junk(move["card"]))
+            target["discard"].append(cat.junk(move["card"], int(battle.get("level", 1))))
         if move.get("status"):
             st.add(target["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
         _log(
@@ -576,12 +652,13 @@ def _hit(
     attack: bool = True,
     label: str | None = None,
     card: str | None = None,
+    pierce: bool = False,
 ) -> int:
-    """Damage through Guard, then Ward, then HP. Returns HP lost."""
+    """Damage through Guard (unless it pierces), then Ward, then HP. Returns HP lost."""
     if attack:
         amount = st.attack_damage(amount, src["statuses"], tgt["statuses"], _defs(battle))
     amount = min(amount, HIT_CAP * tgt["max_hp"])
-    soaked = min(tgt["guard"], amount)
+    soaked = 0 if pierce else min(tgt["guard"], amount)
     tgt["guard"] -= soaked
     rest = amount - soaked
     warded = min(tgt["ward"], rest)
@@ -716,6 +793,13 @@ def can_pay(h: dict[str, Any], card: dict[str, Any]) -> bool:
     return ok
 
 
+def cost_of(h: dict[str, Any], card: dict[str, Any]) -> int:
+    """What this card costs right now: X cards take every Action left; discounts apply."""
+    if card.get("x"):
+        return max(1, h["actions"])
+    return max(0, int(card["cost"]) - int(card.get("_discount", 0)))
+
+
 def playable(
     battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any]
 ) -> tuple[bool, str]:
@@ -723,8 +807,13 @@ def playable(
         return False, "The fight is over"
     if h["ready"]:
         return False, "You've ended your turn"
-    if card["cost"] > h["actions"]:
-        return False, f"Needs {card['cost']} Action{'s' if card['cost'] != 1 else ''}"
+    if "unplayable" in card.get("keywords", []):
+        return False, "Can't be played"
+    cost = cost_of(h, card)
+    if cost > h["actions"]:
+        return False, f"Needs {cost} Action{'s' if cost != 1 else ''}"
+    if card.get("hp_cost") and h["hp"] <= int(card["hp_cost"]):
+        return False, "Not enough HP to pay for it"
     if card.get("spend") and not can_pay(h, card) and not card.get("fallback"):
         return False, "Nothing left to power it; rest to recover"
     return True, ""
@@ -780,25 +869,74 @@ def play_card(
         else:
             effects = card["fallback"] or []
             spent = "weakened: nothing left to power it"
-    h["actions"] -= card["cost"]
+    paid = cost_of(h, card)
+    x = paid if card.get("x") else 1
+    h["actions"] -= paid
     h["hand"] = [c for c in h["hand"] if c["uid"] != uid]
+    card.pop("_discount", None)
     entry = _log(
         battle,
         "card",
         actor=h["name"],
         card=card["name"],
-        cost=card["cost"],
+        cost=paid,
         spent=spent,
         target=get(battle, target_id)["name"] if target_id else None,
         target_id=target_id,
     )
-    _resolve(battle, rng, h, card, effects, target_id)
-    if "fade" in card.get("keywords", []) or card["type"] == "junk":
-        if card["type"] != "junk":
-            h["faded"].append(card)
+    if card.get("hp_cost"):
+        _lose(battle, h, int(card["hp_cost"]), "price")
+    if battle["status"] == "active" and alive(h):
+        _resolve(battle, rng, h, card, _times(effects, x) if x != 1 else effects, target_id)
+    h["played_turn"] = int(h.get("played_turn", 0)) + 1
+    h["last_card"] = copy.deepcopy(card)
+    _after_play(battle, rng, h, card)
+    return entry
+
+
+def _times(effects: list[dict[str, Any]], x: int) -> list[dict[str, Any]]:
+    """An X card's effects with every number multiplied by X."""
+    out = []
+    for e in effects:
+        e = dict(e)
+        for k in ("amount", "stacks", "n"):
+            if k in e and e["do"] != "action":
+                e[k] = int(e[k]) * x
+        out.append(e)
+    return out
+
+
+def _after_play(battle: dict[str, Any], rng: random.Random, h: dict[str, Any], card: dict[str, Any]) -> None:
+    """Where a played card goes: Faded, back on top of the deck (Recycle) or the discard
+    pile; an Echo leaves a half-strength copy for next turn."""
+    kws = card.get("keywords", [])
+    if card.get("charged"):  # a Charge card starts over once it's played
+        for e in card["effects"]:
+            if e["do"] == "damage" and "amount" in e:
+                e["amount"] = max(1, int(e["amount"]) - int(card["charged"]))
+                break
+        card["charged"] = 0
+    if "fade" in kws or card["type"] == "junk":
+        _fade(battle, rng, h, card)
+    elif "recycle" in kws:
+        h["draw"].insert(0, card)
     else:
         h["discard"].append(card)
-    return entry
+    if "echo" in kws and card["type"] != "junk":
+        h.setdefault("next_hand", []).append(_echo(card))
+
+
+def _echo(card: dict[str, Any]) -> dict[str, Any]:
+    c = cat.copy_card(card)
+    for e in c["effects"]:
+        for k in ("amount", "stacks"):
+            if k in e:
+                e[k] = max(1, int(e[k]) // 2)
+    c["keywords"] = [k for k in c["keywords"] if k not in ("echo", "recycle", "keep")] + ["fade"]
+    c["spend"], c["fallback"] = None, None
+    c["name"] = f"{card['name']} (echo)"
+    c["key"] = f"echo:{card.get('key', '')}"
+    return c
 
 
 def _aimed(
@@ -824,6 +962,58 @@ def _aimed(
     return []
 
 
+def _holds(battle: dict[str, Any], h: dict[str, Any], e: dict[str, Any], f: dict[str, Any] | None) -> bool:
+    """Whether an effect's condition (``if``) holds, for this target."""
+    c = e.get("if")
+    if not c:
+        return True
+    if c == "first":
+        return int(h.get("played_turn", 0)) == 0
+    if c == "third":
+        return int(h.get("played_turn", 0)) >= 2
+    if c == "wounded":
+        return h["hp"] * 2 < h["max_hp"]
+    if c == "hand_empty":
+        return not h["hand"]
+    if c == "guarded":
+        return h["guard"] > 0
+    if f is None or f["side"] != "foe":
+        return False
+    if c == "foe_has":
+        return f["statuses"].get(e.get("if_status", ""), 0) > 0
+    if c == "foe_attacking":
+        return (f.get("intent") or {}).get("kind") in ("attack", "area")
+    if c == "foe_unguarded":
+        return f["guard"] <= 0
+    return False
+
+
+def _scaled(battle: dict[str, Any], h: dict[str, Any], e: dict[str, Any], f: dict[str, Any] | None) -> int:
+    """An effect's number with its ``scale`` added (+per for each of something)."""
+    base = int(e.get("amount", 0))
+    sc = e.get("scale")
+    if not sc:
+        return base
+    of, per = sc.get("of"), int(sc.get("per", 1))
+    if of == "guard":
+        n = h["guard"]
+    elif of == "foe_status":
+        n = (f or {}).get("statuses", {}).get(sc.get("status", ""), 0)
+    elif of == "played":
+        n = int(h.get("played_turn", 0))
+    elif of == "hand":
+        n = len(h["hand"])
+    elif of == "missing":
+        n = (h["max_hp"] - h["hp"]) * 10 // max(1, h["max_hp"])
+    elif of == "faded":
+        n = len(h["faded"])
+    elif of == "foes":
+        n = len(foes(battle))
+    else:
+        n = 0
+    return base + per * n
+
+
 def _resolve(
     battle: dict[str, Any],
     rng: random.Random,
@@ -834,75 +1024,195 @@ def _resolve(
 ) -> None:
     kws = card.get("keywords", [])
     aimed = _aimed(battle, h, card, target_id)
+    main = next((x for x in aimed if x["side"] == "foe"), None)
+    defs = _defs(battle)
     for e in effects:
         do = e["do"]
         if do == "damage":
             for f in [x for x in aimed if alive(x)]:
+                if not _holds(battle, h, e, f):
+                    continue
+                lost = 0
                 for _ in range(int(e.get("hits", 1))):
-                    amount = (
-                        _roll(rng, e["dice"]) if e.get("dice") else int(e["amount"])
-                    )
+                    amount = _roll(rng, e["dice"]) if e.get("dice") else _scaled(battle, h, e, f)
                     if "followup" in kws and f["id"] in battle["setups"]:
                         amount = int(amount * 1.5)
                     if alive(f):
-                        _hit(battle, h, f, amount, attack=True, card=card["name"])
-        elif do == "guard":
+                        lost += _hit(battle, h, f, amount, attack=True, card=card["name"], pierce="pierce" in kws)
+                if "drain" in kws and lost and alive(h):
+                    healed = min(lost // 2, h["max_hp"] - h["hp"])
+                    if healed:
+                        h["hp"] += healed
+                        _log(battle, "heal", actor=h["name"], target=h["name"], amount=healed)
+            continue
+        if do in blk.ON_FOE:
+            for f in [x for x in aimed if alive(x) and x["side"] == "foe"]:
+                if _holds(battle, h, e, f):
+                    _foe_block(battle, h, f, e)
+            if battle["status"] != "active":
+                return
+            continue
+        if not _holds(battle, h, e, main):
+            continue
+        if do == "guard":
             for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
-                f["guard"] = min(f["guard"] + int(e["amount"]), DEFENSE_CAP * f["max_hp"])
-                _log(
-                    battle,
-                    "guard",
-                    actor=h["name"],
-                    target=f["name"],
-                    amount=int(e["amount"]),
-                )
+                amount = _scaled(battle, h, e, main)
+                f["guard"] = min(f["guard"] + amount, DEFENSE_CAP * f["max_hp"])
+                _log(battle, "guard", actor=h["name"], target=f["name"], amount=amount)
         elif do == "ward":
-            for f in aimed:
-                f["ward"] = min(f["ward"] + int(e["amount"]), DEFENSE_CAP * f["max_hp"])
-                _log(
-                    battle,
-                    "ward",
-                    actor=h["name"],
-                    target=f["name"],
-                    amount=int(e["amount"]),
-                )
+            for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
+                amount = _scaled(battle, h, e, main)
+                f["ward"] = min(f["ward"] + amount, DEFENSE_CAP * f["max_hp"])
+                _log(battle, "ward", actor=h["name"], target=f["name"], amount=amount)
         elif do == "heal":
-            for f in aimed:
-                healed = min(int(e["amount"]), f["max_hp"] - f["hp"])
+            for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
+                healed = min(_scaled(battle, h, e, main), f["max_hp"] - f["hp"])
                 f["hp"] += healed
                 _log(battle, "heal", actor=h["name"], target=f["name"], amount=healed)
         elif do == "status":
             for f in [x for x in aimed if alive(x)]:
-                st.add(f["statuses"], e["status"], int(e.get("stacks", 1)), _defs(battle))
-                _log(
-                    battle,
-                    "status",
-                    actor=h["name"],
-                    target=f["name"],
-                    status=e["status"],
-                )
+                st.add(f["statuses"], e["status"], int(e.get("stacks", 1)), defs)
+                _log(battle, "status", actor=h["name"], target=f["name"], status=e["status"])
         elif do == "might":
             st.add(h["statuses"], "might", int(e["amount"]))
         elif do == "cleanse":
             for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
-                gone = st.cleanse(f["statuses"], e.get("tag", "debuff"), _defs(battle))
+                gone = st.cleanse(f["statuses"], e.get("tag", "debuff"), defs)
                 if gone:
                     _log(battle, "cleanse", actor=h["name"], target=f["name"], gone=gone)
         elif do == "draw":
             n = min(int(e.get("n", 1)), MAX_GAINED_DRAWS - h["gained"]["draw"])
             h["gained"]["draw"] += max(0, n)
-            _draw(h, max(0, n), rng)
+            _draw(h, max(0, n), rng, battle)
         elif do == "action":
             n = min(int(e.get("n", 1)), MAX_GAINED_ACTIONS - h["gained"]["action"])
             h["gained"]["action"] += max(0, n)
             h["actions"] += max(0, n)
-        if battle["status"] != "active":
+        elif do == "action_loss":
+            h["actions"] = max(0, h["actions"] - int(e.get("n", 1)))
+        else:
+            _self_block(battle, rng, h, e)
+        if battle["status"] != "active" or not alive(h):
             return
     if "setup" in kws and target_id and card["target"] in ("foe", "row"):
         battle["setups"].append(target_id)
     if "taunt" in kws:
         st.add(h["statuses"], "taunting")
         retarget_taunts(battle, h)
+
+
+def _foe_block(battle: dict[str, Any], h: dict[str, Any], f: dict[str, Any], e: dict[str, Any]) -> None:
+    """detonate, multiply, spread, strip_guard, shove: things done to a foe."""
+    do = e["do"]
+    s = e.get("status", "")
+    defs = _defs(battle)
+    if do == "detonate":
+        n = int(f["statuses"].pop(s, 0))
+        if n:
+            _log(battle, "detonate", actor=h["name"], target=f["name"], status=s, stacks=n)
+            _hit(battle, h, f, n * int(e.get("per", 1)), attack=False, card="", pierce=True)
+    elif do == "multiply":
+        n = int(f["statuses"].get(s, 0))
+        if n:
+            st.add(f["statuses"], s, n * (int(e.get("times", 2)) - 1), defs)
+            _log(battle, "status", actor=h["name"], target=f["name"], status=s)
+    elif do == "spread":
+        n = int(f["statuses"].get(s, 0))
+        for other in foes(battle):
+            if other is not f and n:
+                st.add(other["statuses"], s, n, defs)
+                _log(battle, "status", actor=h["name"], target=other["name"], status=s)
+    elif do == "strip_guard":
+        if f["guard"]:
+            _log(battle, "strip", actor=h["name"], target=f["name"], amount=f["guard"])
+        f["guard"] = 0
+    elif do == "shove":
+        f["row"] = "back" if f["row"] == "front" else "front"
+        _log(battle, "shove", actor=h["name"], target=f["name"], row=f["row"])
+
+
+def _self_block(battle: dict[str, Any], rng: random.Random, h: dict[str, Any], e: dict[str, Any]) -> None:
+    """The library's effects that work on the hero's own cards, HP and next turn."""
+    do = e["do"]
+    n = int(e.get("n", 1))
+    if do == "lose_hp":
+        _lose(battle, h, _scaled(battle, h, e, None), "price")
+    elif do == "discard":
+        for _ in range(n):
+            if not h["hand"]:
+                break
+            c = h["hand"].pop(rng.randrange(len(h["hand"])))
+            c.pop("_discount", None)
+            h["discard"].append(c)
+            _log(battle, "discard", actor=h["name"], card=c["name"])
+            on = (c.get("on") or {}).get("discard")
+            if on:
+                _trigger(battle, rng, h, c, on)
+            if "sly" in c.get("keywords", []) and battle["status"] == "active":
+                _sly(battle, rng, h, c)
+    elif do == "create":
+        for _ in range(n):
+            t = blk.token(e.get("card", "spark"), int(h.get("level", 1)))
+            to = e.get("to", "hand")
+            if to == "hand" and len(h["hand"]) < MAX_HAND:
+                h["hand"].append(t)
+            elif to == "draw":
+                h["draw"].insert(rng.randint(0, len(h["draw"])), t)
+            else:
+                h["discard"].append(t)
+        _log(battle, "create", actor=h["name"], card=blk.TOKENS.get(e.get("card", "spark"), {}).get("name", ""), n=n)
+    elif do == "retrieve":
+        best = sorted((c for c in h["discard"] if c["type"] != "junk"), key=lambda c: (-int(c["cost"]), c["uid"]))
+        for c in best[:n]:
+            if len(h["hand"]) >= MAX_HAND:
+                break
+            h["discard"].remove(c)
+            h["hand"].append(c)
+    elif do == "scry":
+        top, h["draw"] = h["draw"][:n], h["draw"][n:]
+        junk = [c for c in top if c["type"] == "junk"]
+        h["discard"].extend(junk)
+        h["draw"] = [c for c in top if c["type"] != "junk"] + h["draw"]
+        if junk:
+            _log(battle, "scry", actor=h["name"], gone=[c["name"] for c in junk])
+    elif do == "cost_down":
+        options = [c for c in h["hand"] if not c.get("x") and cost_of(h, c) > 0]
+        if options:
+            c = rng.choice(options)
+            c["_discount"] = int(c.get("_discount", 0)) + n
+    elif do == "next_turn":
+        h.setdefault("next", []).extend(copy.deepcopy(e.get("effects") or []))
+    elif do == "replay":
+        last = h.get("last_card")
+        if last and last["type"] != "junk" and len(h["hand"]) < MAX_HAND:
+            c = cat.copy_card(last)
+            c["cost"], c["x"], c["hp_cost"] = 0, False, 0
+            c["spend"], c["fallback"] = None, None
+            c["keywords"] = [k for k in c["keywords"] if k not in ("echo", "recycle", "keep", "charge")] + ["fade"]
+            h["hand"].append(c)
+    elif do == "fade_junk":
+        for c in [c for c in h["hand"] if c["type"] == "junk"]:
+            h["hand"].remove(c)
+            _fade(battle, rng, h, c)
+    elif do == "add_junk":
+        for _ in range(n):
+            h["discard"].append(cat.junk(e.get("card", "wound"), int(h.get("level", 1))))
+    elif do == "keep_hand":
+        h["_keep_all"] = True
+
+
+def _sly(battle: dict[str, Any], rng: random.Random, h: dict[str, Any], c: dict[str, Any]) -> None:
+    """A Sly card discarded by another card plays itself, free, at a foe it can reach."""
+    aims = targets_for(battle, h, c)
+    tid = None
+    if c["target"] in ("foe", "row"):
+        if not aims:
+            return
+        tid = rng.choice(aims)
+    elif c["target"] == "ally":
+        tid = h["id"]
+    _log(battle, "sly", actor=h["name"], card=c["name"])
+    _resolve(battle, rng, h, c, c["effects"] if not c.get("spend") else (c.get("fallback") or []), tid)
 
 
 def _roll(rng: random.Random, expr: str) -> int:
@@ -1094,6 +1404,7 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
                             "why": why,
                             "targets": targets_for(battle, f, c),
                             "powered": can_pay(f, c),
+                            "cost_now": cost_of(f, c),
                         }
                     )
                 v["resources"] = f["resources"]

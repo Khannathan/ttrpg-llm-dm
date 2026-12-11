@@ -11,14 +11,13 @@ the party's own HP, so a level 10 fight is as long and as dangerous as a level 1
 
 from __future__ import annotations
 
-from app.rules import rulebook as _rb
-
 import random
 from typing import Any
 
 from app.play import tactics as tac
 from app.play.cards.catalog import power
 from app.rules import levels as lv
+from app.rules import rulebook as _rb
 
 # At level 1, against heroes with about 40 HP.
 FOE_STATS: dict[str, dict[str, int]] = _rb.Tuned("foes.", {

@@ -17,9 +17,9 @@ from typing import Any
 
 from app.play.cards import catalog as cat
 from app.play.cards import engine as eng
+from app.play.cards import feats, gear
 from app.rules import abilities as abl
 from app.rules.character import CARD_HP_SCALE, hp_scale
-from app.play.cards import feats, gear
 from app.rules.items import TRINKETS, equipped, offhand
 
 HP_SCALE = CARD_HP_SCALE

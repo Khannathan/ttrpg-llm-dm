@@ -27,13 +27,13 @@ spend     {"kind": "spell" | "technique", "tier": n, "id": ability id}: also cos
 
 from __future__ import annotations
 
-from app.play.cards import statuses as _st
-from app.rules import rulebook as _rb
-
 import uuid
 from typing import Any
 
+from app.play.cards import blocks as _bl
+from app.play.cards import statuses as _st
 from app.rules import levels as lv
+from app.rules import rulebook as _rb
 
 CARD_TYPES = ("attack", "guard", "spell", "technique", "gambit", "junk")
 TARGETS = ("foe", "row", "all_foes", "self", "ally", "all_allies", "none")
@@ -48,6 +48,7 @@ KEYWORDS: dict[str, str] = {
     "risky": "Rolls dice for its effect instead of a fixed number.",
     "taunt": "Foes attack you this round.",
 }
+KEYWORDS.update(_bl.KEYWORDS)  # the mechanic library's (blocks.py)
 
 # ---- the value curve ---------------------------------------------------------------
 
@@ -99,37 +100,57 @@ def _avg(expr: str) -> float:
     return average(expr)
 
 
+def _effect_value(e: dict[str, Any], target: str, level: int) -> tuple[float, float]:
+    """(value, damage) of one effect, before its condition."""
+    do = e["do"]
+    if do == "damage":
+        amount = _avg(e["dice"]) if e.get("dice") else float(e.get("amount", 0))
+        amount = (amount + _bl.scale_value(e, level)) * int(e.get("hits", 1))
+        return amount * (_rb.num("cards.area_factor") if target in ("row", "all_foes") else 1.0), amount
+    if do in ("guard", "ward", "heal"):
+        amount = (float(e.get("amount", 0)) + _bl.scale_value(e, level)) * PRICE[do]
+        return amount * (_rb.num("cards.allies_factor") if target == "all_allies" else 1.0), 0.0
+    if do == "status":
+        each = float(e.get("price") or STATUS_PRICE.get(e["status"], 2.0)) * int(e.get("stacks", 1))
+        on_foes = target in ("row", "all_foes")
+        return each * (_rb.num("cards.area_factor") if on_foes else 1.0), 0.0
+    if do == "might":
+        return float(e.get("amount", 0)) * PRICE["might"], 0.0
+    if do == "cleanse":
+        return PRICE["cleanse"], 0.0
+    if do in ("draw", "action"):
+        return int(e.get("n", 1)) * PRICE[do] * power(level), 0.0
+    if do in _bl.NEW_EFFECTS:
+        v = _bl.new_effect_value(e, level, value)
+        if do in _bl.ON_FOE and target in ("row", "all_foes"):
+            v *= _rb.num("cards.area_factor")
+        return v, 0.0
+    return 0.0, 0.0
+
+
 def value(card: dict[str, Any], level: int = 1) -> float:
     """What a card is worth on the curve (its effects, keywords and reach), less any value
-    its source pays for (``paid``: heavier armor buys sturdier Brace cards)."""
+    its source pays for (``paid``: heavier armor buys sturdier Brace cards).
+
+    Effects behind a condition (``if``) count for the share of the time it holds; an X-cost
+    card is priced for X = 1 (it scales with the Actions spent on it)."""
     target = card.get("target", "foe")
     total = 0.0
     damage = 0.0
     for e in card.get("effects", []):
-        do = e["do"]
-        if do == "damage":
-            amount = _avg(e["dice"]) if e.get("dice") else float(e.get("amount", 0))
-            amount *= int(e.get("hits", 1))
-            damage += amount
-            total += amount * (_rb.num("cards.area_factor") if target in ("row", "all_foes") else 1.0)
-        elif do in ("guard", "ward", "heal"):
-            amount = float(e.get("amount", 0)) * PRICE[do]
-            total += amount * (_rb.num("cards.allies_factor") if target == "all_allies" else 1.0)
-        elif do == "status":
-            each = float(e.get("price") or STATUS_PRICE.get(e["status"], 2.0)) * int(e.get("stacks", 1))
-            total += each * (_rb.num("cards.area_factor") if target in ("row", "all_foes") else 1.0)
-        elif do == "might":
-            total += float(e.get("amount", 0)) * PRICE["might"]
-        elif do == "cleanse":
-            total += PRICE["cleanse"]
-        elif do in ("draw", "action"):
-            total += int(e.get("n", 1)) * PRICE[do] * power(level)
+        v, d = _effect_value(e, target, level)
+        share = _bl.condition_share(e)
+        total += v * share
+        damage += d * share
     kws = card.get("keywords", [])
     total += sum(KEYWORD_PRICE.get(k, 0.0) for k in kws)
     if "followup" in kws:
         total += FOLLOWUP_PRICE * damage
+    total += _bl.card_extras_value(card, level, total, damage, value)
     if "fade" in kws:
         total *= FADE_DISCOUNT
+    if "volatile" in kws:
+        total *= _bl.VOLATILE_DISCOUNT
     return round(total - float(card.get("paid", 0)), 2)
 
 
@@ -142,7 +163,7 @@ def check(card: dict[str, Any], level: int = 1) -> list[str]:
         problems.append(f"unknown target {card.get('target')!r}")
     if card.get("type") == "junk":
         return problems
-    cost = int(card.get("cost", 1))
+    cost = 1 if card.get("x") else int(card.get("cost", 1))
     if not 0 <= cost <= 3:
         problems.append("cost must be 0 to 3")
         return problems
@@ -166,6 +187,7 @@ def check(card: dict[str, Any], level: int = 1) -> list[str]:
             and int(card.get("tier", 0)) < 2
         ):
             problems.append("stunning needs tier 2 or more")
+    problems += _bl.problems(card)
     gains = sum(
         int(e.get("n", 1)) for e in card.get("effects", []) if e["do"] == "action"
     )
@@ -663,21 +685,9 @@ _EFFECT_KEYS = {
 }  # fmt: skip
 
 
-def junk(key: str) -> dict[str, Any]:
-    """Cards foes force into a hero's deck for one fight."""
-    if key == "tangle":
-        return card(
-            "junk:tangle",
-            "Tangle",
-            "junk",
-            1,
-            "none",
-            [],
-            ["fade"],
-            flavour="Webbing, netting or roots. Spend an Action to tear free.",
-            source="foe",
-        )
-    raise ValueError(key)
+def junk(key: str, level: int = 1) -> dict[str, Any]:
+    """Cards foes (or a dark bargain) force into a hero's deck for one fight (blocks.JUNK)."""
+    return _bl.junk(key, level)
 
 
 def starter_deck(
@@ -715,7 +725,7 @@ def starter_deck(
 
 KEYWORD_NAMES = {
     "reach": "Reach", "fade": "Fade", "keep": "Keep", "opening": "Opening", "setup": "Set-up",
-    "followup": "Follow-up", "risky": "Risky", "taunt": "Taunt",
+    "followup": "Follow-up", "risky": "Risky", "taunt": "Taunt", **_bl.KEYWORD_NAMES,
 }  # fmt: skip
 STATUS_WORDS = {
     "poisoned": "Poison",
@@ -735,7 +745,20 @@ TARGET_WORDS = {
 
 
 def _effect_text(e: dict[str, Any], target: str) -> str:
+    """One effect in words, with its condition ('If the foe has Poison, ...') and scaling."""
+    text = _plain_effect_text(e, target)
+    if text and e.get("scale") and e["do"] in ("damage", "guard", "ward", "heal"):
+        text = text[:-1] + _bl.scale_text(e) + "."
+    cond = _bl.condition_text(e)
+    if text and cond:
+        text = f"{cond}: {text[0].lower()}{text[1:]}"
+    return text
+
+
+def _plain_effect_text(e: dict[str, Any], target: str) -> str:
     do = e["do"]
+    if do in _bl.NEW_EFFECTS or do == "action_loss":
+        return _bl.new_effect_text(e, target, _effect_text)
     where = TARGET_WORDS.get(target, "")
     if do == "damage":
         n = e.get("dice") or e.get("amount", 0)
@@ -753,7 +776,7 @@ def _effect_text(e: dict[str, Any], target: str) -> str:
         name = e.get("label") or STATUS_WORDS.get(e["status"], e["status"].title())
         once = e["status"] in ("prone", "stunned") or (e.get("label") and int(e.get("stacks", 1)) == 1)
         stacks = "" if once else f" {e['stacks']}"
-        return f"Apply {name}{stacks}."
+        return f"You become {name}{stacks}." if e.get("self") else f"Apply {name}{stacks}."
     if do == "might":
         return f"Gain Might {e['amount']}."
     if do == "cleanse":
@@ -770,9 +793,17 @@ def _effect_text(e: dict[str, Any], target: str) -> str:
 
 def card_text(c: dict[str, Any]) -> str:
     """A card's rules in words: 'Deal 9 damage. Apply Burning 2. Reach.'"""
-    parts = [t for t in (_effect_text(e, c.get("target", "foe")) for e in c.get("effects", [])) if t]
+    parts = []
+    if c.get("x"):
+        parts.append("Spends all your Actions (X); its numbers are multiplied by X.")
+    if c.get("hp_cost"):
+        parts.append(f"Costs {c['hp_cost']} HP to play.")
+    parts += [t for t in (_effect_text(e, c.get("target", "foe")) for e in c.get("effects", [])) if t]
+    parts += [t + ("" if t.endswith(".") else ".") for t in _bl.trigger_text(c, _effect_text)]
     if c.get("type") == "junk":
-        parts.append("Does nothing; play it to get rid of it.")
+        t = _bl.junk_text(c)
+        if t:
+            parts.append(t)
     kws = [KEYWORD_NAMES[k] for k in c.get("keywords", []) if k in KEYWORD_NAMES]
     if kws:
         parts.append(". ".join(kws) + ".")

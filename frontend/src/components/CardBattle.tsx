@@ -1,4 +1,5 @@
 import { AsciiArt } from "./Art";
+import { CardCost } from "../cardCost";
 import { useEffect, useState } from "react";
 import type { CardFighter, CardFightState, CardMoveKind, CompanionOrder, GameCard, HandCard } from "../api";
 import { ResourceLine } from "./Powers";
@@ -160,9 +161,7 @@ export function CardBattle({
                   title={c.playable ? undefined : c.why}
                   onClick={() => pick(c)}
                 >
-                  <span className="card-cost" title={`${c.cost} Action${c.cost === 1 ? "" : "s"}`}>
-                    {c.cost}
-                  </span>
+                  <CardCost c={c} now={c.cost_now} />
                   <span className="card-name">{c.name}</span>
                   <AsciiArt rows={c.art} />
                   <span className="card-type">
