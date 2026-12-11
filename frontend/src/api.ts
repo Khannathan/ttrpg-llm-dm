@@ -1034,6 +1034,8 @@ export interface HandCard extends GameCard {
   why: string;
   targets: string[];
   powered: boolean;
+  /** What it costs right now (discounts; an X card takes every Action left). */
+  cost_now?: number;
 }
 
 export interface CardFighter {
@@ -1301,6 +1303,10 @@ export interface GameCard {
   rarity?: Rarity;
   /** Its picture (rows of ASCII), null while it's being drawn; absent where views don't carry one. */
   art?: string[] | null;
+  /** An X card spends every Action left; its numbers are multiplied by X. */
+  x?: boolean;
+  /** HP paid to play it. */
+  hp_cost?: number;
 }
 
 export interface DeckView {

@@ -3400,6 +3400,19 @@ button.combatant[aria-pressed="true"] {
   color: var(--brass);
   font-weight: 700;
 }
+.card-cost.discounted { color: var(--r-uncommon, #5c9e4a); border-color: var(--r-uncommon, #5c9e4a); }
+.card-hp-cost {
+  position: absolute;
+  top: -0.6rem;
+  right: -0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 0.6rem;
+  background: var(--table);
+  border: 2px solid #b0413e;
+  color: #e07a74;
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
 .card-name {
   font-family: var(--serif);
   font-size: 1rem;
