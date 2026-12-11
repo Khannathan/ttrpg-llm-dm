@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from app.llm.structured import LLMService
 from app.rules.templates import apply_class_template, apply_race_template
 from app.storage.world_store import WorldStore
-from app.worldgen import batches, layout, scale, sites, territory
+from app.worldgen import batches, layout, rebuild, scale, sites, territory
 from app.worldgen import names as nm
 from app.worldgen import prompts, schemas
 from app.worldgen.hexmap import MapFeature, MapRegion, generate_map, initial_reveal
@@ -185,7 +185,12 @@ class WorldGenerator:
     def _regions_task(self, k: int, made: list[dict[str, Any]]) -> str:
         """A batch of regions: the code has already spread one spot per region over the
         continent (layout.py), and this batch's regions go in the next spots."""
-        where = layout.spots(len(made) + k, self._spot_seed())[len(made) :]
+        slots = rebuild.free_slots(self.store, made, k)
+        if slots is None:
+            where = layout.spots(len(made) + k, self._spot_seed())[len(made) :]
+        else:  # a rebuild: kept regions hold their old places (rebuild.py)
+            every = layout.spots(max(slots, default=0) + 1, self._spot_seed())
+            where = [every[i] for i in slots]
         line = lambda r: f"{r['name']} ({r.get('biome', '')}, danger {r.get('danger_level', '')})"  # noqa: E731
         return prompts.more(prompts.regions_task(self.settings, k) + layout.places_task(where), [line(x) for x in made])
 
@@ -195,7 +200,7 @@ class WorldGenerator:
         regions = self.state["regions"]["regions"]
         total = self.settings.counts["settlements" if kind == "towns" else "points"]
         slots = (sites.town_slots if kind == "towns" else sites.place_slots)(regions, total)
-        chunk = slots[len(made) : len(made) + k] or [r["name"] for r in regions][:k]
+        chunk = rebuild.remaining(slots, made)[:k] or [r["name"] for r in regions][:k]
         if kind == "towns":
             task = prompts.settlements_task(self.settings, k) + sites.where_task(chunk, self._rulers())
         else:
@@ -287,6 +292,7 @@ class WorldGenerator:
                     self._asker(key, LIST_SCHEMAS[key], prompts.brief(st, include=include)),
                     taken=self._taken(),
                 )
+                self._after_list(key)
                 await self._progress(key, "done")
                 await self._checkpoint(key)
 
@@ -314,6 +320,7 @@ class WorldGenerator:
                     self._asker("nature", POOLS[kind], context),
                     taken=self._taken(),
                 )
+                rebuild.relink(self.store, kind, st[kind][kind])
             nature.settle_pools(self.store, regions_now, {k: st[k][k] for k in POOLS}, self._spot_seed())
             await self._progress("nature", "done")
             await self._checkpoint("nature")
@@ -329,6 +336,7 @@ class WorldGenerator:
                     self._asker("statuses", schemas.StatusList, prompts.brief(st, include=("overview", "races", "classes"))),
                     taken=self._taken(),
                 )
+                rebuild.relink(self.store, "statuses", st["statuses"]["statuses"])
                 from app.worldgen import statuses as wst
 
                 wst.settle(self.store, st["statuses"])
@@ -400,6 +408,15 @@ class WorldGenerator:
             # party's first visit (app/worldgen/people.py).
             await self._progress("npcs", "running")
             st["npcs"] = await self._npcs()
+            if rebuild.to_touch(self.store):  # a rebuild: kept words that name something gone
+                await self._progress("npcs", "running", "touching up kept entries that name something made again")
+                await rebuild.touch_up(
+                    self.llm, self.store, s, prompts.brief(st, include=("overview", "races", "regions", "factions", "settlements"))
+                )
+                for key in list(st):
+                    fresh = self.store.get_meta(f"gen:{key}" if key != "npcs" else "gen:npcs:0")
+                    if fresh is not None:
+                        st[key] = fresh
             await self._progress("npcs", "done")
             await self._checkpoint("npcs")
 
@@ -411,7 +428,9 @@ class WorldGenerator:
             await self._progress("map", "running")
             if not self.store.get_meta(MAP_BUILT):
                 ids = self.assemble()
-                self.build_map(ids)
+                if not rebuild.restore_map(self.store, ids):  # a rebuild may keep the old map
+                    self.build_map(ids)
+                self.store.set_meta(MAP_BUILT, True)
             await self._progress("map", "done")
             await self._checkpoint("map")
 
@@ -432,6 +451,7 @@ class WorldGenerator:
 
             await self._progress("codex", "running")
             self.build_codex({})
+            rebuild.carry_over(self.store)
             await self._progress("codex", "done")
         except PausedForReview as paused:
             self.store.set_meta("status", "review")
@@ -450,6 +470,18 @@ class WorldGenerator:
         self.store.set_meta("error", None)
         self.store.set_meta("generation_seconds", round(time.time() - started, 1))
         self.store.log_event("world_created", {"seed": self.seed})
+
+    def _after_list(self, key: str) -> None:
+        """A rebuild (rebuild.py): kept regions back in their places, and kept things that
+        named something made again now name what took its place."""
+        st = self.state
+        if key == "regions" and self.store.get_meta(rebuild.SLOTS):
+            st["regions"] = {**st["regions"], "regions": rebuild.order_regions(self.store, st["regions"]["regions"])}
+            self.store.set_meta("gen:regions", st["regions"])
+        rebuild.relink(self.store, key, st[key][key])
+        for target, _ in rebuild.REFS.get(key, []):
+            if target in st and self.store.get_meta(f"gen:{target}") is not None:
+                st[target] = self.store.get_meta(f"gen:{target}")
 
     def _trim(self, key: str, data: dict[str, Any]) -> None:
         """Drop extras if the model made more than asked (fewer is accepted). Only fresh
@@ -488,12 +520,19 @@ class WorldGenerator:
                 capital = t.get("kind") == "city" and bool(ruler) and NameMatcher._norm(homes.get(ruler) or "") == NameMatcher._norm(t.get("region", ""))
                 told.append({**t, "kind": "capital city" if capital else t.get("kind", ""), "ruler": ruler if t.get("kind") == "city" else None})
                 counts.append(scale.townsfolk(t.get("kind", ""), capital, self.settings.npcs_per_settlement))
+            kept = self.store.get_meta(f"part:npcs:{i // batch}") or []
+            want = counts[0]
+            if kept:  # a rebuild keeps some of them: ask only for the rest
+                counts = [max(1, want - len(kept))] + counts[1:]
             data = await self._llm_step(
                 f"npcs:{i // batch}",
                 schemas.NPCList,
                 prompts.npcs_task(told, counts, races, factions, pool),
                 context,
             )
+            if kept:
+                data = rebuild.merge_people(self.store, data, want)
+                self.store.set_meta(f"gen:npcs:{i // batch}", data)
             # Remember which towns this batch was for, to repair bad settlement names.
             for npc in data["npcs"]:
                 npc["_batch_towns"] = [t["name"] for t in chunk]

@@ -206,6 +206,10 @@ function Things({
               Pick a {ONE[kind]} from the list to edit it. Every change is kept in its history, so you can undo it later. The codex
               follows your edits, except for entries you wrote yourself.
             </p>
+            <p className="muted">
+              Want to start over with only some of it? <a href={`#/rebuild/${worldId}`}>Rebuild this world</a>: keep the parts you choose
+              and have the rest made again, in a new world.
+            </p>
           </div>
         )}
       </section>

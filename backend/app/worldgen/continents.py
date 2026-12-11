@@ -81,7 +81,10 @@ def start(store: WorldStore, settings: WorldSettings) -> None:
         return
     ov = store.get_meta("overview") or {}
     rows = [{"index": 0, "name": ov.get("name", ""), "status": "ready"}]
-    rows += [{"index": i, "name": "", "status": "waiting"} for i in range(1, settings.continents)]
+    rows += [
+        {"index": i, "name": (store.get_meta(f"gen:c{i}:land") or {}).get("name", ""), "status": "waiting"}
+        for i in range(1, settings.continents)
+    ]  # a rebuilt world may already hold a kept continent's drafts (rebuild.py)
     store.set_world_meta("continents", rows)
 
 

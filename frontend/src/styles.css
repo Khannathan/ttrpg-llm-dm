@@ -4160,3 +4160,80 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .census .num { text-align: right; white-space: nowrap; }
 .census-totals tr.census-short td { color: var(--danger, #b5523b); }
 .census-regions th { font-weight: 600; border-bottom: 1px solid var(--line, #ccc); }
+
+/* ---- Rebuild a world: what to keep ---------------------------------------------------- */
+.keep-parts h3 {
+  font-family: var(--serif);
+  font-size: var(--t-md);
+  margin: 1.4rem 0 0.3rem;
+}
+.keep-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0 0;
+  display: grid;
+  gap: 0.2rem;
+}
+.keep-part {
+  border-top: 1px solid var(--line);
+  padding: 0.6rem 0;
+}
+.keep-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+.keep-head .choices {
+  margin-left: auto;
+}
+.keep-part .hint {
+  color: var(--ink-dim);
+  font-size: var(--t-sm);
+  margin: 0.3rem 0 0;
+}
+.keep-pick {
+  margin-top: 0.5rem;
+  padding-left: 0.8rem;
+  border-left: 2px solid var(--brass-dim);
+}
+.keep-pick-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  font-size: var(--t-sm);
+}
+.keep-entries {
+  list-style: none;
+  padding: 0;
+  margin: 0.3rem 0 0;
+  columns: 2 16rem;
+  column-gap: 1.5rem;
+}
+.keep-entries li {
+  break-inside: avoid;
+  padding-top: 0.3rem;
+}
+.keep-entries .check-row {
+  margin-top: 0;
+}
+.keep-guide {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+.keep-settings {
+  font-family: var(--serif);
+  font-size: var(--t-lg);
+  margin: 0.5rem 0 0;
+}
+.keep-notes {
+  margin: 0 0 1rem;
+  padding-left: 1.1rem;
+  color: var(--ink-dim);
+}
+.world-actions {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
