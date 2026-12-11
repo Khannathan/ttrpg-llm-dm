@@ -6,7 +6,8 @@ Small local models drift from the format now and then. Every structured request:
 2. pulls the JSON out of the reply even if the model wrapped it in prose or fences;
 3. validates it with Pydantic (which also clamps numbers into legal ranges);
 4. on failure, shows the model its own reply plus the error and asks again; a reply that
-   ran out of tokens is first salvaged if it can be, else asked for afresh.
+   ran out of tokens is first salvaged if it can be, else asked for afresh; one that ran
+   out while thinking (with a reasoning setting on) is asked again with thinking off.
 """
 
 from __future__ import annotations
@@ -40,6 +41,9 @@ Role = Literal["worldgen", "dm"]
 # Which job a call is for (see LLMSettings.thinking). Unset: "worldgen" for the world
 # model's calls, "play" for the DM model's.
 LLM_JOB: ContextVar[str | None] = ContextVar("llm_job", default=None)
+
+
+THINK_SHARE = 0.5  # a cut-off reply more than half thinking is retried with thinking off
 
 
 @contextmanager
@@ -600,10 +604,12 @@ class LMStudioService:
         schema_name: str = "response",
         on_delta: Any = None,
         shape: str | None = None,
+        reasoning: str | None = None,
     ) -> ChatReply:
         """One request: LM Studio's native chat when a reasoning setting is chosen
         (it's the endpoint that honours it), else the OpenAI-compatible one, which
-        constrains the answer to ``json_schema`` itself."""
+        constrains the answer to ``json_schema`` itself. ``reasoning`` overrides the
+        profile's for this one request (thinking turned off after it ate a reply)."""
         profile = self.profile(role)
         if job_of(role) != "art":
             self.last_used = time.time()
@@ -615,10 +621,14 @@ class LMStudioService:
                     messages=with_shape(messages, shape) if shape else messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    reasoning=profile.reasoning,
+                    reasoning=reasoning or profile.reasoning,
                     on_delta=on_delta,
                 )
             except ReasoningUnsupported as exc:
+                if reasoning and reasoning != profile.reasoning:
+                    # The model won't take the override: ask again with its own setting.
+                    return await self._chat(role, model_id, messages, temperature, max_tokens, json_schema,
+                                            schema_name, on_delta, shape)  # fmt: skip
                 log.warning(
                     "%s; using LM Studio's default reasoning for the %s model",
                     exc,
@@ -724,6 +734,12 @@ class LMStudioService:
                     return None
         return None
 
+    def _thought_too_long(self, role: Role, reply: ChatReply) -> bool:
+        """A reply cut off by its token limit with most of it spent thinking."""
+        if reply.finish_reason != "length" or not self._native(role) or self.profile(role).reasoning == "off":
+            return False
+        return len(reply.reasoning) > THINK_SHARE * (len(reply.reasoning) + len(reply.content))
+
     def _empty_hint(self, reply: ChatReply, profile: ModelProfile) -> str:
         if reply.finish_reason == "length":
             return (
@@ -757,6 +773,7 @@ class LMStudioService:
         max_tokens = profile.max_tokens
         problems: list[str] = []
         answers: list[str] = []  # every non-empty reply, for the last-resort pruning
+        think: str | None = None  # "off" once thinking has eaten a whole reply
         async with self.gate(role).use(profile.model):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
@@ -776,6 +793,7 @@ class LMStudioService:
                         schema.__name__,
                         on_delta=_relay(json_mode=True),
                         shape=shape,
+                        reasoning=think,
                     )
                 else:
                     reply = await self.client.chat(
@@ -786,7 +804,7 @@ class LMStudioService:
                         on_delta=_relay(json_mode=True),
                     )
                 if reply.endpoint == "native":
-                    mode = f"native, reasoning {profile.reasoning}"
+                    mode = f"native, reasoning {think or profile.reasoning}"
                 else:
                     mode = "schema" if use_format else "prompt"
                 self._log(
@@ -799,6 +817,9 @@ class LMStudioService:
                     max_tokens=max_tokens,
                 )
                 text = reply.content
+                if self._thought_too_long(role, reply):
+                    # Thinking took (nearly) the whole reply: the next try answers without it.
+                    think = "off"
                 if not _has_json(text) and _has_json(reply.reasoning):
                     log.info(
                         "%s: the answer came back in the reasoning field",
