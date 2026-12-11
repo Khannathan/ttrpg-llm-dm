@@ -1,0 +1,236 @@
+"""Class gimmicks: the signature mechanic each class's deck is built around.
+
+A gimmick is a small coded module (``Gimmick``): its state in a fight, the effects only its
+cards use (priced on the value curve and worded like any other block), its hooks into the
+round (start of turn, a card played, end of turn, the end of the heroes' phase, a foe
+falling), the widget the battle screen draws for it, its starter cards and recipes, and
+what carries over to the hero sheet after a fight (a Thrall's Bond, a Regalia's forge).
+
+A fighter's gimmick rides on it as ``h["gimmick"] = {"id": ..., "state": {...}}``; the
+hero sheet keeps its choice in ``sheet["gimmick"]`` and its growth in
+``sheet["gimmick_growth"][id]``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import random
+from typing import Any, Callable
+
+GROWTH_PER_RANK = 0.08  # Bond and forge levels: +8% a rank
+LEVELS_PER_RANK = 5  # growth is capped at one rank per 5 hero levels
+MAX_RANK = 10
+
+
+class Effect:
+    """One effect only a gimmick's cards use: its price (damage points at this level), its
+    words, and what it does in a fight."""
+
+    def __init__(self, price: Callable[[dict[str, Any], int], float], text: Callable[[dict[str, Any]], str],
+                 apply: Callable[..., None], on_foe: bool = False, damage: bool = False) -> None:  # fmt: skip
+        """``apply(battle, rng, h, e, aimed, card)``; ``on_foe``: aimed at foes (an area card
+        prices it higher); ``damage``: counts as the card's damage (Pierce, Drain, Follow-up)."""
+        self.price, self.text, self.apply, self.on_foe, self.damage = price, text, apply, on_foe, damage
+
+
+class Gimmick:
+    """The base: every hook does nothing. A gimmick module subclasses it and registers one."""
+
+    id = ""
+    name = ""
+    resource = ""  # the default word for its resource; a world's AI renames it
+    blurb = ""
+    widget = "counter"
+    roles: tuple[str, ...] = ()
+    lanes: dict[str, str] = {}
+    twists: dict[str, str] = {}
+    starters: tuple[str, ...] = ()  # recipe keys: the two cards every hero of it starts with
+    effects: dict[str, Effect] = {}
+    scales: dict[str, tuple[str, float]] = {}  # extra ``scale`` sources: words, expected count
+    recipes: list[dict[str, Any]] = []
+    grows = False  # keeps something on the hero sheet between fights
+
+    # ---- in a fight ----
+    def setup(self, battle: dict[str, Any], h: dict[str, Any], growth: dict[str, Any], rng: random.Random) -> None:
+        pass
+
+    def start_turn(self, battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -> None:
+        pass
+
+    def card_played(self, battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any], rng: random.Random) -> None:
+        pass
+
+    def end_turn(self, battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -> None:
+        pass
+
+    def phase_end(self, battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -> None:
+        """The heroes' phase is over, before the foes act."""
+
+    def foe_down(self, battle: dict[str, Any], h: dict[str, Any], foe: dict[str, Any]) -> None:
+        pass
+
+    def minion_down(self, battle: dict[str, Any], h: dict[str, Any], minion: dict[str, Any]) -> None:
+        """One of the hero's own minions (a thrall) fell."""
+
+    def count(self, battle: dict[str, Any], h: dict[str, Any], of: str) -> int:
+        """How many of one of this gimmick's ``scales`` the hero has now."""
+        return 0
+
+    def can_pay(self, h: dict[str, Any], card: dict[str, Any]) -> tuple[bool, str]:
+        return True, ""
+
+    def pay(self, battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any]) -> None:
+        pass
+
+    def card_value(self, card: dict[str, Any], level: int) -> float:
+        """Value a card's gimmick fields add (or cost: a Tribute price is negative)."""
+        return 0.0
+
+    def card_text(self, card: dict[str, Any]) -> list[str]:
+        return []
+
+    def view(self, battle: dict[str, Any], h: dict[str, Any]) -> dict[str, Any]:
+        return {}
+
+    def estimate(self, battle: dict[str, Any], h: dict[str, Any], e: dict[str, Any]) -> int:
+        """The damage one of this gimmick's damage effects would deal now (the card policy)."""
+        return int(e.get("amount", 0))
+
+    def score(self, battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any]) -> float:
+        """Extra worth the game's card policy sees in a card for this gimmick (companions)."""
+        return 0.0
+
+    # ---- between fights ----
+    def after_fight(self, sheet: dict[str, Any], h: dict[str, Any], battle: dict[str, Any]) -> list[str]:
+        return []
+
+    def describe_growth(self, sheet: dict[str, Any]) -> dict[str, Any] | None:
+        return None
+
+
+REGISTRY: dict[str, Gimmick] = {}
+EFFECTS: dict[str, Effect] = {}
+DAMAGE_LIKE: set[str] = set()
+SCALES: dict[str, tuple[str, float]] = {}
+
+
+def register(g: Gimmick) -> Gimmick:
+    REGISTRY[g.id] = g
+    for k, e in g.effects.items():
+        EFFECTS[k] = e
+        if e.damage:
+            DAMAGE_LIKE.add(k)
+    SCALES.update(g.scales)
+    return g
+
+
+def get(gid: str | None) -> Gimmick | None:
+    return REGISTRY.get(gid or "")
+
+
+def of_fighter(h: dict[str, Any]) -> Gimmick | None:
+    return get((h.get("gimmick") or {}).get("id"))
+
+
+def state(h: dict[str, Any]) -> dict[str, Any]:
+    return (h.get("gimmick") or {}).setdefault("state", {})
+
+
+def hook(name: str, battle: dict[str, Any], *args: Any) -> None:
+    """Run a hook for every party fighter with a gimmick (args after the hero)."""
+    from app.play.cards import engine as eng
+
+    for h in [f for f in battle["fighters"] if f["side"] == "party" and eng.alive(f)]:
+        g = of_fighter(h)
+        if g and battle["status"] == "active":
+            getattr(g, name)(battle, h, *args)
+
+
+# ---- growth that carries over ------------------------------------------------------------
+
+
+def rank_cap(level: int) -> int:
+    """The highest Bond or forge level a hero of this level may hold: one per 5 levels."""
+    return max(0, min(MAX_RANK, int(level) // LEVELS_PER_RANK))
+
+
+def rank_of(points: int, per: int, cap: int) -> int:
+    """Rank n needs ``per * n`` more points than rank n-1."""
+    rank, need = 0, per
+    while rank < cap and points >= need:
+        rank += 1
+        need += per * (rank + 1)
+    return rank
+
+
+def points_for(rank: int, per: int) -> int:
+    """Points to reach this rank."""
+    return sum(per * n for n in range(1, rank + 1))
+
+
+def growth(sheet: dict[str, Any], gid: str) -> dict[str, Any]:
+    return sheet.setdefault("gimmick_growth", {}).setdefault(gid, {})
+
+
+# ---- which gimmick a hero has ----------------------------------------------------------------
+
+
+def for_class(name: str) -> str:
+    """Until classes pick their own (stage 5): a gimmick picked by the class's name."""
+    ids = sorted(REGISTRY)
+    if not ids:
+        return ""
+    return ids[int(hashlib.sha1(name.strip().lower().encode()).hexdigest(), 16) % len(ids)]
+
+
+def of_sheet(sheet: dict[str, Any]) -> str:
+    """The hero's gimmick: their own choice, else their class's."""
+    gid = sheet.get("gimmick")
+    if gid == "none":
+        return ""
+    if gid in REGISTRY:
+        return gid
+    klass = sheet.get("class") or {}
+    if klass.get("gimmick") in REGISTRY:
+        return klass["gimmick"]
+    return for_class(str(klass.get("name") or ""))
+
+
+def class_picks(gid: str, seed: str) -> list[str]:
+    """The two class cards a new hero starts with (until class pools arrive): two common
+    recipes of their gimmick from two different lanes (an earner and a spender, say), picked
+    by the hero's id."""
+    g = get(gid)
+    if not g:
+        return []
+    pool = [r for r in g.recipes if r["rarity"] == "common" and r["key"] not in g.starters]
+    rng = random.Random(int(hashlib.sha1(seed.encode()).hexdigest()[:12], 16))
+    rng.shuffle(pool)
+    starter_lanes = {r.get("lane") for r in g.recipes if r["key"] in g.starters}
+    out: list[str] = []
+    lanes: set[str] = set()
+    for want_new in (True, False):
+        for r in pool:
+            if len(out) == 2:
+                return out
+            lane = r.get("lane") or ""
+            if r["key"] in out or (want_new and (lane in lanes or (lane and lane in starter_lanes and len(g.lanes) > 2))):
+                continue
+            out.append(r["key"])
+            lanes.add(lane)
+    return out
+
+
+def recipe(key: str) -> dict[str, Any] | None:
+    for g in REGISTRY.values():
+        for r in g.recipes:
+            if r["key"] == key:
+                return r
+    return None
+
+
+def all_recipes() -> list[dict[str, Any]]:
+    return [r for g in REGISTRY.values() for r in g.recipes]
+
+
+from app.play.cards.gimmicks import flow, reckoning, thrall, tribute  # noqa: E402,F401

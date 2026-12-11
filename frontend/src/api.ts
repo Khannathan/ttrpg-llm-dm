@@ -1072,6 +1072,41 @@ export interface CardFighter {
   focus_id?: string | null;
   plan?: { card: string; target: string | null }[];
   helper?: boolean;
+  /** Their class's deck gimmick and how it stands this fight. */
+  gimmick?: GimmickWidget & { id: string; name: string };
+  /** A bound servant: the id of the hero it serves. */
+  minion?: string;
+}
+
+/** What a gimmick shows in a fight (cards/gimmicks view()). */
+export type GimmickWidget =
+  | { kind: "counter"; label: string; value: number; max: number; note?: string }
+  | { kind: "minion"; label: string; name: string; hp: number; max_hp: number; rank: number; fallen: boolean }
+  | { kind: "foe_marks"; label: string; marks: { id: string; name: string; stacks: number; hp: number }[] };
+
+/** Growth a gimmick keeps between fights (a thrall's Bond, a Regalia's forge). */
+export interface GimmickGrowth {
+  label: string;
+  rank: number;
+  cap: number;
+  points: number;
+  next: number | null;
+  unit?: string;
+  text: string;
+  riders?: { id: string; text: string }[];
+  offer?: { id: string; text: string }[];
+}
+
+/** The hero's deck gimmick on the deck screen, and the ones they may switch to. */
+export interface GimmickInfo {
+  id: string | null;
+  name?: string;
+  resource?: string;
+  blurb?: string;
+  lanes?: Record<string, string>;
+  growth?: GimmickGrowth | null;
+  choices: { id: string; name: string; blurb: string }[];
+  chosen?: string | null;
 }
 
 /** A card fight as this player sees it. */
@@ -1325,6 +1360,7 @@ export interface DeckView {
   card_power: number;
   /** Statuses that stayed on the hero after a fight, until a rest. */
   lingering?: { name: string; until: "short" | "long"; checks: number; text: string }[];
+  gimmick?: GimmickInfo | null;
 }
 
 /** The playing hero's deck and where they may change it (card fights). */
@@ -1335,7 +1371,7 @@ export interface DeckInfo extends DeckView {
   gold: number;
 }
 
-export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage";
+export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage" | "gimmick" | "rider";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response;

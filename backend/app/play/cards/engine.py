@@ -26,6 +26,7 @@ from app.play import tactics as tac
 from app.play.cards import blocks as blk
 from app.play.cards import catalog as cat
 from app.play.cards import foes as foe_
+from app.play.cards import gimmicks as gm
 from app.play.cards import statuses as st
 from app.rules import abilities as abl
 
@@ -64,10 +65,15 @@ def hero(
     resources: dict[str, Any] | None = None,
     belt: list[dict[str, Any]] | None = None,
     passives: list[dict[str, Any]] | None = None,
+    gimmick: str | None = None,
+    growth: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A party fighter: a player's hero or a companion (``controlled="ai"``). ``passives``
-    come from their cape, ring, amulet and unique gear (see ``cards.gear``)."""
+    come from their cape, ring, amulet and unique gear (see ``cards.gear``); ``gimmick``
+    is their class's signature mechanic (``cards.gimmicks``), ``growth`` what it has built
+    up between fights."""
     return {
+        "gimmick": {"id": gimmick, "state": {}, "growth": copy.deepcopy(growth or {})} if gm.get(gimmick) else None,
         "id": uid,
         "name": name,
         "side": "party",
@@ -209,6 +215,10 @@ def start_battle(
             else:
                 continue
             _log(battle, "passive", actor=h["name"], source=p["source"], kind=p["kind"], n=p["n"])
+    for h in list(party):
+        g = gm.of_fighter(h)
+        if g:
+            g.setup(battle, h, h["gimmick"].get("growth") or {}, rng)
     if ambush == "party":
         _log(battle, "ambush", by="foes")
         _set_intents(battle, rng)
@@ -308,7 +318,7 @@ def _start_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -
     defs = _defs(battle)
     tick = st.start_of_turn(h["statuses"], defs)
     _tick(battle, h, tick)
-    h["actions"] = ACTIONS
+    h["actions"] = int(h.get("max_actions") or ACTIONS)
     if tick["skip"]:
         h["actions"] -= 1
     size = (
@@ -332,6 +342,9 @@ def _start_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -
     waiting, h["next"] = h.get("next") or [], []
     for e in waiting:
         _trigger(battle, rng, h, {"name": "", "uid": ""}, [e])
+    g = gm.of_fighter(h)
+    if g and battle["status"] == "active":
+        g.start_turn(battle, h, rng)
 
 
 def _draw(h: dict[str, Any], n: int, rng: random.Random, battle: dict[str, Any] | None = None) -> int:
@@ -374,6 +387,8 @@ def _pick_target(
     taunting = [h for h in heroes if st.has_part(h["statuses"], "taunt", defs)]
     if taunting:
         return taunting[0]["id"]
+    if any(not h.get("minion") for h in heroes):  # a minion is only picked out when it taunts
+        heroes = [h for h in heroes if not h.get("minion")]
     front = [h for h in heroes if h["row"] == "front"]
     reach_back = foe["row"] == "back" and not st.has_part(foe["statuses"], "short_reach", defs)
     pool = heroes if (reach_back or not front) else front
@@ -452,6 +467,10 @@ def finish_hero_phase(battle: dict[str, Any], rng: random.Random) -> None:
             h["ready"] = True
     if battle["status"] != "active":
         return
+    gm.hook("phase_end", battle, rng)
+    _claim(battle)
+    if battle["status"] != "active":
+        return
     for h in party(battle):
         _end_turn(battle, h, rng)
     _foe_phase(battle, rng)
@@ -480,7 +499,22 @@ def _end_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random | No
             gone.append(c)
     h["discard"].extend(gone)
     h["hand"] = kept
+    g = gm.of_fighter(h)
+    if g and battle["status"] == "active":
+        g.end_turn(battle, h, rng)
     _tick(battle, h, st.end_of_turn(h["statuses"], _defs(battle)))
+
+
+def _claim(battle: dict[str, Any]) -> None:
+    """Reckoning: a foe whose Reckoning has reached its HP falls as the heroes' phase ends."""
+    for f in foes(battle):
+        n = int(f["statuses"].get("reckoning", 0))
+        if n and n >= f["hp"]:
+            _log(battle, "claimed", target=f["name"], stacks=n)
+            f["hp"] = 0
+            _down(battle, f)
+            if battle["status"] != "active":
+                return
 
 
 def _grow_charge(c: dict[str, Any], battle: dict[str, Any]) -> None:
@@ -721,7 +755,20 @@ def _lose(battle: dict[str, Any], f: dict[str, Any], amount: int, why: str) -> N
 
 def _down(battle: dict[str, Any], f: dict[str, Any]) -> None:
     _log(battle, "down", target=f["name"], side=f["side"])
+    if f.get("minion"):
+        try:
+            owner = get(battle, f["minion"])
+        except CardError:
+            owner = None
+        g = gm.of_fighter(owner) if owner else None
+        if g:
+            g.minion_down(battle, owner, f)
+    if f["side"] == "party" and not f.get("minion"):
+        for m in [x for x in battle["fighters"] if x.get("minion") == f["id"] and alive(x)]:
+            m["out"] = "unbound"  # a bound servant falls with its master
+            _log(battle, "unbound", target=m["name"])
     if f["side"] == "foe":
+        gm.hook("foe_down", battle, f)
         if f["threat"] in ("boss", "elite") and battle["start_foes"] > 1:
             battle["leader_down"] = True
         _morale(battle)
@@ -753,7 +800,7 @@ def _check_end(battle: dict[str, Any]) -> bool:
         return True
     if not foes(battle):
         battle["status"] = "victory"
-    elif not party(battle):
+    elif not [p for p in party(battle) if not p.get("minion")]:
         battle["status"] = (
             "fled"
             if any(
@@ -814,6 +861,12 @@ def playable(
         return False, f"Needs {cost} Action{'s' if cost != 1 else ''}"
     if card.get("hp_cost") and h["hp"] <= int(card["hp_cost"]):
         return False, "Not enough HP to pay for it"
+    if card.get("gimmick"):
+        g = gm.of_fighter(h)
+        if g and g.id == card["gimmick"]:
+            ok, why = g.can_pay(h, card)
+            if not ok:
+                return False, why
     if card.get("spend") and not can_pay(h, card) and not card.get("fallback"):
         return False, "Nothing left to power it; rest to recover"
     return True, ""
@@ -886,11 +939,16 @@ def play_card(
     )
     if card.get("hp_cost"):
         _lose(battle, h, int(card["hp_cost"]), "price")
+    g = gm.of_fighter(h)
+    if g and card.get("gimmick") == g.id:
+        g.pay(battle, h, card)
     if battle["status"] == "active" and alive(h):
         _resolve(battle, rng, h, card, _times(effects, x) if x != 1 else effects, target_id)
     h["played_turn"] = int(h.get("played_turn", 0)) + 1
     h["last_card"] = copy.deepcopy(card)
     _after_play(battle, rng, h, card)
+    if g and battle["status"] == "active":
+        g.card_played(battle, h, card, rng)
     return entry
 
 
@@ -1010,7 +1068,8 @@ def _scaled(battle: dict[str, Any], h: dict[str, Any], e: dict[str, Any], f: dic
     elif of == "foes":
         n = len(foes(battle))
     else:
-        n = 0
+        g = gm.of_fighter(h)
+        n = g.count(battle, h, of) if g else 0
     return base + per * n
 
 
@@ -1044,6 +1103,12 @@ def _resolve(
                     if healed:
                         h["hp"] += healed
                         _log(battle, "heal", actor=h["name"], target=h["name"], amount=healed)
+            continue
+        if do in gm.EFFECTS:
+            if _holds(battle, h, e, main):
+                gm.EFFECTS[do].apply(battle, rng, h, e, aimed, card)
+            if battle["status"] != "active" or not alive(h):
+                return
             continue
         if do in blk.ON_FOE:
             for f in [x for x in aimed if alive(x) and x["side"] == "foe"]:
@@ -1381,6 +1446,11 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
                     plan=policy.preview(battle, f["id"]) if alive(f) and battle["status"] == "active" else [],
                     helper=bool(f.get("helper")),
                 )
+            g = gm.of_fighter(f)
+            if g:
+                v["gimmick"] = {"id": g.id, "name": g.name, **g.view(battle, f)}
+            if f.get("minion"):
+                v["minion"] = f["minion"]
             v.update(
                 controlled=f["controlled"],
                 character_id=f.get("character_id"),

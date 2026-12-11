@@ -20,6 +20,8 @@ ROT = {
 
 def test_the_games_own_statuses_are_built_from_the_kit():
     for k, d in st.BASE.items():
+        if d.get("engine"):  # run by the engine itself (Reckoning), not by kit parts
+            continue
         assert d["parts"] and all(p["part"] in st.PARTS for p in d["parts"])
         assert st.STATUSES[k]
     # The kit's price formula lands near the tuned prices of the game's own.

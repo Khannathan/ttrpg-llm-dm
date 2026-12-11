@@ -4161,6 +4161,14 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .census-totals tr.census-short td { color: var(--danger, #b5523b); }
 .census-regions th { font-weight: 600; border-bottom: 1px solid var(--line, #ccc); }
 
+/* Deck gimmicks */
+.cb-gimmick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.4rem 0; }
+.gimmick-pips { display: inline-flex; gap: 2px; }
+.gimmick-mark { border: 1px solid currentColor; border-radius: 4px; padding: 0 0.3rem; font-size: 0.85em; }
+.gimmick-mark.ripe { font-weight: bold; }
+.gimmick-panel { border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.5rem 0; }
+.gimmick-panel h3 { margin: 0 0 0.25rem; }
+.gimmick-offer { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.25rem 0; }
 /* ---- Rebuild a world: what to keep ---------------------------------------------------- */
 .keep-parts h3 {
   font-family: var(--serif);

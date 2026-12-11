@@ -24,7 +24,7 @@ from app.play.cards import catalog as cat
 class S:
     """A number left to the builder: this share of the card's budget."""
 
-    share: float
+    share: float = 1.0
 
 
 # ---- shorthand for writing recipes ----------------------------------------------------------
@@ -247,9 +247,15 @@ def _shape(recipe: dict[str, Any], t: float, level: int, rarity: str) -> dict[st
         c["x"] = True
     if recipe.get("hp"):
         c["hp_cost"] = max(1, round(int(recipe["hp"]) * cat.power(level)))
+    for k in EXTRA_KEYS:
+        if k in recipe:
+            c[k] = _fill(copy.deepcopy(recipe[k]), t)
     c["rarity"] = rarity
     c["tags"] = list(recipe.get("tags", []))
     return c
+
+
+EXTRA_KEYS = ("gimmick", "tribute", "lane")  # gimmick fields a recipe may carry onto its card
 
 
 def target_value(recipe: dict[str, Any], level: int, rarity: str) -> float:
@@ -261,7 +267,11 @@ def build(recipe: dict[str, Any] | str, level: int = 1, rarity: str | None = Non
     """A card from a recipe, its numbers set so its value sits on the curve for this level
     (and rarity: rarer copies of a recipe hit ~10% harder a step)."""
     if isinstance(recipe, str):
-        recipe = BY_KEY[recipe]
+        from app.play.cards import gimmicks
+
+        recipe = BY_KEY.get(recipe) or gimmicks.recipe(recipe)
+        if recipe is None:
+            raise KeyError("no such recipe")
     rarity = rarity or recipe.get("rarity", "common")
     goal = target_value(recipe, level, rarity)
     if not _has_share(recipe["effects"]) and not _has_share(recipe.get("on") or {}):

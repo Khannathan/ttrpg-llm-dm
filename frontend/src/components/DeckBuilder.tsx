@@ -1,7 +1,7 @@
 import { AsciiArt } from "./Art";
 import { CardCost } from "../cardCost";
 import { useEffect, useState } from "react";
-import { api, type DeckAction, type DeckInfo, type GameCard } from "../api";
+import { api, type DeckAction, type DeckInfo, type GameCard, type GimmickInfo } from "../api";
 
 const TYPE_LABEL: Record<GameCard["type"], string> = {
   attack: "Attack",
@@ -83,6 +83,7 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
           ))}
         </ul>
       )}
+      {info.gimmick && <GimmickPanel g={info.gimmick} busy={busy} canSwitch={w.edit} act={act} />}
       <p className="muted small">
         New cards come with new gear, and from technique scrolls that foes drop: learn one from your pack and its card joins
         your collection for good.
@@ -149,5 +150,72 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
         ))}
       </ul>
     </div>
+  );
+}
+
+/** The hero's deck gimmick: what it does, what it has grown into, a rider to choose, and
+ *  (out of a fight) a switch to another gimmick. */
+function GimmickPanel({
+  g,
+  busy,
+  canSwitch,
+  act,
+}: {
+  g: GimmickInfo;
+  busy: boolean;
+  canSwitch: boolean;
+  act: (action: DeckAction, opts: { card_id?: string }) => void;
+}) {
+  const gr = g.growth;
+  return (
+    <section className="gimmick-panel" aria-label="Deck gimmick">
+      <h3>{g.id ? `Deck gimmick: ${g.name}` : "No deck gimmick"}</h3>
+      {g.blurb && <p className="small">{g.blurb}</p>}
+      {g.lanes && Object.keys(g.lanes).length > 0 && (
+        <p className="muted small">Ways to build it: {Object.values(g.lanes).join(" · ")}.</p>
+      )}
+      {gr && (
+        <p className="small">
+          <strong>
+            {gr.label} {gr.rank}
+          </strong>{" "}
+          (cap {gr.cap} at your level): {gr.text}. {gr.points} {gr.unit ?? "points"}
+          {gr.next != null ? `, next rank at ${gr.next}` : ""}.
+          {!!gr.riders?.length && <> Riders: {gr.riders.map((r) => r.text).join("; ")}.</>}
+        </p>
+      )}
+      {!!gr?.offer?.length && (
+        <div className="gimmick-offer" role="group" aria-label="Choose a rider">
+          <span className="small">Choose a rider:</span>
+          {gr.offer.map((o) => (
+            <button key={o.id} className="btn small" disabled={busy} onClick={() => act("rider", { card_id: o.id })}>
+              {o.text}
+            </button>
+          ))}
+        </div>
+      )}
+      {canSwitch && (
+        <label className="small gimmick-switch">
+          Play a different gimmick:{" "}
+          <select
+            value={g.chosen ?? ""}
+            disabled={busy}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (window.confirm("Switch gimmick? Your starting gimmick cards change; growth for each gimmick is kept."))
+                act("gimmick", { card_id: v });
+            }}
+          >
+            <option value="">Your class's own</option>
+            <option value="none">None (plain cards)</option>
+            {g.choices.map((c) => (
+              <option key={c.id} value={c.id} title={c.blurb}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </section>
   );
 }

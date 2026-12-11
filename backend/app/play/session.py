@@ -48,6 +48,7 @@ from app.play import board as brd
 from app.play.cards import catalog as cat
 from app.play.cards import building as cbuild
 from app.play.cards import decks as cdecks
+from app.play.cards import gimmicks as cgm
 from app.play.cards import engine as ceng
 from app.play.cards import fight as cfight
 from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
@@ -1000,6 +1001,13 @@ def _sync_cards(store: WorldStore, character: dict[str, Any], fight: cfight.Card
         for item_id in f.pop("belt_used", []) or []:
             if any(i["id"] == item_id for i in sheet.get("inventory", [])):
                 itm.remove_item(sheet, item_id, 1)
+        if fight.battle["status"] != "active" and not f.get("grown"):
+            f["grown"] = True  # a gimmick's Bond or forge grows once a fight
+            g = cgm.of_fighter(f)
+            lines = g.after_fight(sheet, f, fight.battle) if g else []
+            if lines:
+                play = get_play(store)
+                store.add_message("combat", f"{sheet['name']}: " + " ".join(lines), {"gimmick": g.id}, (play or {}).get("turn", 0))
         if not mine:
             _save_character(store, sheet)
 
@@ -2181,6 +2189,27 @@ def deck_change(
             note = loot_.salvage_card(character, card_id or "")
         except loot_.LootError as exc:
             raise PlayError(str(exc)) from exc
+        _save_character(store, character)
+        store.add_message("power", note, {"deck": action}, play["turn"])
+        return deck_info(store)
+    if action in ("gimmick", "rider"):  # the hero's gimmick, and a Regalia rider when one is on offer
+        if play["mode"] == "combat":
+            raise PlayError("Not in the middle of a fight")
+        choice = card_id or ""
+        if action == "gimmick":
+            if choice and choice != "none" and not cgm.get(choice):
+                raise PlayError("No such gimmick")
+            character["gimmick"] = choice or None
+            g = cgm.get(cgm.of_sheet(character))
+            note = f"Your deck now turns on {g.name}." if g else "Your deck goes back to plain cards."
+        else:
+            g = cgm.get(cgm.of_sheet(character))
+            if not g or not hasattr(g, "choose"):
+                raise PlayError("Your gimmick has no riders to choose")
+            try:
+                note = f"Your Regalia gains a rider. {g.choose(character, choice)}"
+            except ValueError as exc:
+                raise PlayError(str(exc)) from exc
         _save_character(store, character)
         store.add_message("power", note, {"deck": action}, play["turn"])
         return deck_info(store)

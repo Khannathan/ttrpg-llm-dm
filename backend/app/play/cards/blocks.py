@@ -145,8 +145,13 @@ def condition_share(e: dict[str, Any]) -> float:
 def scale_value(e: dict[str, Any], level: int) -> float:
     """What an effect's ``scale`` adds, in the effect's own units (damage, Guard...)."""
     s = e.get("scale")
-    if not s or s.get("of") not in SCALES:
+    if not s:
         return 0.0
+    if s.get("of") not in SCALES:
+        from app.play.cards import gimmicks
+
+        g = gimmicks.SCALES.get(s.get("of", ""))
+        return float(s.get("per", 1)) * g[1] if g else 0.0
     _, expect, grows = SCALES[s["of"]]
     return float(s.get("per", 1)) * expect * (_power(level) if grows else 1.0)
 
@@ -236,7 +241,10 @@ def problems(card: dict[str, Any], level: int = 1) -> list[str]:
             do = e.get("do")
             if e.get("if") and e["if"] not in CONDITIONS:
                 out.append(f"unknown condition {e['if']!r}")
-            if e.get("scale") and (e["scale"].get("of") not in SCALES or do not in ("damage", "guard", "ward", "heal", "lose_hp")):
+            from app.play.cards import gimmicks
+
+            known = SCALES.keys() | gimmicks.SCALES.keys()
+            if e.get("scale") and (e["scale"].get("of") not in known or do not in ("damage", "guard", "ward", "heal", "lose_hp")):
                 out.append(f"{do} can't scale with {e['scale'].get('of')!r}")
             if do == "create":
                 if e.get("card") not in TOKENS:
@@ -340,9 +348,17 @@ def condition_text(e: dict[str, Any]) -> str:
 
 def scale_text(e: dict[str, Any]) -> str:
     s = e.get("scale")
-    if not s or s.get("of") not in SCALES:
+    if not s:
         return ""
-    what = SCALES[s["of"]][0].format(status=status_word(s.get("status", "")))
+    if s.get("of") in SCALES:
+        what = SCALES[s["of"]][0].format(status=status_word(s.get("status", "")))
+    else:
+        from app.play.cards import gimmicks
+
+        g = gimmicks.SCALES.get(s.get("of", ""))
+        if not g:
+            return ""
+        what = g[0]
     return f", +{s.get('per', 1)} for each {what}"
 
 

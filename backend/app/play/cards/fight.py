@@ -131,6 +131,18 @@ def describe(e: dict[str, Any]) -> str | None:
         return f"{e['actor']} tears away {e['target']}'s guard."
     if t == "shove":
         return f"{e['actor']} forces {e['target']} to the {e['row']} row."
+    if t == "summon":
+        return f"{e['actor']} calls up {e['target']}."
+    if t == "feed":
+        return f"{e['actor']} feeds {e['target']} ({e['amount']})."
+    if t == "sacrifice":
+        return f"{e['actor']} sacrifices {e['target']}!"
+    if t == "reform":
+        return f"{e['target']} reforms."
+    if t == "unbound":
+        return f"{e['target']} crumbles as its master falls."
+    if t == "claimed":
+        return f"Reckoning claims {e['target']} ({e['stacks']} marks)!"
     if t == "sly":
         return f"{e['actor']}'s {e['card']} plays itself!"
     if t == "create":

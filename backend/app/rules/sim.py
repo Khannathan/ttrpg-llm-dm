@@ -30,7 +30,7 @@ ORDER = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 
 def hero(
     role: str, level: int, ruleset: str = "5e_like", numbers: dict[str, Any] | None = None,
-    progression: list[dict[str, Any]] | None = None,
+    progression: list[dict[str, Any]] | None = None, gimmick: str = "none",
 ) -> dict[str, Any]:
     """A hero at the start of rank ``level`` (1-10, the old ten levels the balance windows
     were set for): rank 3 is hero level 11, with exactly that rank's numbers.
@@ -72,7 +72,7 @@ def hero(
         skills=["Athletics", "Perception", "Stealth"],
     )
     sheet = build_sheet(choices, race, klass, ruleset)
-    sheet.update(id="pc:sim", name="Sim", inventory=[])
+    sheet.update(id="pc:sim", name="Sim", inventory=[], gimmick=gimmick)  # "none": plain cards
     starting_kit(sheet)
     abl.refresh_powers(sheet, prog, ruleset, rest=True)
     if level > 1:
@@ -108,11 +108,16 @@ def fights(
     party: int = 1,
     numbers: dict[str, Any] | None = None,
     progression: list[dict[str, Any]] | None = None,
+    gimmick: str = "none",
+    growth: dict[str, Any] | None = None,
 ) -> dict[str, float]:
-    """Win rate, average rounds and average share of HP left after a win."""
+    """Win rate, average rounds and average share of HP left after a win (``gimmick``: the
+    hero's class gimmick, ``growth`` what it has built up)."""
     encounters = encounters or ENCOUNTERS
     rng = random.Random(seed)
-    sheet = hero(role, level, numbers=numbers, progression=progression)
+    sheet = hero(role, level, numbers=numbers, progression=progression, gimmick=gimmick)
+    if growth:
+        sheet["gimmick_growth"] = {gimmick: growth}
     res = sheet["resources"]
     if res.get("pool"):
         res["pool"]["points"] = int(res["pool"]["max"] * pool_left)
