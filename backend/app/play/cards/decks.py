@@ -70,6 +70,7 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         offhand=offhand(inv),
         trinkets=[t for t in (equipped(inv, k) for k in TRINKETS) if t],
     )
+    deck = with_gimmick(sheet, deck, level)
     # A hero with few abilities (a skirmisher without magic, say) would come up short of a
     # whole deck: their weapon's basic cards fill it.
     basics = [c for c in deck if str(c.get("key", "")).startswith("weapon:")] or list(deck)
@@ -94,6 +95,53 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         cat.scale_defense(c, factor)
         out.append(c)
     return out
+
+
+GIMMICK_BASICS = 3  # weapon cards and Guard cards a hero with a gimmick keeps
+
+
+def with_gimmick(sheet: dict[str, Any], deck: list[dict[str, Any]], level: int) -> list[dict[str, Any]]:
+    """A hero whose class has a gimmick (cards/gimmicks) starts leaner on basics: 3 weapon
+    cards, 3 Guard cards and no role card, plus the gimmick's 2 starter cards and 2 of its
+    class cards."""
+    from app.play.cards import gimmicks as gm
+    from app.play.cards import recipes as rcp
+
+    gid = gm.of_sheet(sheet)
+    g = gm.get(gid)
+    if not g:
+        return deck
+    out, weapons, guards = [], 0, 0
+    for c in deck:
+        key = str(c.get("key", ""))
+        if key.startswith("role:"):
+            continue
+        if key.startswith("weapon:") or key.startswith("punch"):
+            weapons += 1
+            if weapons > GIMMICK_BASICS:
+                continue
+        if key == "guard:armor":
+            guards += 1
+            if guards > GIMMICK_BASICS:
+                continue
+        out.append(c)
+    for key in (*g.starters, *gm.class_picks(gid, str(sheet.get("id") or sheet.get("name") or ""))):
+        c = rcp.build(key, level)
+        c["source"] = "gimmick"
+        mod = key_mod(sheet)
+        for e in c["effects"]:  # the class's key ability strengthens its blows, as on ability cards
+            if e["do"] in ("damage", "command", "regalia", "sacrifice") and "amount" in e:
+                e["amount"] = int(e["amount"]) + mod
+        out.append(c)
+    return out
+
+
+def gimmick_of(sheet: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The hero's gimmick id and what it has grown into between fights."""
+    from app.play.cards import gimmicks as gm
+
+    gid = gm.of_sheet(sheet)
+    return gid, ((sheet.get("gimmick_growth") or {}).get(gid) or {}) if gid else {}
 
 
 def record(sheet: dict[str, Any]) -> dict[str, Any]:
@@ -221,7 +269,24 @@ def deck_view(sheet: dict[str, Any], status_defs: list[dict[str, Any]] | None = 
         "passives": passives(sheet),
         "card_power": card_power(sheet),
         "lingering": list((sheet.get("lingering") or {}).values()),
+        "gimmick": gimmick_info(sheet),
     }
+
+
+def gimmick_info(sheet: dict[str, Any]) -> dict[str, Any] | None:
+    """The hero's gimmick for the deck screen: what it does, what it has grown into, and
+    the gimmicks the player may switch to (out of a fight)."""
+    from app.play.cards import gimmicks as gm
+
+    gid = gm.of_sheet(sheet)
+    g = gm.get(gid)
+    choices = [{"id": x.id, "name": x.name, "blurb": x.blurb} for x in gm.REGISTRY.values()]
+    if not g:
+        return {"id": None, "choices": choices, "chosen": sheet.get("gimmick")}
+    return {
+        "id": g.id, "name": g.name, "resource": g.resource, "blurb": g.blurb, "lanes": g.lanes,
+        "growth": g.describe_growth(sheet), "choices": choices, "chosen": sheet.get("gimmick"),
+    }  # fmt: skip
 
 
 def belt(sheet: dict[str, Any], size: int = 3) -> list[dict[str, Any]]:
@@ -266,6 +331,8 @@ def fighter(
         resources=sheet.get("resources") or {},
         belt=belt(sheet),
         passives=passives(sheet),
+        gimmick=gimmick_of(sheet)[0] or None,
+        growth=gimmick_of(sheet)[1],
     )
 
 

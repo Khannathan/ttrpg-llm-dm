@@ -39,8 +39,17 @@ def _damage(card: dict[str, Any], effects: list[dict[str, Any]], battle: dict[st
             h: dict[str, Any] | None = None, f: dict[str, Any] | None = None) -> int:
     """The damage a card's effects deal (to foe ``f``, when given: conditions and scaling
     are worked out against it)."""
+    from app.play.cards import gimmicks as gm
+
     total = 0
     for e in effects:
+        if e["do"] in gm.DAMAGE_LIKE and battle is not None and h is not None:
+            g = gm.of_fighter(h)
+            total += g.estimate(battle, h, e) if g else 0
+            continue
+        if e["do"] in gm.DAMAGE_LIKE:
+            total += int(e.get("amount", 0) or e.get("per", 0))
+            continue
         if e["do"] != "damage":
             continue
         if battle is not None and h is not None:
@@ -164,6 +173,13 @@ def _score(
         score -= int(card["hp_cost"]) * (2.0 if h["hp"] < h["max_hp"] * 0.4 else 0.8)
     if card["target"] == "ally" and target is None:
         target = h["id"]
+    if card["target"] in ("foe", "row") and target is None:
+        target = _status_target(battle, h, card, effects)
+    from app.play.cards import gimmicks as gm
+
+    g = gm.of_fighter(h)
+    if g and (card.get("gimmick") == g.id or any(e["do"] in g.effects for e in effects)):
+        score += g.score(battle, h, card)
     if (
         card.get("spend")
         and eng.can_pay(h, card)
@@ -172,6 +188,24 @@ def _score(
     ):
         score *= 0.55  # keep slots and pool points for the hard fights
     return score / cost, target
+
+
+def _status_target(battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any], effects: list[dict[str, Any]]) -> str | None:
+    """A foe for a card that deals no damage (a status, a mark, a shove): the one holding
+    most of the status it works with, else the toughest it can reach."""
+    aims = eng.targets_for(battle, h, card)
+    if not aims:
+        return None
+    focus = _focus(battle, h)
+    if focus in aims:
+        return focus
+    wanted = next((e.get("status") for e in effects if e.get("status")), None)
+
+    def key(fid: str) -> tuple[int, int]:
+        f = eng.get(battle, fid)
+        return (int(f["statuses"].get(wanted, 0)) if wanted else 0, f["hp"])
+
+    return max(aims, key=key)
 
 
 def _library_score(battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any], e: dict[str, Any],

@@ -125,6 +125,14 @@ def _effect_value(e: dict[str, Any], target: str, level: int) -> tuple[float, fl
         if do in _bl.ON_FOE and target in ("row", "all_foes"):
             v *= _rb.num("cards.area_factor")
         return v, 0.0
+    from app.play.cards import gimmicks as _gm
+
+    g = _gm.EFFECTS.get(do)
+    if g:
+        v = g.price(e, level)
+        if g.on_foe and target in ("row", "all_foes"):
+            v *= _rb.num("cards.area_factor")
+        return v, (v if do in _gm.DAMAGE_LIKE else 0.0)
     return 0.0, 0.0
 
 
@@ -147,6 +155,12 @@ def value(card: dict[str, Any], level: int = 1) -> float:
     if "followup" in kws:
         total += FOLLOWUP_PRICE * damage
     total += _bl.card_extras_value(card, level, total, damage, value)
+    if card.get("gimmick"):
+        from app.play.cards import gimmicks as _gm
+
+        g = _gm.get(card["gimmick"])
+        if g:
+            total += g.card_value(card, level)
     if "fade" in kws:
         total *= FADE_DISCOUNT
     if "volatile" in kws:
@@ -735,6 +749,7 @@ STATUS_WORDS = {
     "prone": "Prone",
     "restrained": "Restrained",
     "stunned": "Stunned",
+    "reckoning": "Reckoning",
 }
 TARGET_WORDS = {
     "row": " to every foe in a row",
@@ -759,6 +774,10 @@ def _plain_effect_text(e: dict[str, Any], target: str) -> str:
     do = e["do"]
     if do in _bl.NEW_EFFECTS or do == "action_loss":
         return _bl.new_effect_text(e, target, _effect_text)
+    from app.play.cards import gimmicks as _gm
+
+    if do in _gm.EFFECTS:
+        return _gm.EFFECTS[do].text(e)
     where = TARGET_WORDS.get(target, "")
     if do == "damage":
         n = e.get("dice") or e.get("amount", 0)
@@ -798,6 +817,12 @@ def card_text(c: dict[str, Any]) -> str:
         parts.append("Spends all your Actions (X); its numbers are multiplied by X.")
     if c.get("hp_cost"):
         parts.append(f"Costs {c['hp_cost']} HP to play.")
+    if c.get("gimmick"):
+        from app.play.cards import gimmicks as _gm
+
+        g = _gm.get(c["gimmick"])
+        if g:
+            parts += g.card_text(c)
     parts += [t for t in (_effect_text(e, c.get("target", "foe")) for e in c.get("effects", [])) if t]
     parts += [t + ("" if t.endswith(".") else ".") for t in _bl.trigger_text(c, _effect_text)]
     if c.get("type") == "junk":

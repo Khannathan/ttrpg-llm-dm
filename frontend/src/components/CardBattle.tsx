@@ -1,7 +1,7 @@
 import { AsciiArt } from "./Art";
 import { CardCost } from "../cardCost";
 import { useEffect, useState } from "react";
-import type { CardFighter, CardFightState, CardMoveKind, CompanionOrder, GameCard, HandCard } from "../api";
+import type { CardFighter, CardFightState, CardMoveKind, CompanionOrder, GameCard, GimmickWidget, HandCard } from "../api";
 import { ResourceLine } from "./Powers";
 
 const TYPE_LABEL: Record<GameCard["type"], string> = {
@@ -98,7 +98,7 @@ export function CardBattle({
           {party.map((p) => (
             <li key={p.id}>
               <Tile f={p} labels={labels} mine={p.id === me?.id} target={!!aiming?.targets.includes(p.id)} onAim={aimAt} />
-              {p.controlled === "ai" && p.hp > 0 && !p.out && fight.status === "active" && (
+              {p.controlled === "ai" && !p.minion && p.hp > 0 && !p.out && fight.status === "active" && (
                 <Orders ally={p} labels={labels} foes={foes.filter((f) => f.hp > 0 && !f.out)} disabled={busy || waiting} onOrder={onOrder} />
               )}
             </li>
@@ -151,6 +151,7 @@ export function CardBattle({
               </button>
             </span>
           </div>
+          {me.gimmick && <GimmickBar w={me.gimmick} name={me.gimmick.name} />}
           <ul className="card-grid cb-hand" aria-label="Your hand">
             {(me.hand ?? []).map((c) => (
               <li key={c.uid}>
@@ -355,4 +356,41 @@ function RoundClock({ since, seconds }: { since: number; seconds: number }) {
   }, []);
   const left = Math.max(0, Math.round(since + seconds - now));
   return <span className="muted"> {left ? `${left}s left in the round.` : "Time's up: the game plays the rest."}</span>;
+}
+
+/** The hero's deck gimmick as it stands this fight: a counter, their thrall, or marks on foes. */
+export function GimmickBar({ w, name }: { w: GimmickWidget; name: string }) {
+  if (w.kind === "counter")
+    return (
+      <p className="cb-gimmick" aria-label={name}>
+        <strong>{w.label}</strong>{" "}
+        <span className="gimmick-pips" aria-hidden>
+          {Array.from({ length: Math.min(w.max, Math.max(w.value, 10)) }, (_, i) => (
+            <span key={i} className={`pip${i < w.value ? " full" : ""}`} />
+          ))}
+        </span>{" "}
+        <span>{w.value}</span>
+        {w.note && <span className="muted small"> · {w.note}</span>}
+      </p>
+    );
+  if (w.kind === "minion")
+    return (
+      <p className="cb-gimmick" aria-label={name}>
+        <strong>{w.label}</strong> {w.name}:{" "}
+        {w.fallen ? <span className="muted">fallen (reforms next turn)</span> : `${w.hp} / ${w.max_hp} HP`}
+        {w.rank > 0 && <span className="muted small"> · Bond rank {w.rank}</span>}
+      </p>
+    );
+  return (
+    <p className="cb-gimmick" aria-label={name}>
+      <strong>{w.label}</strong>{" "}
+      {w.marks.length
+        ? w.marks.map((m) => (
+            <span key={m.id} className={`gimmick-mark${m.stacks >= m.hp ? " ripe" : ""}`}>
+              {m.name} {m.stacks}/{m.hp}
+            </span>
+          ))
+        : <span className="muted small">No foe is marked yet. A foe whose {w.label} reaches its HP falls as your turn ends.</span>}
+    </p>
+  );
 }

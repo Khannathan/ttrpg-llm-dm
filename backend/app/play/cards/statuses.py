@@ -81,7 +81,10 @@ BASE: dict[str, dict[str, Any]] = {
     "stunned": _d("stunned", "debuff", ["daze", "mind"], "once", "start", "all", [{"part": "lose_turn"}], 8.0),
     "might": _d("mighty", "buff", ["strength"], "add", "end", "never", [{"part": "stronger"}], 4.0),
     "taunting": _d("taunting", "buff", ["taunt"], "once", "start", "all", [{"part": "taunt"}], 1.0),
+    # The Reckoning gimmick's mark (cards/gimmicks/reckoning.py): no parts, the engine claims the foe.
+    "reckoning": _d("reckoning", "debuff", ["doom"], "add", "end", "never", [], 1.0),
 }
+BASE["reckoning"].update(cap=9999, engine=True, note="As the heroes' turn ends, a foe whose Reckoning has reached its HP falls.")
 for _k, _v in BASE.items():
     _v.update(id=_k, name=_k.capitalize())
 TYPICAL_STACKS = {"poisoned": 3, "burning": 3, "frightened": 2, "blinded": 2, "restrained": 1,
@@ -124,6 +127,8 @@ def part_text(p: dict[str, Any], linger: str | None = None) -> str:
 def rules_text(d: dict[str, Any]) -> str:
     """What it does, in the game's words (never the model's)."""
     bits = [part_text(p, d.get("linger")) for p in d["parts"]]
+    if d.get("note"):
+        bits.append(d["note"])
     how = d["fades"]["how"]
     when = d["fades"]["when"]
     if how == "one":
@@ -366,12 +371,13 @@ def add(statuses: dict[str, int], name: str, stacks: int = 1, defs: Defs = None)
         return False
     if any(p["part"] == "lose_turn" for p in d["parts"]) and statuses.get(STEADY):
         return False
+    cap = int(d.get("cap") or MAX_STACKS)
     if d["stacking"] == "once":
         statuses[name] = 1
     elif d["stacking"] == "max":
-        statuses[name] = min(MAX_STACKS, max(statuses.get(name, 0), stacks))
+        statuses[name] = min(cap, max(statuses.get(name, 0), stacks))
     else:
-        statuses[name] = min(MAX_STACKS, statuses.get(name, 0) + stacks)
+        statuses[name] = min(cap, statuses.get(name, 0) + stacks)
     return True
 
 
