@@ -320,6 +320,7 @@ class WorldGenerator:
                     self._asker("nature", POOLS[kind], context),
                     taken=self._taken(),
                 )
+                rebuild.relink(self.store, kind, st[kind][kind])
             nature.settle_pools(self.store, regions_now, {k: st[k][k] for k in POOLS}, self._spot_seed())
             await self._progress("nature", "done")
             await self._checkpoint("nature")
@@ -335,6 +336,7 @@ class WorldGenerator:
                     self._asker("statuses", schemas.StatusList, prompts.brief(st, include=("overview", "races", "classes"))),
                     taken=self._taken(),
                 )
+                rebuild.relink(self.store, "statuses", st["statuses"]["statuses"])
                 from app.worldgen import statuses as wst
 
                 wst.settle(self.store, st["statuses"])
@@ -406,6 +408,15 @@ class WorldGenerator:
             # party's first visit (app/worldgen/people.py).
             await self._progress("npcs", "running")
             st["npcs"] = await self._npcs()
+            if rebuild.to_touch(self.store):  # a rebuild: kept words that name something gone
+                await self._progress("npcs", "running", "touching up kept entries that name something made again")
+                await rebuild.touch_up(
+                    self.llm, self.store, s, prompts.brief(st, include=("overview", "races", "regions", "factions", "settlements"))
+                )
+                for key in list(st):
+                    fresh = self.store.get_meta(f"gen:{key}" if key != "npcs" else "gen:npcs:0")
+                    if fresh is not None:
+                        st[key] = fresh
             await self._progress("npcs", "done")
             await self._checkpoint("npcs")
 
@@ -417,7 +428,9 @@ class WorldGenerator:
             await self._progress("map", "running")
             if not self.store.get_meta(MAP_BUILT):
                 ids = self.assemble()
-                self.build_map(ids)
+                if not rebuild.restore_map(self.store, ids):  # a rebuild may keep the old map
+                    self.build_map(ids)
+                self.store.set_meta(MAP_BUILT, True)
             await self._progress("map", "done")
             await self._checkpoint("map")
 
@@ -438,6 +451,7 @@ class WorldGenerator:
 
             await self._progress("codex", "running")
             self.build_codex({})
+            rebuild.carry_over(self.store)
             await self._progress("codex", "done")
         except PausedForReview as paused:
             self.store.set_meta("status", "review")

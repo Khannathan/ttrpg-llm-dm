@@ -181,3 +181,102 @@ def test_rebuild_over_http(monkeypatch):
         assert listed[new_id].endswith("(rebuilt)") and not listed[world_id].endswith("(rebuilt)")
         bad = client.post(f"/api/worlds/{world_id}/rebuild", json={**body, "parts": {"nope": {"mode": "keep"}}})
         assert bad.status_code == 422
+
+
+# ---- the parts that need more than a copy ---------------------------------------------
+
+
+async def test_a_kept_map_comes_back_under_the_new_world(isolated_data_dir):
+    registry, old = await _made(isolated_data_dir)
+    old_hexes = {(h["col"], h["row"]): h["terrain"] for h in old.all_hexes()}
+    keep = {p.key: rb.Choice("keep") for p in rb.PARTS}
+    new, _ = await _rebuild(registry, old, keep)
+    assert {(h["col"], h["row"]): h["terrain"] for h in new.all_hexes()} == old_hexes
+    regions = {e["id"] for e in new.list_entities("region")}
+    assert all(h["region_id"] in regions for h in new.all_hexes() if h["region_id"])
+    start = new.get_meta("start")
+    town = new.get_entity(start["settlement_id"])
+    assert town["data"]["hex"] == start["hex"] and new.get_meta("revealed")
+    old_start = old.get_entity(old.get_meta("start")["settlement_id"])
+    assert town["name"] == old_start["name"] and start["hex"] == old.get_meta("start")["hex"]
+
+
+async def test_free_rein_numbers_stay_with_what_is_kept(isolated_data_dir):
+    registry, old = await _made(isolated_data_dir, addons=["free_rein"])
+    numbers = old.get_meta("gen:fr_peoples")
+    first = _names(old, "races")[0]
+    numbers["races"][0]["name"] = first  # the stand-in model names them at random
+    old.set_meta("gen:fr_peoples", numbers)
+    old_numbers = {x["name"]: x for x in numbers["races"]}
+    pick = 0
+    choices = {k: rb.Choice("keep") for k in ("overview", "classes", "rulebook", "fr_peoples")}
+    choices["races"] = rb.Choice("pick", [pick])
+    new, notes = await _rebuild(registry, old, choices)
+    assert any("keep their numbers" in n for n in notes)
+    got = {x["name"]: x for x in new.get_meta("gen:fr_peoples")["races"]}
+    assert got[first] == old_numbers[first]
+
+
+async def test_later_continents_can_be_kept_whole(isolated_data_dir):
+    from app.worldgen import continents as ct
+
+    registry, old = await _made(isolated_data_dir, continents=2)
+    settings = WorldSettings.model_validate(old.get_meta("settings"))
+    while await ct.build_step(FakeLLMService(seed=6), old, settings):
+        pass
+    land = old.get_meta("gen:c1:land")["name"]
+    opts = rb.options(old)
+    assert any(p["key"] == "continent:1" and land in p["label"] for p in opts["parts"])
+    new, _ = await _rebuild(registry, old, {"overview": rb.Choice("keep"), "continent:1": rb.Choice("keep")})
+    assert new.get_meta("gen:c1:land")["name"] == land
+    calls = 0
+
+    class Counting(FakeLLMService):
+        async def generate_json(self, *a, **kw):
+            nonlocal calls
+            calls += 1
+            return await super().generate_json(*a, **kw)
+
+    while await ct.build_step(Counting(seed=7), new, settings):
+        pass
+    assert calls == 0  # built again from the kept drafts
+    assert ct.plan(new)[1]["name"] == land
+
+
+async def test_your_own_codex_entries_and_classes_come_along(isolated_data_dir):
+    registry, old = await _made(isolated_data_dir)
+    old.add_lore("The tide-song", "legend", "Sung at every drowning.", source="player")
+    region = old.list_entities("region")[0]
+    mine = next(x for x in old.list_lore(include_undiscovered=True) if x.get("entity_id") == region["id"])
+    old.update_lore(mine["id"], body="My own words about this land.", source="player")
+    klass = old.list_entities("class")[0]
+    old.put_entity("class", "Tidecaller", {**klass["data"], "created_by": "player"})
+    opts = {p["key"]: p for p in rb.options(old)["parts"]}
+    assert [e["name"] for e in opts["your_classes"]["entries"]] == ["Tidecaller"]
+    choices = {k: rb.Choice("keep") for k in ("overview", "regions", "your_lore", "your_classes")}
+    new, _ = await _rebuild(registry, old, choices)
+    lore = new.list_lore(include_undiscovered=True)
+    assert any(x["title"] == "The tide-song" for x in lore)
+    ent = next(e for e in new.list_entities("region") if e["name"] == region["name"])
+    about = [x for x in lore if x.get("entity_id") == ent["id"]]
+    assert [x["body"] for x in about] == ["My own words about this land."]
+    assert "Tidecaller" in {e["name"] for e in new.list_entities("class")}
+    # Not ticked: nothing comes along.
+    new2, _ = await _rebuild(registry, old, {"overview": rb.Choice("keep")})
+    assert not any(x["title"] == "The tide-song" for x in new2.list_lore(include_undiscovered=True))
+
+
+async def test_kept_words_that_name_something_gone_are_touched_up(isolated_data_dir):
+    registry, old = await _made(isolated_data_dir)
+    gone = old.get_meta("gen:factions")["factions"][0]["name"]
+    towns = old.get_meta("gen:settlements")
+    towns["settlements"][0]["description"] = f"A harbour town loyal to the {gone}."
+    old.set_meta("gen:settlements", towns)
+    name = towns["settlements"][0]["name"]
+    choices = {k: rb.Choice("keep") for k in ("overview", "races", "regions", "settlements")}
+    new, _ = await _rebuild(registry, old, choices)
+    if gone in _names(new, "factions"):
+        return  # the stand-in model happened to make the same name again
+    town = next(t for t in new.get_meta("gen:settlements")["settlements"] if t["name"] == name)
+    assert gone.lower() not in town["description"].lower()
+    assert new.get_meta(rb.GONE) is None

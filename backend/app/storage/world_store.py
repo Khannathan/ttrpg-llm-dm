@@ -213,6 +213,12 @@ class WorldStore:
                 db.execute("DELETE FROM meta WHERE key=?", (f"{key}@{adventure}",))
             db.execute("DELETE FROM messages WHERE adventure=?", (adventure,))
 
+    def meta_keys(self, prefix: str) -> list[str]:
+        """The meta keys that start with ``prefix``."""
+        with self._conn() as db:
+            rows = db.execute("SELECT key FROM meta WHERE substr(key, 1, ?) = ? ORDER BY key", (len(prefix), prefix)).fetchall()
+        return [r["key"] for r in rows]
+
     def delete_meta_prefix(self, prefix: str) -> None:
         with self._conn() as db:
             db.execute("DELETE FROM meta WHERE key LIKE ?", (prefix + "%",))

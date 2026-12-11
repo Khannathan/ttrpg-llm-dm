@@ -47,7 +47,7 @@ async def rebuild_world(world_id: str, body: RebuildRequest, request: Request) -
     world is left as it is."""
     old = _ready(request, world_id)
     choices = {k: rb.Choice(c.mode, list(c.keep), c.instructions) for k, c in body.parts.items()}
-    unknown = set(choices) - set(rb.BY_KEY)
+    unknown = {k for k in choices if k not in rb.BY_KEY and not k.startswith(rb.CONTINENT)}
     if unknown:
         raise HTTPException(422, f"Unknown parts: {', '.join(sorted(unknown))}")
     name = rb.options(old)["name"] or body.settings.prompt[:40]

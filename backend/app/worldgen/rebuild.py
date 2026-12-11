@@ -88,7 +88,13 @@ PARTS: list[Part] = [
     Part("grind", "grind", "Grind spots", needs=MAP_PARTS),
     Part("bosses", "bosses", "World bosses", needs=MAP_PARTS),
     Part("relics", "relics", "Relics", needs=MAP_PARTS),
+    Part("map", "map", "Hex map, with your painting", needs=MAP_PARTS),
+    # Not world building: things the player made, carried over if ticked.
+    Part("your_lore", "", "Codex entries you wrote", list_key="entries", pickable=True),
+    Part("your_classes", "", "Classes you made", list_key="entries", pickable=True),
 ]  # fmt: skip
+CARRY = ("your_lore", "your_classes")
+CONTINENT = "continent:"  # a later continent, kept or made again whole: continent:<index>
 BY_KEY = {p.key: p for p in PARTS}
 LISTS = [p for p in PARTS if p.list_key]
 
@@ -99,6 +105,11 @@ REFS: dict[str, list[tuple[str, str]]] = {
     "factions": [("factions", "rivals"), ("settlements", "ruling_faction"), ("npcs:0", "faction")],
     "settlements": [("npcs:0", "settlement"), ("opening", "starting_settlement")],
 }
+MAP = "rebuild:map"  # the kept map, with the kind and name of everything on it
+CARRIED = "rebuild:carry:"
+GONE = "rebuild:gone"  # names of the old world that are gone -> what took their place (or None)
+KEPT = "rebuild:kept"  # the names of the kept entries of each list, for the touch-up  # the player's own things, put back when the world is done
+REUSE = ("fr_peoples", "fr_foes")  # free rein numbers: kept per entry when the rulebook is kept
 SLOTS = "rebuild:slots"  # kept regions' places on the map, by name: their index in the old list
 OLD = "rebuild:old:"  # old names of a list, to point kept things at what replaced them
 
@@ -194,6 +205,11 @@ def _linked(store: WorldStore, ent: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _ref(store: WorldStore, entity_id: str | None) -> list[str] | None:
+    e = store.get_entity(entity_id) if entity_id else None
+    return [e["kind"], e["name"]] if e else None
+
+
 def _start_town(store: WorldStore) -> str | None:
     return (store.get_meta("opening") or {}).get("starting_settlement_id")
 
@@ -239,6 +255,14 @@ def drafts(store: WorldStore) -> dict[str, Any]:
                 if got:
                     items.append(got)
         out[p.key] = {**gen, p.list_key: items}
+    if store.get_meta("map_built") and store.all_hexes():
+        out["map"] = {"built": True}
+    lore = [x for x in store.list_lore(include_undiscovered=True) if x["source"] in ("player", "expanded")]
+    if lore:
+        out["your_lore"] = {"entries": [{**x, "name": x["title"], "entity": _ref(store, x.get("entity_id"))} for x in lore]}
+    mine = [e for e in store.list_entities("class") if (e.get("data") or {}).get("created_by") == "player"]
+    if mine:
+        out["your_classes"] = {"entries": [{"name": e["name"], "data": e["data"]} for e in mine]}
     ov = out.get("overview")
     if ov:  # the pantheon, as the editor left it
         gods = [e for e in store.list_entities("deity") if _first_continent(e)]
@@ -248,6 +272,8 @@ def drafts(store: WorldStore) -> dict[str, Any]:
 
 
 def _line(p: Part, x: dict[str, Any]) -> str:
+    if p.key == "your_lore":
+        return str(x.get("category") or "")
     bits = [x.get(k) for k in ("kind", "biome", "role", "region", "occupation", "like", "threat") if x.get(k)]
     return ", ".join(str(b) for b in bits[:2])
 
@@ -269,8 +295,19 @@ def options(store: WorldStore) -> dict[str, Any]:
             "key": p.key, "step": p.step, "label": p.label, "needs": list(p.needs),
             "pickable": bool(p.list_key and p.pickable), "entries": entries,
         })  # fmt: skip
+    for c in continents(store):
+        parts.append({
+            "key": f"{CONTINENT}{c['index']}", "step": "", "label": f"Continent {c['index'] + 1}: {c['name'] or 'not built yet'}",
+            "needs": [], "pickable": False, "entries": None,
+        })  # fmt: skip
     ov = store.get_meta("overview") or {}
     return {"name": ov.get("name") or store.get_meta("name_hint") or "", "settings": settings, "parts": parts}
+
+
+def continents(store: WorldStore) -> list[dict[str, Any]]:
+    """The old world's later continents that have anything made."""
+    rows = store.get_world_meta("continents") or []
+    return [c for c in rows if c.get("index", 0) > 0 and store.meta_keys(f"gen:c{c['index']}:")]
 
 
 # ---- making the new world ---------------------------------------------------------
@@ -281,6 +318,7 @@ class Choice:
     mode: str = REMAKE
     keep: list[int] = field(default_factory=list)  # with PICK: indices of the entries kept
     instructions: str = ""
+    reuse: bool = False  # made again, but what's kept keeps its numbers (fr_peoples, fr_foes)
 
 
 def settle_choices(
@@ -307,11 +345,14 @@ def settle_choices(
             missing = [BY_KEY[k].label for k in p.needs if k in BY_KEY and not _whole(k, out, counts, old.counts)]
             if p.key == "sites" and counts["sites"] != old.counts["sites"]:
                 missing.append("the same number of small sites")
-            if p.key in ("grind", "bosses", "relics") and settings.world_size != old.world_size:
+            if p.key in ("grind", "bosses", "relics", "map") and settings.world_size != old.world_size:
                 missing.append("the same world size")
             if p.key == "opening" and not _start_kept(have, out):
                 missing.append("its starting town")
-            if missing:
+            if missing and p.key in REUSE and _whole("rulebook", out, counts, old.counts):
+                notes.append(f"{p.label}: the kept ones keep their numbers, new ones get new numbers.")
+                c = Choice(REMAKE, [], c.instructions, reuse=True)
+            elif missing:
                 notes.append(f"{p.label} will be made again: keeping it needs {', '.join(missing)} kept.")
                 c = Choice(REMAKE, [], c.instructions)
         out[p.key] = c
@@ -346,7 +387,9 @@ def seed_world(
     Returns notes on keeps that had to become remakes."""
     have = drafts(old)
     old_settings = WorldSettings.model_validate(old.get_meta("settings"))
+    asked = choices
     choices, notes = settle_choices(have, choices, settings, old_settings)
+    kept_names: dict[str, list[str]] = {}
     counts = settings.counts
     for p in PARTS:
         c = choices[p.key]
@@ -357,13 +400,22 @@ def seed_world(
         if c.mode == REMAKE:
             if p.list_key and p.key in have:
                 new.set_meta(f"{OLD}{p.key}", [x.get("name", "") for x in have[p.key][p.list_key]])
+            if c.reuse:
+                _reuse_numbers(new, p.key, have, choices)
             continue
         data = have[p.key]
+        if p.key == "map":
+            new.set_meta(MAP, map_snapshot(old, old_settings))
+            continue
         if not p.list_key:
             new.set_meta(f"gen:{p.key}", data)
             continue
         items = data[p.list_key]
         kept = items if c.mode == KEEP else [items[i] for i in c.keep]
+        if p.key in CARRY:
+            new.set_meta(f"{CARRIED}{p.key}", kept)
+            continue
+        kept_names.setdefault(p.key, [x.get("name", "") for x in kept])
         if c.mode == KEEP and not _grows(p, counts, old_settings.counts):
             new.set_meta(f"gen:{p.key}", data)
             continue
@@ -371,6 +423,19 @@ def seed_world(
         new.set_meta(f"{OLD}{p.key}", [x.get("name", "") for x in items])
         if p.key == "regions":
             new.set_meta(SLOTS, {x["name"]: i for i, x in enumerate(items) if x in kept})
+    for key in TOUCH_SINGLE:
+        if choices[key].mode == KEEP and key in have:
+            kept_names[key] = []
+    new.set_meta(KEPT, kept_names)
+    # Later continents kept whole: their drafts, so they're built again from them.
+    for row in continents(old):
+        k = row["index"]
+        c = asked.get(f"{CONTINENT}{k}") or Choice()
+        if c.mode == KEEP and k < settings.continents:
+            for key in old.meta_keys(f"gen:c{k}:"):
+                new.set_meta(key, old.get_meta(key))
+        elif c.mode == KEEP:
+            notes.append(f"Continent {k + 1} is left out: the new world has {settings.continents} continents.")
     # The same seeds, so kept regions and the map land where they were.
     for key in ("seed", "layout_seed"):
         value = old.get_meta(key)
@@ -382,11 +447,41 @@ def seed_world(
         if p.key in have and (not p.when or p.when(settings)):
             steps.setdefault(p.step, []).append(choices[p.key].mode)
     for step, modes in steps.items():
-        if all(m == KEEP for m in modes) and not any(new.get_meta(f"part:{p.key}") for p in PARTS if p.step == step):
+        if step and all(m == KEEP for m in modes) and not any(new.get_meta(f"part:{p.key}") for p in PARTS if p.step == step):
             new.set_meta(f"approved:{step}", True)
     new.set_meta("rebuilt_from", {"name": (old.get_meta("overview") or {}).get("name", ""), "at": time.time()})
     new.set_meta("rebuild_notes", notes)
     return notes
+
+
+def kept_items(have: dict[str, Any], choices: dict[str, Choice], key: str) -> list[dict[str, Any]]:
+    """The entries of list ``key`` that the rebuild keeps."""
+    p, c = BY_KEY[key], choices.get(key) or Choice()
+    items = (have.get(key) or {}).get(p.list_key or "") or []
+    return items if c.mode == KEEP else [items[i] for i in c.keep] if c.mode == PICK else []
+
+
+def _reuse_numbers(new: WorldStore, key: str, have: dict[str, Any], choices: dict[str, Choice]) -> None:
+    """Free rein numbers for the kept classes, peoples and foes, so only new ones are asked for."""
+    old = have.get(key) or {}
+
+    def mine(entries: list[dict[str, Any]], kept: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        by = {_norm(x.get("name")): x for x in entries}
+        return [by[_norm(k.get("name"))] for k in kept if _norm(k.get("name")) in by]
+
+    if key == "fr_peoples":
+        part = {
+            "classes": mine(old.get("classes") or [], kept_items(have, choices, "classes")),
+            "races": mine(old.get("races") or [], kept_items(have, choices, "races")),
+        }
+        if part["classes"] or part["races"]:
+            new.set_meta("part:fr_peoples", part)
+    elif key == "fr_foes":
+        kept = kept_items(have, choices, "foes")
+        nums = mine(old.get("foes") or [], kept)
+        if nums and len(nums) == len(kept):  # the kept foes come first in the new pool
+            new.set_meta("part:fr_foes", nums)
+            new.set_meta("part:fr_foes:at", len(kept))
 
 
 # ---- during the run (called by the pipeline) ----------------------------------------
@@ -434,9 +529,16 @@ def relink(store: WorldStore, key: str, items: list[dict[str, Any]]) -> None:
     map; else the new entries in turn)."""
     old: list[str] | None = store.get_meta(f"{OLD}{key}")
     store.set_meta(f"{OLD}{key}", None)
-    if not old or key not in REFS:
+    if not old:
         return
     now = {_norm(x.get("name")) for x in items}
+    gone = store.get_meta(GONE) or {}
+    for name in old:
+        if name and _norm(name) not in now:
+            gone[name] = None
+    if key not in REFS:
+        store.set_meta(GONE, gone)
+        return
     fresh = [x["name"] for x in items if _norm(x.get("name")) not in {_norm(o) for o in old}]
     swap: dict[str, str] = {}
     for i, name in enumerate(old):
@@ -448,6 +550,10 @@ def relink(store: WorldStore, key: str, items: list[dict[str, Any]]) -> None:
             swap[_norm(name)] = fresh[len(swap) % len(fresh)]
         elif items:
             swap[_norm(name)] = items[len(swap) % len(items)]["name"]
+    for name in old:
+        if _norm(name) in swap:
+            gone[name] = swap[_norm(name)]
+    store.set_meta(GONE, gone)
     if not swap:
         return
     for target, fld in REFS[key]:
@@ -490,6 +596,215 @@ def remaining(slots: list[str], made: list[dict[str, Any]]) -> list[str]:
                 del left[i]
                 break
     return left
+
+
+# ---- touching up kept words that name something gone ------------------------------------
+
+TOUCH_SINGLE = ("overview", "opening")
+LIST_SCHEMAS: dict[str, type[BaseModel]] = {
+    "races": sc.RaceList, "classes": sc.ClassList, "regions": sc.RegionList, "factions": sc.FactionList,
+    "settlements": sc.SettlementList, "points": sc.PointList, "plants": sc.PlantPool, "animals": sc.AnimalPool,
+    "foes": sc.FoePool, "statuses": sc.StatusList, "npcs:0": sc.NPCList,
+}  # fmt: skip
+SINGLE_SCHEMAS: dict[str, type[BaseModel]] = {"overview": sc.WorldOverview, "opening": sc.Opening}
+TOUCH_PER_CALL = 4
+
+
+def _words(x: Any) -> str:
+    if isinstance(x, str):
+        return x
+    if isinstance(x, list):
+        return " ".join(_words(v) for v in x)
+    if isinstance(x, dict):
+        return " ".join(_words(v) for k, v in x.items() if k != "name")
+    return ""
+
+
+def _mentions(x: dict[str, Any], gone: dict[str, str | None]) -> list[str]:
+    import re
+
+    text = _words(x)
+    return [n for n in gone if len(n) >= 3 and re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.IGNORECASE)]
+
+
+def _texts(orig: Any, new: Any) -> Any:
+    """``orig`` with the words of ``new``: only text changes, never a name, number or choice."""
+    if isinstance(orig, str) and isinstance(new, str):
+        return new
+    if isinstance(orig, dict) and isinstance(new, dict):
+        return {k: (v if k == "name" or k not in new else _texts(v, new[k])) for k, v in orig.items()}
+    if isinstance(orig, list) and isinstance(new, list) and len(orig) == len(new):
+        return [_texts(a, b) for a, b in zip(orig, new)]
+    return orig
+
+
+def to_touch(store: WorldStore) -> list[tuple[str, list[int], list[str]]]:
+    """What the touch-up would rewrite: (part, indices of its entries, the gone names they use)."""
+    gone: dict[str, str | None] = store.get_meta(GONE) or {}
+    kept: dict[str, list[str]] = store.get_meta(KEPT) or {}
+    if not gone or not kept:
+        return []
+    out = []
+    for key, names in kept.items():
+        data = store.get_meta(f"gen:{key}")
+        if data is None:
+            continue
+        if key in SINGLE_SCHEMAS:
+            hits = _mentions(data, gone)
+            if hits:
+                out.append((key, [], hits))
+            continue
+        lk = BY_KEY[key].list_key or key
+        mine = {_norm(n) for n in names}
+        idx, hits = [], set()
+        for i, x in enumerate(data.get(lk) or []):
+            if _norm(x.get("name")) in mine and (h := _mentions(x, gone)):
+                idx.append(i)
+                hits |= set(h)
+        if idx:
+            out.append((key, idx, sorted(hits)))
+    return out
+
+
+async def touch_up(llm: Any, store: WorldStore, settings: WorldSettings, context: str) -> int:
+    """Kept entries whose words name something that's gone (a remade region, an old faction)
+    are rewritten by the model, changing only those mentions. Returns how many were changed."""
+    from app.llm.structured import StructuredOutputError
+    from app.worldgen import prompts
+
+    gone: dict[str, str | None] = store.get_meta(GONE) or {}
+    work = to_touch(store)
+    changed = 0
+    for key, idx, hits in work:
+        lines = "; ".join(f"{n} (now {gone[n]})" if gone.get(n) else f"{n} (no longer exists)" for n in hits)
+        task_head = (
+            "These names are no longer part of this world: " + lines + ".\n"
+            "Rewrite the entries below so they no longer mention them: use the new name where one is given, "
+            "otherwise name something listed above that still exists, or leave the mention out. Change nothing "
+            "else: keep every name, number and choice, and keep the words as close as you can.\n\n"
+        )
+        data = store.get_meta(f"gen:{key}")
+        if key in SINGLE_SCHEMAS:
+            chunks: list[list[int]] = [[]]
+        else:
+            chunks = [idx[i : i + TOUCH_PER_CALL] for i in range(0, len(idx), TOUCH_PER_CALL)]
+        for chunk in chunks:
+            import json
+
+            lk = BY_KEY[key].list_key or key
+            shown = data if key in SINGLE_SCHEMAS else {lk: [data[lk][i] for i in chunk]}
+            messages = [
+                {"role": "system", "content": prompts.system_prompt(settings)},
+                {"role": "user", "content": f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task_head}"
+                 f"ENTRIES:\n{json.dumps(shown, ensure_ascii=False)}"},
+            ]  # fmt: skip
+            schema = SINGLE_SCHEMAS.get(key) or LIST_SCHEMAS[key]
+            try:
+                reply = (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
+            except StructuredOutputError:
+                continue  # the old words stay; nothing breaks
+            if key in SINGLE_SCHEMAS:
+                data = _texts(data, reply)
+                changed += 1
+            else:
+                back = [x for x in reply.get(lk) or [] if isinstance(x, dict)]
+                got = {_norm(x.get("name")): x for x in back}
+                for j, i in enumerate(chunk):
+                    # By name; else by place in the reply.
+                    new = got.get(_norm(data[lk][i].get("name"))) or (back[j] if j < len(back) else None)
+                    if new:
+                        data[lk][i] = _texts(data[lk][i], new)
+                        changed += 1
+            store.set_meta(f"gen:{key}", data)
+    store.set_meta(GONE, None)
+    store.set_meta(KEPT, None)
+    return changed
+
+
+# ---- the kept map -------------------------------------------------------------------
+
+
+def map_snapshot(old: WorldStore, settings: WorldSettings) -> dict[str, Any]:
+    """The starting continent's hexes and roads, with the kind and name of every region and
+    feature on them (the new world's things get new ids)."""
+    from app.worldgen.hexmap import MAP_SIZES
+
+    cols, rows = MAP_SIZES.get(settings.world_size, MAP_SIZES["medium"])
+    hexes = [h for h in old.all_hexes() if h["col"] < cols and h["row"] < rows]
+    refs: dict[str, list[str]] = {}
+    for h in hexes:
+        for key in ("region_id", "feature_id"):
+            if h.get(key) and h[key] not in refs and (r := _ref(old, h[key])):
+                refs[h[key]] = r
+    roads = [r for r in old.load_map()["roads"] if r["from_id"] in refs and r["to_id"] in refs]
+    return {"hexes": hexes, "roads": roads, "refs": refs, "size": [cols, rows]}
+
+
+def restore_map(store: WorldStore, ids: dict[str, dict[str, str]]) -> bool:
+    """Lay the kept map back down under the new world's things. False if there's none to
+    keep (or it no longer fits), and the map is drawn as usual."""
+    from app.worldgen.hexmap import REVEAL_RADIUS, reveal_around
+
+    snap = store.get_meta(MAP)
+    store.set_meta(MAP, None)
+    if not snap:
+        return False
+    names = {kind: {_norm(n): i for n, i in got.items()} for kind, got in ids.items()}
+
+    def now(old_id: str | None) -> str | None:
+        ref = snap["refs"].get(old_id or "")
+        return names.get(ref[0], {}).get(_norm(ref[1])) if ref else None
+
+    hexes, where = [], {}
+    for h in snap["hexes"]:
+        h = {**h, "region_id": now(h.get("region_id")), "feature_id": now(h.get("feature_id"))}
+        if h["feature_id"]:
+            where[h["feature_id"]] = (h["col"], h["row"])
+        hexes.append(h)
+    opening = store.get_meta("opening") or {}
+    start_id = opening.get("starting_settlement_id")
+    if start_id not in where:
+        return False
+    roads = [{**r, "from_id": now(r["from_id"]), "to_id": now(r["to_id"])} for r in snap["roads"]]
+    store.save_map(hexes, [r for r in roads if r["from_id"] and r["to_id"]])
+    for fid, (c, r) in where.items():
+        ent = store.get_entity(fid)
+        if ent:
+            store.put_entity(ent["kind"], ent["name"], {**ent["data"], "hex": [c, r]}, fid)
+    cols, rows = snap["size"]
+    start = where[start_id]
+    store.set_meta("map_size", {"cols": cols, "rows": rows})
+    store.set_meta("start", {"settlement_id": start_id, "hex": list(start)})
+    store.set_meta("party", {"hex": list(start)})
+    store.set_meta("revealed", reveal_around((cols, rows), start, REVEAL_RADIUS))
+    return True
+
+
+# ---- the player's own things ----------------------------------------------------------
+
+
+def carry_over(store: WorldStore) -> None:
+    """Put back the codex entries and classes the player made in the old world (when the
+    new world is done, so the codex they join is built)."""
+    lore = store.get_meta(f"{CARRIED}your_lore") or []
+    for x in lore:
+        entry = {k: v for k, v in x.items() if k not in ("name", "entity")}
+        ref = x.get("entity")
+        entry["entity_id"] = None
+        if ref:
+            match = [e for e in store.list_entities(ref[0]) if _norm(e["name"]) == _norm(ref[1])]
+            if not match:
+                continue  # about something that isn't in the new world
+            entry["entity_id"] = match[0]["id"]
+            for old in store.list_lore(include_undiscovered=True):
+                if old.get("entity_id") == entry["entity_id"] and old["source"] == "generated":
+                    store.delete_lore(old["id"])  # the player's version replaces it
+        store.put_lore_row(entry)
+    for x in store.get_meta(f"{CARRIED}your_classes") or []:
+        if not any(_norm(e["name"]) == _norm(x["name"]) for e in store.list_entities("class")):
+            store.put_entity("class", x["name"], x["data"])
+    store.set_meta(f"{CARRIED}your_lore", None)
+    store.set_meta(f"{CARRIED}your_classes", None)
 
 
 __all__ = ["PARTS", "Choice", "RebuildError", "options", "seed_world", "drafts", "scale"]
