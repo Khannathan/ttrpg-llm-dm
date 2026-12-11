@@ -5,9 +5,12 @@ play can start. If the world was made with more than one continent, this module 
 the others one model call at a time, in gaps when the model is free (``ContinentWorker``),
 or straight through on the world model's own machine with "Two machines" on.
 
-Each new continent is made at the same scale as the first (app/worldgen/scale.py): its own
-name and summary, regions, the full count of factions, settlements, places and small sites,
-and its own pools of plants, animals and foes, laid out on a map block of the same size. The
+Each new continent is made at the same scale as the first (app/worldgen/scale.py) and with
+nothing borrowed: its own name and summary, 3-5 native peoples and 1-2 classes (playable
+once any hero has set foot there, ``landed``), its own gods, regions, the full count of
+factions, settlements, places and small sites, its own pools of plants, animals and foes,
+its own statuses (with "Invented statuses" on) and legends. Every name is checked against
+the whole world's. All of it is laid out on a map block of the same size as the first. The
 blocks sit side by side with open sea between them, so the world's map grows to the right
 and downwards and every hex already on it keeps its coordinates. A finished continent's
 hexes start in fog like the rest of the unexplored world; the player hears of it as a
@@ -34,6 +37,7 @@ from app.storage.world_store import WorldStore
 from app.worldgen import batches, layout, prompts, scale, sites, territory
 from app.worldgen import schemas as sc
 from app.worldgen.hexmap import MAP_SIZES, MapFeature, MapRegion, generate_map
+from app.rules.templates import apply_class_template, apply_race_template
 from app.worldgen.pipeline import PENDING, POOLS, NameMatcher, _brief_from_codex, ordered
 from app.worldgen.settings import WorldSettings
 
@@ -43,7 +47,9 @@ SEA_GAP = 8  # columns (and rows, rounded to even) of open sea between two conti
 GRID_COLS = 3  # continents per row of the world map: 1-3 in one row, 4-6 in two
 QUIET_S = 20.0  # with one machine, wait this long after the last model call
 TICK_S = float(os.environ.get("TTRPG_CONTINENT_TICK", os.environ.get("TTRPG_CLOCK_TICK", "5")))
-STEPS = ("land", "regions", "factions", "settlements", "points", "sites", "plants", "animals", "foes")
+STEPS = ("land", "peoples", "classes", "gods", "regions", "factions", "settlements", "points", "sites",
+         "plants", "animals", "foes", "statuses", "legends")
+ONE_CALL = {"land", "gods", "legends"}  # made in a single reply; the rest are lists made in batches
 
 
 class ContinentOverview(BaseModel):
@@ -99,16 +105,29 @@ def _context(store: WorldStore, index: int) -> str:
     if land:
         parts.append(f"THIS NEW CONTINENT: {land['name']} - {land['summary']}")
     for key, label, fmt in (
+        ("peoples", "ITS OWN PEOPLES", lambda r: f"{r['name']}: {r.get('description', '')[:160]}"),
+        ("classes", "ITS OWN CLASSES", lambda c: f"{c['name']} ({c.get('role', '')})"),
+        ("gods", "ITS GODS", lambda d: f"{d['name']}, {d.get('domain', '')}"),
         ("regions", "ITS REGIONS", lambda r: f"{r['name']} ({r['biome']}, {r['location']}, danger {r['danger_level']})"),
         ("factions", "ITS FACTIONS", lambda f: f"{f['name']} ({f['kind']}, based in {f['home_region']})"),
         ("settlements", "ITS SETTLEMENTS", lambda t: f"{t['name']} ({t['kind']} in {t['region']})"),
     ):
         data = store.get_meta(f"gen:c{index}:{key}")
         if data:
-            parts.append(label + ":\n" + "\n".join(f"- {fmt(x)}" for x in data[key]))
+            parts.append(label + ":\n" + "\n".join(f"- {fmt(x)}" for x in data[_list_key(key)]))
     races = [e["name"] for e in store.list_entities("race")]
-    parts.append("PEOPLES OF THE WORLD: " + ", ".join(races))
+    parts.append("PEOPLES OF THE KNOWN LANDS (rare travellers here): " + ", ".join(races))
     return "\n\n".join(parts)
+
+
+def _list_key(step: str) -> str:
+    return {"peoples": "races", "gods": "gods"}.get(step, step)
+
+
+def natives(store: WorldStore, k: int) -> dict[str, int]:
+    """How many peoples and classes continent ``k`` has of its own (scale.NATIVE_*)."""
+    rng = random.Random(f"{store.get_world_meta('seed') or 0}:c{k}:natives")
+    return {"peoples": rng.randint(*scale.NATIVE_PEOPLES), "classes": rng.randint(*scale.NATIVE_CLASSES)}
 
 
 def _task(step: str, settings: WorldSettings) -> tuple[type[BaseModel], Any]:
@@ -120,6 +139,28 @@ def _task(step: str, settings: WorldSettings) -> tuple[type[BaseModel], Any]:
             "Invent it: its name, what it is like, and the tale sailors tell of it. Make it feel different "
             "from the lands already established, while fitting the same world."
         )
+    if step == "peoples":
+        return sc.RaceList, lambda n: prompts.races_task(settings, n) + (
+            " These peoples are native to the new continent: found nowhere in the known lands, "
+            "and unlike any people already established."
+        )
+    if step == "classes":
+        return sc.ClassList, lambda n: prompts.classes_task(settings, n) + (
+            " These are the new continent's own traditions, unlike any class already established."
+        )
+    if step == "gods":
+        return sc.GodList, (
+            "Create 2-4 gods or powers worshipped on the new continent: its own, unknown in the known lands "
+            "(or known there by other names and other natures)."
+        )
+    if step == "statuses":
+        return sc.StatusList, lambda n: prompts.statuses_task(n) + (
+            " These belong to the new continent: its own poisons, curses and blessings, new to the world."
+        )
+    if step == "legends":
+        return sc.LegendList, (
+            "Write 3-5 legends the folk of the new continent tell: myths of its gods, its peoples and its past."
+        )
     if step == "regions":
         return sc.RegionList, lambda n: prompts.regions_task(settings, n) + " These regions are all on the new continent."
     if step == "factions":
@@ -129,7 +170,8 @@ def _task(step: str, settings: WorldSettings) -> tuple[type[BaseModel], Any]:
         )
     if step == "settlements":
         return sc.SettlementList, lambda n: prompts.settlements_task(settings, n) + (
-            " All on the new continent's regions, with peoples from the list above."
+            " All on the new continent's regions. Their people are mostly its own peoples (above), with at "
+            "most a few travellers from the known lands."
         )
     if step == "points":
         return sc.PointList, lambda n: prompts.points_task(settings, n) + " All on the new continent's regions."
@@ -137,6 +179,9 @@ def _task(step: str, settings: WorldSettings) -> tuple[type[BaseModel], Any]:
 
 
 LINES = {
+    "peoples": lambda x: x["name"],
+    "classes": lambda x: x["name"],
+    "statuses": lambda x: f"{x['name']} (like {x.get('like', '')})",
     "regions": lambda r: f"{r['name']} ({r.get('biome', '')}, {r.get('location', '')}, danger {r.get('danger_level', '')})",
     "factions": lambda f: f"{f['name']} ({f.get('kind', '')}, based in {f.get('home_region', '')})",
     "settlements": lambda t: f"{t['name']} ({t.get('kind', '')} in {t.get('region', '')})",
@@ -166,12 +211,25 @@ def rulers(store: WorldStore, k: int) -> dict[str, str | None]:
 
 def world_names(store: WorldStore) -> list[str]:
     """Every name the world already has, so a new continent's things never repeat one."""
-    return [e["name"] for e in store.list_entities()] + [c.get("name", "") for c in plan(store) if c.get("name")]
+    from app.worldgen import nature
+    from app.worldgen import statuses as wst
+
+    life = store.get_world_meta(nature.META) or {}
+    living = {x.get("name", "") for v in life.values() for kind in ("plants", "animals", "foes") for x in v.get(kind) or []}
+    return (
+        [e["name"] for e in store.list_entities()]
+        + [c.get("name", "") for c in plan(store) if c.get("name")]
+        + [d.get("name", "") for d in wst.of(store)]
+        + sorted(living)
+    )
 
 
 def counts(settings: WorldSettings) -> dict[str, int]:
-    """Each new continent is made at the same scale as the first (app/worldgen/scale.py)."""
-    return settings.counts
+    """Each new continent is made at the same scale as the first (app/worldgen/scale.py); it
+    adds half again the world's count of statuses of its own."""
+    n = dict(settings.counts)
+    n["statuses"] = max(3, n.get("statuses", 8) // 2) if settings.invented_statuses else 0
+    return n
 
 
 async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bool:
@@ -183,7 +241,7 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
     k = c["index"]
     if c["status"] == "waiting":
         _set(store, k, status="building", started_at=time.time())
-    n = counts(settings)
+    n = {**counts(settings), **natives(store, k)}
     for step in STEPS:
         if store.get_meta(f"gen:c{k}:{step}") is not None:
             continue
@@ -197,10 +255,14 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
             with llm_job("worldgen"):
                 return (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
 
-        if step == "land":
+        if step in ONE_CALL:
             data = await ask(task)
-            store.set_meta(f"gen:c{k}:land", data)
-            _set(store, k, name=data["name"])
+            store.set_meta(f"gen:c{k}:{step}", data)
+            if step == "land":
+                _set(store, k, name=data["name"])
+            return True
+        if n.get(step, 1) <= 0:  # e.g. no statuses of its own with "Invented statuses" off
+            store.set_meta(f"gen:c{k}:{step}", {_list_key(step): []})
             return True
         # One batch per piece of work, so play always gets the model next.
         if step == "sites":
@@ -230,7 +292,7 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
                 extra = sites.where_task(sites.place_slots(regions_in, n["points"])[len(made) : len(made) + m])
             return prompts.more(task(m) + extra, [line(x) for x in made])
 
-        await batches.make_list(store, f"c{k}:{step}", step, n[step], text, ask, kind=step, taken=world_names(store), budget=1)
+        await batches.make_list(store, f"c{k}:{step}", _list_key(step), n[step], text, ask, kind=step, taken=world_names(store), budget=1)
         return True
     lay_out(store, settings, k)
     await name_new_spots(llm, store, settings)
@@ -256,8 +318,9 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
     factions_in = store.get_meta(f"gen:c{k}:factions")["factions"]
     towns_in = store.get_meta(f"gen:c{k}:settlements")["settlements"]
     points_in = store.get_meta(f"gen:c{k}:points")["points"]
-    known = {kind: {e["name"]: e["id"] for e in store.list_entities(kind)} for kind in ("region", "faction", "settlement", "poi", "npc", "race")}
-    made: dict[str, dict[str, str]] = {kind: {} for kind in ("region", "faction", "settlement", "poi")}
+    kinds = ("deity", "race", "class", "region", "faction", "settlement", "poi")
+    known = {kind: {e["name"]: e["id"] for e in store.list_entities(kind)} for kind in (*kinds, "npc")}
+    made: dict[str, dict[str, str]] = {kind: {} for kind in kinds}
     tag = {"continent": k, "continent_name": land["name"]}
 
     def put(kind: str, data: dict[str, Any]) -> str | None:
@@ -270,6 +333,16 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
         return entity_id
 
     from app.worldgen import nature
+    from app.worldgen import statuses as wst
+
+    # Its own peoples, classes and gods: playable once a hero lands there (``landed``).
+    for d in (store.get_meta(f"gen:c{k}:gods") or {}).get("gods") or []:
+        put("deity", dict(d))
+    for r in (store.get_meta(f"gen:c{k}:peoples") or {}).get("races") or []:
+        put("race", apply_race_template({**r, "native": True}))
+    for c in (store.get_meta(f"gen:c{k}:classes") or {}).get("classes") or []:
+        put("class", apply_class_template({**c, "native": True}))
+    wst.add(store, store.get_meta(f"gen:c{k}:statuses"), k)
 
     placed = layout.place_regions(regions_in, spot_seed(store, k))
     pools = {kind: (store.get_meta(f"gen:c{k}:{kind}") or {}).get(kind) or [] for kind in POOLS}
@@ -294,8 +367,8 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
         if rid and fid:
             ent = store.get_entity(rid)
             store.put_entity("region", ent["name"], {**ent["data"], "claimed_by": fid}, rid)
-    races = NameMatcher(known["race"])
-    race_ids = list(known["race"].values())
+    races = NameMatcher({**known["race"], **made["race"]})
+    race_ids = list(made["race"].values()) or list(known["race"].values())  # its own peoples first
     for t in towns_in:
         t = dict(t)
         t["region_id"] = regions.match(t["region"]) or rng.choice(region_ids)
@@ -336,13 +409,46 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
 
     from app.worldgen.codex import render
 
-    for kind in ("region", "faction", "settlement", "poi"):
+    for legend in (store.get_meta(f"gen:c{k}:legends") or {}).get("legends") or []:
+        store.add_lore(legend["title"], "legend", legend["text"], discovered=False, tags=[land["name"].lower()])
+    for kind in kinds:
         for entity_id in made[kind].values():
             e = store.get_entity(entity_id)
             out = render(store, e)
             if out:
                 title, category, body = out
                 store.add_lore(title, category, body, entity_id=entity_id, discovered=False)
+
+
+def landed(store: WorldStore) -> set[int]:
+    """The continents some hero has set foot on (the starting one always)."""
+    return {0, *(int(x) for x in store.get_world_meta("landed") or [])}
+
+
+def playable(store: WorldStore, entity: dict[str, Any]) -> bool:
+    """A continent's own people or class can be played once a hero has landed there."""
+    d = entity.get("data") or {}
+    return not d.get("native") or int(d.get("continent", 0) or 0) in landed(store)
+
+
+def touch(store: WorldStore, hex_: Any) -> str | None:
+    """Note that a hero stands at ``hex_``; the first time on a new continent, its own
+    peoples and classes open to new heroes. Returns the line to tell the player, if any."""
+    if not hex_:
+        return None
+    cells = store.get_hexes([(int(hex_[0]), int(hex_[1]))])
+    rid = cells[0].get("region_id") if cells else None
+    region = store.get_entity(rid) if rid else None
+    k = int(((region or {}).get("data") or {}).get("continent", 0) or 0)
+    if k in landed(store):
+        return None
+    store.set_world_meta("landed", sorted(landed(store) | {k}))
+    natives_ = [e["name"] for kind in ("race", "class") for e in store.list_entities(kind)
+                if e["data"].get("native") and int(e["data"].get("continent", 0) or 0) == k]  # fmt: skip
+    name = (region or {}).get("data", {}).get("continent_name") or "this land"
+    if not natives_:
+        return None
+    return f"You are the first to set foot on {name}. New heroes may now be made from its own: {', '.join(natives_)}."
 
 
 def paste_map(store: WorldStore, settings: WorldSettings, k: int, made: dict[str, dict[str, str]]) -> None:

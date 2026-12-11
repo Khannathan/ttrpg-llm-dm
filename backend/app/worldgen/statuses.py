@@ -27,6 +27,26 @@ def settle(store: WorldStore, gen: dict[str, Any] | None) -> list[dict[str, Any]
     return defs
 
 
+def add(store: WorldStore, gen: dict[str, Any] | None, continent: int) -> list[dict[str, Any]]:
+    """A new continent's own statuses, checked like the first and added to the world's."""
+    have = of(store)
+    taken = {d["id"] for d in have}
+    new: list[dict[str, Any]] = []
+    notes = list(store.get_world_meta(NOTES) or [])
+    for raw in [_flat(x) for x in (gen or {}).get("statuses", [])]:
+        if len(have) + len(new) >= st.MAX_WORLD:
+            break
+        d, why = st.check(raw, taken)
+        notes += why
+        if d:
+            d["continent"] = continent
+            new.append(d)
+            taken.add(d["id"])
+    store.set_world_meta(META, have + new)
+    store.set_world_meta(NOTES, notes)
+    return new
+
+
 def _flat(raw: dict[str, Any]) -> dict[str, Any]:
     out = dict(raw)
     if out.get("linger") == "none":

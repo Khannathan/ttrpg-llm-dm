@@ -41,15 +41,17 @@ dice = Dice()
 @router.get("/worlds/{world_id}/character-options")
 def options(world_id: str, request: Request) -> dict[str, Any]:
     """What the creator can offer: the world's playable peoples and its classes, plus the rules."""
+    from app.worldgen import continents as ct
+
     store = _ready(request, world_id)
     races = [
-        r for r in store.list_entities("race") if r["data"].get("playable", True)
+        r for r in store.list_entities("race") if r["data"].get("playable", True) and ct.playable(store, r)
     ] or store.list_entities("race")
     settings = store.get_meta("settings") or {}
     return {
         "ruleset": settings.get("ruleset", "5e_like"),
         "races": races,
-        "classes": store.list_entities("class"),
+        "classes": [c for c in store.list_entities("class") if ct.playable(store, c)],
         "alignments": [a.value for a in Alignment if a != Alignment.UNALIGNED],
         "abilities": ABILITIES,
         "skills": SKILLS,
@@ -123,6 +125,10 @@ async def create_character(
         raise HTTPException(400, "Unknown people")
     if not klass or klass["kind"] != "class":
         raise HTTPException(400, "Unknown class")
+    from app.worldgen import continents as ct
+
+    if not ct.playable(store, race) or not ct.playable(store, klass):
+        raise HTTPException(400, "No hero has set foot on that land yet")
     rolled = None
     if choices.method == "roll":
         saved = store.get_meta(f"roll:{choices.roll_id}") if choices.roll_id else None

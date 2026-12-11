@@ -35,7 +35,7 @@ async def test_continents_grow_the_world(isolated_data_dir):
     steps = 0
     while await ct.build_step(llm, store, settings):
         steps += 1
-        assert steps < 80
+        assert steps < 200
     assert all(c["status"] == "ready" and c["name"] for c in ct.plan(store))
     assert steps >= 2 * (len(ct.STEPS) + 1)  # one model call per step at least (lists take a few), and laying out
 
@@ -68,6 +68,24 @@ async def test_continents_grow_the_world(isolated_data_dir):
     named = store.get_world_meta("grind_spots") or {}
     new_spots = [s for s in grind.compute(store) if s["region_id"] not in regions_before]
     assert new_spots and len(named) > named_before  # ones the model skips keep code names
+
+    # Each new continent has its own peoples, classes and gods, playable only once landed on.
+    for k in (1, 2):
+        mine = {kind: [e for e in store.list_entities(kind) if e["data"].get("continent") == k] for kind in ("race", "class", "deity")}
+        assert 3 <= len(mine["race"]) <= 5 and 1 <= len(mine["class"]) <= 2 and mine["deity"]
+        assert all(e["data"]["native"] and not ct.playable(store, e) for e in mine["race"] + mine["class"])
+        towns = [t for t in store.list_entities("settlement") if t["data"].get("continent") == k]
+        assert any(set(t["data"]["race_ids"]) & {r["id"] for r in mine["race"]} for t in towns)
+        pools = {kind: (store.get_meta(f"gen:c{k}:{kind}") or {}).get(kind) for kind in ("plants", "animals", "foes")}
+        assert all(pools.values())
+    first = {e["name"].lower() for e in store.list_entities("race") if not e["data"].get("continent")}
+    assert not first & {e["name"].lower() for e in store.list_entities("race") if e["data"].get("continent")}
+    town = next(t for t in store.list_entities("settlement") if t["data"].get("continent") == 1)
+    line = ct.touch(store, town["data"]["hex"])
+    assert line and "first to set foot" in line and 1 in ct.landed(store)
+    assert ct.touch(store, town["data"]["hex"]) is None  # only the first time
+    native = next(e for e in store.list_entities("race") if e["data"].get("continent") == 1)
+    assert ct.playable(store, native)
 
 
 async def test_offsets_keep_rows_even():

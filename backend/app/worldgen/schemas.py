@@ -447,6 +447,18 @@ class Legend(BaseModel):
     text: Para
 
 
+class GodList(BaseModel):
+    """A new continent's own gods or powers."""
+
+    gods: list[Deity] = Field(min_length=1, max_length=5, description="2-4 gods or powers worshipped there")
+
+
+class LegendList(BaseModel):
+    """A new continent's own legends: myths and tales its folk tell."""
+
+    legends: list[Legend] = Field(min_length=1, max_length=6, description="3-5 legends")
+
+
 class Opening(BaseModel):
     starting_settlement: Short = Field(
         description="Name of the settlement where the adventure begins"

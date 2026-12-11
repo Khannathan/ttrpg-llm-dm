@@ -148,11 +148,16 @@ def world(store: WorldStore) -> dict[str, Any]:
             c = conts.get(cont(e))
             if c is not None:
                 c["things"][key].append(names.get(e["data"].get(field) or "", ""))
-    races = len(store.list_entities("race"))
+    from app.worldgen import continents as ct
+
+    races: dict[int, int] = {}
+    for r in store.list_entities("race"):
+        races[cont(r)] = races.get(cont(r), 0) + 1
     out = []
     for k in sorted(conts):
         c = conts[k]
         name = plan.get(k) or (ov.get("name", "") if k == 0 else f"Continent {k + 1}")
-        out.append({"index": k, "name": name, **tally(targets, c["regions"], c["things"], c["nature"], rulers,
-                                                     races=races if k == 0 else None)})  # fmt: skip
+        want = targets if k == 0 else {**targets, "races": ct.natives(store, k)["peoples"]}  # its own peoples
+        out.append({"index": k, "name": name, **tally(want, c["regions"], c["things"], c["nature"], rulers,
+                                                     races=races.get(k, 0))})  # fmt: skip
     return {"continents": out}

@@ -1756,6 +1756,11 @@ async def travel(
     )
     end = list(path[-1])
     store.set_meta("party", {"hex": end})
+    from app.worldgen import continents as ct
+
+    first_here = ct.touch(store, end)
+    if first_here:
+        store.add_message("travel", first_here, {"landed": True})
     if sailing:
         ships_.move([character], end)
         for fellow in _fellows(store, character):
