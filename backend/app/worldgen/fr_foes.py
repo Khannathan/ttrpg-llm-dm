@@ -58,26 +58,42 @@ def region_foes(regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
+PER_CALL = 15  # foes per reply, so a long list never runs a small model out of room
+
+
+async def _write_chunk(llm: LLMService, store: WorldStore, foes: list[dict[str, Any]], context: str, system: str) -> list[dict[str, Any]]:
+    lines = "\n".join(f"- {f['name']} ({getattr(f.get('threat'), 'value', f.get('threat'))}): {f.get('description', '')[:120]}" for f in foes)
+    task = prompts.with_guidance(prompts.foe_numbers_task(lines), store.get_meta("guide:fr_foes"))
+    messages = [{"role": "system", "content": system},
+                {"role": "user", "content": f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task}]  # fmt: skip
+    draft = (await llm.generate_json("worldgen", schemas.FoeNumbersList, messages)).model_dump(mode="json")
+    kept, misses = settle(draft, foes)
+    rounds = 0
+    while misses and rounds < REVISIONS:
+        rounds += 1
+        messages += [{"role": "assistant", "content": json.dumps(draft)},
+                     {"role": "user", "content": prompts.foe_numbers_revise([f"{k}: {v}" for k, v in misses.items()])}]  # fmt: skip
+        draft = (await llm.generate_json("worldgen", schemas.FoeNumbersList, messages)).model_dump(mode="json")
+        kept, misses = settle(draft, foes)
+    return draft.get("foes") or []
+
+
 async def write_foes(llm: LLMService, store: WorldStore, regions: list[dict[str, Any]], context: str, system: str) -> dict[str, Any]:
     foes = region_foes(regions)
     cached = store.get_meta("gen:fr_foes")
     if cached is None:
-        lines = "\n".join(f"- {f['name']} ({getattr(f.get('threat'), 'value', f.get('threat'))}): {f.get('description', '')[:120]}" for f in foes)
-        task = prompts.with_guidance(prompts.foe_numbers_task(lines), store.get_meta("guide:fr_foes"))
-        messages = [{"role": "system", "content": system},
-                    {"role": "user", "content": f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task}]  # fmt: skip
-        draft = (await llm.generate_json("worldgen", schemas.FoeNumbersList, messages)).model_dump(mode="json")
-        kept, misses = settle(draft, foes)
-        rounds = 0
-        while misses and rounds < REVISIONS:
-            rounds += 1
-            messages += [{"role": "assistant", "content": json.dumps(draft)},
-                         {"role": "user", "content": prompts.foe_numbers_revise([f"{k}: {v}" for k, v in misses.items()])}]  # fmt: skip
-            draft = (await llm.generate_json("worldgen", schemas.FoeNumbersList, messages)).model_dump(mode="json")
-            kept, misses = settle(draft, foes)
-        store.set_meta("gen:fr_foes", draft)
-    else:
-        kept, misses = settle(cached, foes)
+        done: list[dict[str, Any]] = list(store.get_meta("part:fr_foes") or [])
+        at = int(store.get_meta("part:fr_foes:at") or 0)
+        while at < len(foes):
+            done += await _write_chunk(llm, store, foes[at : at + PER_CALL], context, system)
+            at += PER_CALL
+            store.set_meta("part:fr_foes", done)
+            store.set_meta("part:fr_foes:at", at)
+        cached = {"foes": done}
+        store.set_meta("gen:fr_foes", cached)
+        store.set_meta("part:fr_foes", None)
+        store.set_meta("part:fr_foes:at", None)
+    kept, misses = settle(cached, foes)
     book = dict(store.get_world_meta("rulebook") or rb.standard())
     book["foes"] = kept
     book["foe_misses"] = misses

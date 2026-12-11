@@ -274,7 +274,9 @@ class RegionFoe(BaseModel):
 class Region(BaseModel):
     name: Short
     biome: LooseEnum(Biome)
-    location: LooseEnum(Compass) = Field(description="Rough place on the continent map")
+    location: LooseEnum(Compass) = Field(
+        Compass.center, description="Rough place on the continent map (the game places regions itself)"
+    )
     description: Para
     danger_level: ClampedInt(1, 5, "1 = safe farmland, 5 = deadly wilds")
     foes: list[RegionFoe] = Field(
@@ -310,9 +312,21 @@ class Attitude(str, Enum):
     friendly = "friendly"
 
 
+class Reach(str, Enum):
+    local = "local"
+    regional = "regional"
+    great = "great"
+    empire = "empire"
+
+
 class Faction(BaseModel):
     name: Short
     kind: LooseEnum(FactionKind)
+    reach: LooseEnum(Reach) = Field(
+        Reach.regional,
+        description="How much land it holds: local (a valley or a city), regional (a few regions), "
+        "great (a kingdom's worth), empire (a large share of the continent)",
+    )
     description: Para
     goals: list[Short] = Field(min_length=1, max_length=3)
     alignment: AlignmentField

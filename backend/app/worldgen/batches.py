@@ -33,11 +33,18 @@ def norm(name: str) -> str:
 
 
 class Names:
-    """Names already used, to keep new ones apart from them."""
+    """Names already used, to keep new ones apart from them. Names from the same list are
+    kept apart from near-misses too ("Silverfall" and "Silverfal"); names from elsewhere in
+    the world (``exact``) only from the same name, so a town may still echo its region."""
 
-    def __init__(self, names: Iterable[str] = ()):
+    def __init__(self, names: Iterable[str] = (), exact: Iterable[str] = ()):
         self._keys: list[str] = []
+        self._exact: set[str] = set()
         self._shown: list[str] = []
+        for n in exact:
+            key = norm(n)
+            if key:
+                self._exact.add(key)
         for n in names:
             self.add(n)
 
@@ -52,7 +59,7 @@ class Names:
         key = norm(name)
         if not key:
             return True
-        if key in self._keys:
+        if key in self._keys or key in self._exact:
             return True
         if len(key) < 5:
             return False
@@ -83,25 +90,33 @@ async def make_list(
     *,
     kind: str | None = None,
     taken: Iterable[str] = (),
-) -> dict[str, Any]:
+    budget: int | None = None,
+) -> dict[str, Any] | None:
     """``total`` entries of ``list_key``, asked for in batches. ``kind`` picks the batch
     size from ``scale.PER_CALL`` (default: ``list_key``); ``taken`` are names from elsewhere
-    in the world that new entries must not repeat."""
+    in the world that new entries must not repeat. With ``budget``, make at most that many
+    calls now and return None if the list isn't finished yet (the background builder does
+    one call at a time); the calls made so far are counted in ``part:<key>:calls``."""
     cached = store.get_meta(f"gen:{key}")
     if cached is not None:
         return cached
     kind = kind or list_key
     per = scale.PER_CALL.get(kind, 6)
     items: list[dict[str, Any]] = list(store.get_meta(f"part:{key}") or [])
-    used = Names(taken)
+    used = Names(exact=taken)
     for it in items:
         used.add(it.get("name", ""))
-    calls = 0
+    calls = int(store.get_meta(f"part:{key}:calls") or 0)
     limit = scale.calls_for(kind, total)
+    made_now = 0
     while len(items) < total and calls < limit:
+        if budget is not None and made_now >= budget:
+            store.set_meta(f"part:{key}:calls", calls)
+            return None
         n = min(per, total - len(items))
         reply = await ask(task(n, items))
         calls += 1
+        made_now += 1
         for it in reply.get(list_key) or []:
             if len(items) >= total:
                 break
@@ -113,6 +128,34 @@ async def make_list(
     if not items:
         raise RuntimeError(f"The model made no {list_key}")
     data = {list_key: items}
+    store.set_meta(f"gen:{key}", data)
+    store.set_meta(f"part:{key}", None)
+    store.set_meta(f"part:{key}:calls", None)
+    return data
+
+
+async def in_order(
+    store: WorldStore,
+    key: str,
+    list_key: str,
+    items: list[Any],
+    per: int,
+    ask: Callable[[list[Any]], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """One reply entry per item, in order (names for grind spots, bosses, ...), asked for
+    ``per`` items at a time. A batch that comes back short keeps empty entries for the rest
+    (the code fills those in); each batch is saved as it lands."""
+    cached = store.get_meta(f"gen:{key}")
+    if cached is not None:
+        return cached
+    out: list[Any] = list(store.get_meta(f"part:{key}") or [])
+    while len(out) < len(items):
+        chunk = items[len(out) : len(out) + per]
+        reply = (await ask(chunk)).get(list_key) or []
+        got = [x if isinstance(x, dict) else {} for x in reply[: len(chunk)]]
+        out += got + [{}] * (len(chunk) - len(got))
+        store.set_meta(f"part:{key}", out)
+    data = {list_key: out}
     store.set_meta(f"gen:{key}", data)
     store.set_meta(f"part:{key}", None)
     return data

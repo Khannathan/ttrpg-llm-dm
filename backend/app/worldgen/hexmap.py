@@ -52,6 +52,7 @@ class MapRegion:
     id: str
     biome: str
     location: str
+    spot: tuple[float, float] | list[float] | None = None  # where the code placed it (layout.py)
 
 
 @dataclass
@@ -193,9 +194,12 @@ def generate_map(
     seeds: dict[str, tuple[int, int]] = {}
     taken: set[tuple[int, int]] = set()
     for reg in regions:
-        fx, fy = COMPASS_POINTS.get(reg.location, (0.5, 0.5))
-        fx += rng.uniform(-0.08, 0.08)
-        fy += rng.uniform(-0.08, 0.08)
+        if reg.spot:
+            fx, fy = float(reg.spot[0]), float(reg.spot[1])
+        else:  # placed by compass word only
+            fx, fy = COMPASS_POINTS.get(reg.location, (0.5, 0.5))
+            fx += rng.uniform(-0.08, 0.08)
+            fy += rng.uniform(-0.08, 0.08)
         target = (int(fx * (cols - 1)), int(fy * (rows - 1)))
         best = min(
             (h for h in land if h not in taken),

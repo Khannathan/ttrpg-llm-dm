@@ -146,8 +146,7 @@ def classes_task(s: WorldSettings, n: int) -> str:
 
 def regions_task(s: WorldSettings, n: int) -> str:
     return (
-        f"Divide the continent into exactly {n} regions. Spread them across different map locations "
-        "(north, southwest, center, ...) and give them varied biomes. At least one region should be fairly safe. "
+        f"Divide the continent into exactly {n} regions with varied biomes. At least one region should be fairly safe. "
         "Give each 2-4 foes travellers may meet there, fitting the region and its danger."
     )
 
@@ -155,7 +154,9 @@ def regions_task(s: WorldSettings, n: int) -> str:
 def factions_task(s: WorldSettings, n: int) -> str:
     return (
         f"Create exactly {n} factions with clashing goals. Each has a home region from the list above, "
-        "a named leader, and rivals chosen from the other factions you create."
+        "a named leader, rivals among the other factions, and a reach: how much land it holds. Mix them: a few "
+        "great powers, several regional ones, and some local or landless ones (guilds, cults, secret societies). "
+        "Spread their homes over different regions."
     )
 
 

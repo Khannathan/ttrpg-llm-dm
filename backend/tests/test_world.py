@@ -90,7 +90,7 @@ def test_wars_besiege_and_take_towns(game):
     a, b = _two_factions(store)
     towns = store.list_entities("settlement")
     w = wld.state(store)
-    w["factions"][a]["power"], w["factions"][b]["power"] = 10, 9
+    w["factions"][a]["power"], w["factions"][b]["power"] = 10, 7  # a clearly stronger attacker, so its battles become sieges
     for t in towns:
         w["towns"][t["id"]]["controller"] = b
     w["wars"] = [{"a": a, "b": b, "since": 1}]

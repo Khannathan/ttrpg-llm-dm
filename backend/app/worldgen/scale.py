@@ -55,7 +55,8 @@ TOWNSFOLK = {"hamlet": 2, "village": 2, "outpost": 2, "fortress": 4, "town": 4, 
 # How many of a list the model is asked for in one reply. Small enough that the reply stays
 # around 1,500 tokens, so a model that thinks first still has room to finish.
 PER_CALL = {"races": 3, "classes": 3, "regions": 4, "factions": 4, "settlements": 8, "points": 8,
-            "sites": 20, "plants": 12, "animals": 10, "foes": 10, "statuses": 5}  # fmt: skip
+            "sites": 20, "plants": 12, "animals": 10, "foes": 10, "statuses": 5,
+            "nature": 3, "grind": 20, "bosses": 10}  # fmt: skip
 
 # Extra calls a list may take, past what its batches need, to make up for short replies.
 TOP_UPS = 3

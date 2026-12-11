@@ -35,9 +35,9 @@ async def test_continents_grow_the_world(isolated_data_dir):
     steps = 0
     while await ct.build_step(llm, store, settings):
         steps += 1
-        assert steps < 40
+        assert steps < 80
     assert all(c["status"] == "ready" and c["name"] for c in ct.plan(store))
-    assert steps == 2 * (len(ct.STEPS) + 1)
+    assert steps >= 2 * (len(ct.STEPS) + 1)  # one model call per step at least (lists take a few), and laying out
 
     # The map grew to the right; nothing already on it changed.
     size = store.get_world_meta("map_size")

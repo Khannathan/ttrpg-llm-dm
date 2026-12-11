@@ -17,14 +17,19 @@ def _strait(store, town):
     size = store.get_meta("map_size")
     start = tuple(town["data"]["hex"])
     places = {tuple(e["data"]["hex"]) for k in ("settlement", "poi") for e in store.list_entities(k) if e["data"].get("hex")}
-    line = [start]
-    while len(line) < 7:
-        cur = line[-1]
-        nxt = [n for n in neighbors(*cur, size["cols"], size["rows"])
-               if hex_distance(n, start) == len(line) and n not in places]  # fmt: skip
-        if not nxt:
-            return None
-        line.append(nxt[0])
+    def walk(line):  # a straight-ish line away from the town, clear of every place
+        if len(line) == 7:
+            return line
+        for n in neighbors(*line[-1], size["cols"], size["rows"]):
+            if hex_distance(n, start) == len(line) and n not in places:
+                found = walk(line + [n])
+                if found:
+                    return found
+        return None
+
+    line = walk([start])
+    if not line:
+        return None
     cells = {(c["col"], c["row"]): c for c in store.get_hexes(line)}
     for h in line[1:6]:
         cells[h]["terrain"] = "ocean"

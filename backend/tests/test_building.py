@@ -15,7 +15,32 @@ from tests.test_mounts import _put
 from tests.test_play import game  # noqa: F401  (fixture)
 
 
-def _open_ground(store):
+def _free_region(store):
+    """Make the region with the most room wild land: no faction holds it or its towns.
+    (Factions hold three quarters of a new world, so the fake one may have no wild land
+    away from every town.)"""
+    from app.play import world as wld
+
+    places = [e for k in ("settlement", "poi") for e in store.list_entities(k)]
+    rid = max(
+        (r["id"] for r in store.list_entities("region")),
+        key=lambda rid: sum(1 for c in store.all_hexes() if c.get("region_id") == rid) - 40 * sum(1 for e in places if e["data"].get("region_id") == rid),
+    )
+    r = store.get_entity(rid)
+    store.put_entity("region", r["name"], {**r["data"], "claimed_by": None}, rid)
+    w = wld.state(store)
+    for t in store.list_entities("settlement"):
+        if t["data"].get("region_id") == rid:
+            store.put_entity("settlement", t["name"], {**t["data"], "ruling_faction_id": None}, t["id"])
+            if t["id"] in w["towns"]:
+                w["towns"][t["id"]]["controller"] = None
+    store.set_meta("world", w)
+    for f in store.list_entities("faction"):
+        if f["data"].get("home_region_id") == rid:
+            store.put_entity("faction", f["name"], {**f["data"], "home_region_id": None}, f["id"])
+
+
+def _open_ground(store, tries=2):
     places = [e["data"]["hex"] for k in ("settlement", "poi") for e in store.list_entities(k) if e["data"].get("hex")]
     for cell in store.all_hexes():
         h = (cell["col"], cell["row"])
@@ -24,6 +49,9 @@ def _open_ground(store):
         if all(hex_distance(h, tuple(p)) > bld.CLEAR_RADIUS for p in places):
             if not bld.ruler_here(store, cell.get("region_id")):
                 return list(h)
+    if tries:
+        _free_region(store)
+        return _open_ground(store, tries - 1)
     raise AssertionError("no open ground")
 
 
@@ -97,6 +125,11 @@ def test_plot_shop_sells_stock_and_reports(game):
     store = _setup(client, wid, pc)
     town = next(t for t in store.list_entities("settlement") if t["data"].get("hex") and t["data"].get("kind") in ("town", "city", "village"))
     store.set_meta("party", {"hex": town["data"]["hex"]})
+    book = store.get_meta("reputation") or {}  # the town and its rulers don't mind the hero
+    for who in (town["id"], town["data"].get("ruling_faction_id")):
+        if who:
+            book[who] = {"affinity": 0, "notoriety": 0, "history": []}
+    store.set_meta("reputation", book)
     sheet = store.get_character(pc["id"])
     sheet["gold"] = 3000
     _wood_and_metal(sheet)

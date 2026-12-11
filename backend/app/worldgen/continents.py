@@ -30,10 +30,10 @@ from pydantic import BaseModel, Field
 from app.llm.structured import job as llm_job
 from app.llm.structured import two_machines
 from app.storage.world_store import WorldStore
-from app.worldgen import prompts
+from app.worldgen import batches, layout, prompts, territory
 from app.worldgen import schemas as sc
 from app.worldgen.hexmap import MAP_SIZES, MapFeature, MapRegion, generate_map
-from app.worldgen.pipeline import PENDING, NameMatcher, _brief_from_codex
+from app.worldgen.pipeline import PENDING, NameMatcher, _brief_from_codex, ordered
 from app.worldgen.settings import WorldSettings
 
 log = logging.getLogger(__name__)
@@ -110,7 +110,9 @@ def _context(store: WorldStore, index: int) -> str:
     return "\n\n".join(parts)
 
 
-def _task(step: str, settings: WorldSettings, n: dict[str, int]) -> tuple[type[BaseModel], str]:
+def _task(step: str, settings: WorldSettings) -> tuple[type[BaseModel], Any]:
+    """The step's schema and its task: text for the land, and for the lists a function of
+    how many to make in this batch."""
     if step == "land":
         return ContinentOverview, (
             "Across the sea from the known lands lies another continent nobody from there has mapped. "
@@ -118,19 +120,41 @@ def _task(step: str, settings: WorldSettings, n: dict[str, int]) -> tuple[type[B
             "from the lands already established, while fitting the same world."
         )
     if step == "regions":
-        return sc.RegionList, prompts.regions_task(settings, n["regions"]) + (
-            " These regions are all on the new continent; place them by compass point on it."
-        )
+        return sc.RegionList, lambda n: prompts.regions_task(settings, n) + " These regions are all on the new continent."
     if step == "factions":
-        return sc.FactionList, (
-            f"Create exactly {n['factions']} factions native to the new continent, each with a home region "
+        return sc.FactionList, lambda n: (
+            f"Create exactly {n} factions native to the new continent, each with a home region "
             "from its regions above, a named leader, and rivals among these or the known factions."
         )
     if step == "settlements":
-        return sc.SettlementList, prompts.settlements_task(settings, n["settlements"]) + (
-            " All on the new continent's regions; peoples from the list above, and factions from either continent."
+        return sc.SettlementList, lambda n: prompts.settlements_task(settings, n) + (
+            " All on the new continent's regions, with peoples from the list above."
         )
-    return sc.PointList, prompts.points_task(settings, n["points"]) + " All on the new continent's regions."
+    return sc.PointList, lambda n: prompts.points_task(settings, n) + " All on the new continent's regions."
+
+
+LINES = {
+    "regions": lambda r: f"{r['name']} ({r.get('biome', '')}, {r.get('location', '')}, danger {r.get('danger_level', '')})",
+    "factions": lambda f: f"{f['name']} ({f.get('kind', '')}, based in {f.get('home_region', '')})",
+    "settlements": lambda t: f"{t['name']} ({t.get('kind', '')} in {t.get('region', '')})",
+    "points": lambda p: f"{p['name']} ({p.get('kind', '')} in {p.get('region', '')})",
+}
+
+
+def spot_seed(store: WorldStore, k: int) -> str:
+    """The seed that spreads continent ``k``'s regions (app/worldgen/layout.py)."""
+    return f"{store.get_world_meta('seed') or 0}:c{k}"
+
+
+def rulers(store: WorldStore, k: int) -> dict[str, str | None]:
+    """Who holds each of continent ``k``'s regions at the start (territory.py)."""
+    regions = layout.place_regions(store.get_meta(f"gen:c{k}:regions")["regions"], spot_seed(store, k))
+    return territory.by_name(regions, store.get_meta(f"gen:c{k}:factions")["factions"], spot_seed(store, k))
+
+
+def world_names(store: WorldStore) -> list[str]:
+    """Every name the world already has, so a new continent's things never repeat one."""
+    return [e["name"] for e in store.list_entities()] + [c.get("name", "") for c in plan(store) if c.get("name")]
 
 
 def counts(settings: WorldSettings) -> dict[str, int]:
@@ -151,18 +175,32 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
     for step in STEPS:
         if store.get_meta(f"gen:c{k}:{step}") is not None:
             continue
-        schema, task = _task(step, settings, n)
-        messages = [
-            {"role": "system", "content": prompts.system_prompt(settings)},
-            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_context(store, k)}\n\nTASK:\n{task}"},
-        ]
-        with llm_job("worldgen"):
-            data = (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
-        if step in n and isinstance(data.get(step), list):
-            data[step] = data[step][: n[step]]
-        store.set_meta(f"gen:c{k}:{step}", data)
+        schema, task = _task(step, settings)
+
+        async def ask(text: str, schema: type[BaseModel] = schema) -> dict[str, Any]:
+            messages = [
+                {"role": "system", "content": prompts.system_prompt(settings)},
+                {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_context(store, k)}\n\nTASK:\n{text}"},
+            ]
+            with llm_job("worldgen"):
+                return (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
+
         if step == "land":
+            data = await ask(task)
+            store.set_meta(f"gen:c{k}:land", data)
             _set(store, k, name=data["name"])
+            return True
+        # One batch per piece of work, so play always gets the model next.
+        await batches.make_list(
+            store, f"c{k}:{step}", step, n[step],
+            lambda m, made, task=task, line=LINES[step]: prompts.more(
+                task(m)
+                + (layout.places_task(layout.spots(len(made) + m, spot_seed(store, k))[len(made):]) if step == "regions" else "")
+                + (territory.task_lines(rulers(store, k)) if step == "settlements" else ""),
+                [line(x) for x in made],
+            ),
+            ask, kind=step, taken=world_names(store), budget=1,
+        )  # fmt: skip
         return True
     lay_out(store, settings, k)
     await name_new_spots(llm, store, settings)
@@ -201,7 +239,7 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
         made[kind][name] = entity_id
         return entity_id
 
-    for r in regions_in:
+    for r in layout.place_regions(regions_in, spot_seed(store, k)):
         put("region", dict(r))
     region_ids = list(made["region"].values())
     if not region_ids:
@@ -216,12 +254,17 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
         data = store.get_entity(fid)["data"]
         data["rival_ids"] = sorted({r for r in (factions.match(x) for x in data.get("rivals", [])) if r and r != fid})
         store.put_entity("faction", name, data, fid)
+    holder = {made["region"].get(r.strip()): made["faction"].get(f.strip()) if f else None for r, f in rulers(store, k).items()}
+    for rid, fid in holder.items():
+        if rid and fid:
+            ent = store.get_entity(rid)
+            store.put_entity("region", ent["name"], {**ent["data"], "claimed_by": fid}, rid)
     races = NameMatcher(known["race"])
     race_ids = list(known["race"].values())
     for t in towns_in:
         t = dict(t)
         t["region_id"] = regions.match(t["region"]) or rng.choice(region_ids)
-        t["ruling_faction_id"] = factions.match(t["ruling_faction"])
+        t["ruling_faction_id"] = holder.get(t["region_id"])
         t["race_ids"] = sorted({r for r in (races.match(x) for x in t["main_races"]) if r}) or [rng.choice(race_ids)]
         t[PENDING] = True  # its people are written on the first visit
         put("settlement", t)
@@ -269,7 +312,8 @@ def paste_map(store: WorldStore, settings: WorldSettings, k: int, made: dict[str
     ox, oy = offset(k, cols, rows)
     seed = (store.get_world_meta("seed") or 0) * 31 + k
     regions = [
-        MapRegion(id=rid, biome=store.get_entity(rid)["data"]["biome"], location=store.get_entity(rid)["data"]["location"])
+        MapRegion(id=rid, biome=store.get_entity(rid)["data"]["biome"], location=store.get_entity(rid)["data"]["location"],
+                  spot=store.get_entity(rid)["data"].get("spot"))
         for rid in made["region"].values()
     ]
     features = [
@@ -312,12 +356,8 @@ async def name_new_spots(llm: Any, store: WorldStore, settings: WorldSettings) -
     fresh = [s for s in grind.compute(store) if s["id"] not in named]
     if not fresh:
         return
-    messages = [
-        {"role": "system", "content": prompts.system_prompt(settings)},
-        {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_brief_from_codex(store)}\n\nTASK:\n{prompts.grind_task(fresh)}"},
-    ]
-    with llm_job("names"):
-        out = (await llm.generate_json("worldgen", sc.GrindNames, messages)).model_dump(mode="json")
+    k = max((int((store.get_entity(s["region_id"]) or {}).get("data", {}).get("continent", 0) or 0) for s in fresh), default=0)
+    out = await ordered(llm, store, settings, f"c{k}:grind", fresh, sc.GrindNames, "spots", prompts.grind_task, _brief_from_codex(store))
     for spot, n in zip(fresh, out.get("spots") or []):
         if (n.get("name") or "").strip():
             named[spot["id"]] = {"name": n["name"].strip(), "description": (n.get("description") or "").strip()}
@@ -333,12 +373,8 @@ async def name_new_bosses(llm: Any, store: WorldStore, settings: WorldSettings) 
     fresh = [b for b in bosses.compute(store) if b["id"] not in named]
     if not fresh:
         return
-    messages = [
-        {"role": "system", "content": prompts.system_prompt(settings)},
-        {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_brief_from_codex(store)}\n\nTASK:\n{prompts.bosses_task(fresh)}"},
-    ]
-    with llm_job("names"):
-        out = (await llm.generate_json("worldgen", sc.BossNames, messages)).model_dump(mode="json")
+    k = max((int((store.get_entity(b["region_id"]) or {}).get("data", {}).get("continent", 0) or 0) for b in fresh if b.get("region_id")), default=0)
+    out = await ordered(llm, store, settings, f"c{k}:bosses", fresh, sc.BossNames, "bosses", prompts.bosses_task, _brief_from_codex(store))
     for boss, n in zip(fresh, out.get("bosses") or []):
         if (n.get("name") or "").strip():
             named[boss["id"]] = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
