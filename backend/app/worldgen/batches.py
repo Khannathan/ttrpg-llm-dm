@@ -141,15 +141,21 @@ async def in_order(
     items: list[Any],
     per: int,
     ask: Callable[[list[Any]], Awaitable[dict[str, Any]]],
-) -> dict[str, Any]:
+    budget: int | None = None,
+) -> dict[str, Any] | None:
     """One reply entry per item, in order (names for grind spots, bosses, ...), asked for
     ``per`` items at a time. A batch that comes back short keeps empty entries for the rest
-    (the code fills those in); each batch is saved as it lands."""
+    (the code fills those in); each batch is saved as it lands. With ``budget``, make at
+    most that many calls now and return None if not finished."""
     cached = store.get_meta(f"gen:{key}")
     if cached is not None:
         return cached
     out: list[Any] = list(store.get_meta(f"part:{key}") or [])
+    made_now = 0
     while len(out) < len(items):
+        if budget is not None and made_now >= budget:
+            return None
+        made_now += 1
         chunk = items[len(out) : len(out) + per]
         reply = (await ask(chunk)).get(list_key) or []
         got = [x if isinstance(x, dict) else {} for x in reply[: len(chunk)]]

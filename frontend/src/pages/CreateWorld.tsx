@@ -14,7 +14,7 @@ const DEFAULTS: WorldSettings = {
   faction_count: null,
   content_rating: "teen",
   ruleset: "5e_like",
-  npcs_per_settlement: 2,
+  npcs_per_settlement: null,
   notes: "",
   seed: null,
   world_pace: "normal",
@@ -303,7 +303,15 @@ export function CreateWorld() {
                   </div>
                   <div className="field">
                     <label htmlFor="npcs">Characters per town</label>
-                    <input id="npcs" type="number" min={1} max={4} value={s.npcs_per_settlement} onChange={(e) => set("npcs_per_settlement", Number(e.target.value))} />
+                    <input
+                      id="npcs"
+                      type="number"
+                      min={1}
+                      max={8}
+                      placeholder="By town size"
+                      value={s.npcs_per_settlement ?? ""}
+                      onChange={(e) => set("npcs_per_settlement", e.target.value === "" ? null : Number(e.target.value))}
+                    />
                   </div>
                 </div>
                 <div className="field">

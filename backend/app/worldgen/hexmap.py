@@ -373,10 +373,28 @@ def _place_feature(
     in_region = [h for h in land if m.region.get(h) == feat.region_id and h not in m.feature]
     pool = in_region or [h for h in land if h not in m.feature]
     min_gap = 3 if feat.is_settlement else 2
+    taken = set(occupied)
+
+    def nearest(h: tuple[int, int]) -> int:
+        """Distance to the nearest occupied hex, looked for only out to ``min_gap``."""
+        if h in taken:
+            return 0
+        ring, seen = [h], {h}
+        for d in range(1, min_gap):
+            nxt = []
+            for c in ring:
+                for n in neighbors(*c, m.cols, m.rows):
+                    if n not in seen:
+                        if n in taken:
+                            return d
+                        seen.add(n)
+                        nxt.append(n)
+            ring = nxt
+        return 99
 
     def score(h: tuple[int, int]) -> float:
         s = rng.random() * 2
-        gap = min((hex_distance(h, o) for o in occupied), default=99)
+        gap = nearest(h)
         if gap < min_gap:
             s -= 20 * (min_gap - gap)
         t = m.terrain[h]

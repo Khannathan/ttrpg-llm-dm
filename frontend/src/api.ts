@@ -41,7 +41,7 @@ export interface WorldSettings {
   faction_count: number | null;
   content_rating: "family" | "teen" | "mature";
   ruleset: "5e_like" | "homebrew" | "narrative";
-  npcs_per_settlement: number;
+  npcs_per_settlement: number | null;
   notes: string;
   seed: number | null;
   world_pace?: WorldPace;

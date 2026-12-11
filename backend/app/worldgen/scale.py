@@ -49,8 +49,19 @@ PER_REGION = (8, 10)
 NATIVE_PEOPLES = (3, 5)
 NATIVE_CLASSES = (1, 2)
 
-# Townsfolk written on the first visit, by the kind of settlement.
+# Townsfolk written on the first visit, by the kind of settlement. A capital is a city in the
+# home region of the faction that rules it.
 TOWNSFOLK = {"hamlet": 2, "village": 2, "outpost": 2, "fortress": 4, "town": 4, "city": 6, "capital": 8}
+
+
+def townsfolk(kind: str, capital: bool = False, fixed: int | None = None) -> int:
+    """How many named people a settlement gets: the player's fixed number if they set one,
+    else by its size."""
+    if fixed:
+        return int(fixed)
+    if capital:
+        return TOWNSFOLK["capital"]
+    return TOWNSFOLK.get(str(kind or "town"), 4)
 
 # How many of a list the model is asked for in one reply. Small enough that the reply stays
 # around 1,500 tokens, so a model that thinks first still has room to finish.

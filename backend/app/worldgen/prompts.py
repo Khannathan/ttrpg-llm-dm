@@ -146,8 +146,9 @@ def classes_task(s: WorldSettings, n: int) -> str:
 
 def regions_task(s: WorldSettings, n: int) -> str:
     return (
-        f"Divide the continent into exactly {n} regions with varied biomes. At least one region should be fairly safe. "
-        "Give each 2-4 foes travellers may meet there, fitting the region and its danger."
+        f"Divide the continent into exactly {n} regions with varied biomes and a spread of danger from safe "
+        "farmland to deadly wilds. At least one region should be fairly safe. Leave foes empty: the continent's "
+        "beasts and monsters are made later."
     )
 
 
@@ -177,20 +178,26 @@ def points_task(s: WorldSettings, n: int) -> str:
 
 def npcs_task(
     settlements: list[dict[str, Any]],
-    per: int,
+    per: int | list[int],
     races: list[str],
     factions: list[str],
     names: dict[str, list[str]] | None = None,
 ) -> str:
-    places = "\n".join(
-        f"- {t['name']} ({t['kind']}): {t['description'][:160]}" for t in settlements
-    )
+    """``per``: how many for each settlement (one number for all, or one each). A settlement
+    with a ``ruler`` (a city's faction) has its ruler or governor among them."""
+    counts = per if isinstance(per, list) else [per] * len(settlements)
+
+    def line(t: dict[str, Any], n: int) -> str:
+        ruler = f" One of them rules or governs it for {t['ruler']}." if t.get("ruler") else ""
+        return f"- {t['name']} ({t['kind']}), {n} people: {t['description'][:160]}{ruler}"
+
+    places = "\n".join(line(t, n) for t, n in zip(settlements, counts))
     pick = ""
     if names and any(names.values()):
         pool = "; ".join(f"{race}: {', '.join(ns)}" for race, ns in names.items() if ns)
         pick = f"Name each one from this list, matching their race (each name once): {pool}.\n"
     return (
-        f"Create {per} memorable non-player characters for EACH of these settlements:\n{places}\n\n"
+        f"Create memorable non-player characters for these settlements, as many as each says:\n{places}\n\n"
         f"Race must be one of: {', '.join(races)}.\n"
         f"Faction must be one of: {', '.join(factions)}, or empty.\n"
         + pick
@@ -345,11 +352,25 @@ def foe_numbers_revise(misses: list[str]) -> str:
     return "These foes break the rules:\n" + "\n".join(f"- {m}" for m in misses[:20]) + "\nWrite every foe's numbers again, fixing these."
 
 
-def nature_task(regions: list[str]) -> str:
-    return (
-        "Give every region its own plants and animals, fitting its land and the world's magic: 2-4 plants and 2-4 "
-        "animals each. Tiers run from 1 (common) to 6 (legendary); spread them, with most regions' life in tiers "
-        "1-3 and the dangerous lands holding the rarer ones. A few plants are hazards to gather; some animals are "
-        "hostile and attack travellers (give those a threat and how they fight). Regions:\n"
-        + "\n".join(f"- {r}" for r in regions)
-    )
+def pool_task(kind: str, n: int, lands: list[str], dangers: list[int]) -> str:
+    """A batch of the continent's plants, animals or foes, aimed at the lands listed (the
+    lands that still need the most), so every kind of land gets its own."""
+    where = ", ".join(lands)
+    spread = f"danger {min(dangers)}-{max(dangers)}" if dangers else "every danger"
+    if kind == "plants":
+        what = (f"Create exactly {n} plants of this continent, mostly for these lands: {where}. Tiers run from 1 "
+                "(a common weed) to 6 (a legendary bloom); most are tiers 1-3, the rare ones grow in dangerous lands. "
+                "A few are hazards to gather. Each grows in 1-3 kinds of land.")
+    elif kind == "animals":
+        what = (f"Create exactly {n} animals of this continent, mostly for these lands: {where}. Tiers run from 1 "
+                "(common game) to 6 (legendary); most are tiers 1-3, the rare ones live in dangerous lands. Mix docile, "
+                "wary and hostile ones; hostile ones attack travellers (give them a threat and how they fight). "
+                "Each lives in 1-3 kinds of land.")
+    else:
+        what = (f"Create exactly {n} foes that may attack travellers on this continent, mostly in these lands: {where} "
+                f"({spread}). Beasts, monsters, outlaws, cultists, raiders: whatever fits the world. Give each its threat "
+                "(minion, standard, elite or boss), how it attacks, whether it fights at range, the kinds of land it "
+                "haunts and how dangerous those lands are (1 safe ... 5 deadly).")
+    return what
+
+

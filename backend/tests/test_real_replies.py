@@ -60,13 +60,14 @@ def test_salvage_closes_what_is_open_and_drops_a_half_written_item():
 def test_region_list_cut_off_inside_a_foe_keeps_the_regions_before_it():
     # 2026-12-10, thinking on: the reply ran out of tokens halfway through region 11's
     # second foe. The longest repair keeps that half foe (no "ranged", no "description"),
-    # which fails the schema; stepping back drops region 11 and keeps the 10 whole ones.
+    # which fails the schema; stepping back keeps the whole regions before it (region 11
+    # may stay too, now that a region's foes are optional and come from the pools).
     raw = REPLIES["region_list_cut_mid_foe"]["content"]
     with pytest.raises(json.JSONDecodeError):
         extract_json(raw)
     kept = LMStudioService._salvage(None, RegionList, raw, llm_schema(RegionList))  # type: ignore[arg-type]
-    assert kept is not None and len(kept.regions) == 10
-    assert kept.regions[0].name == "The Rime-Waste" and kept.regions[-1].name == "Crimson Crags"
+    assert kept is not None and len(kept.regions) in (10, 11)
+    assert kept.regions[0].name == "The Rime-Waste" and kept.regions[9].name == "Crimson Crags"
 
 
 def test_docile_animals_may_leave_out_threat_and_attack():

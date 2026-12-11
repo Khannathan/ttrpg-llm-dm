@@ -17,7 +17,7 @@ from typing import Any
 from app.llm.structured import LLMService
 from app.storage.world_store import WorldStore
 from app.worldgen import names as nm
-from app.worldgen import prompts, schemas
+from app.worldgen import prompts, scale, schemas
 from app.worldgen.codex import render
 from app.worldgen.pipeline import PENDING, NameMatcher
 from app.worldgen.settings import WorldSettings
@@ -64,10 +64,14 @@ async def populate(llm: LLMService, store: WorldStore, town_id: str) -> list[str
         races = store.list_entities("race")
         local = [r for r in races if r["id"] in (town["data"].get("race_ids") or [])] or races
         rng = random.Random(f"{store.get_world_meta('seed')}:{town_id}:people")
-        pool = nm.names_by_race(store, rng, local, 2)
+        pool = nm.names_by_race(store, rng, local, 4)
+        kind = town["data"].get("kind", "")
+        ruler = store.get_entity(town["data"].get("ruling_faction_id") or "")
+        capital = bool(kind == "city" and ruler and ruler["data"].get("home_region_id") == town["data"].get("region_id"))
         task = prompts.npcs_task(
-            [{"name": town["name"], "kind": town["data"].get("kind", ""), "description": town["data"].get("description", "")}],
-            settings.npcs_per_settlement,
+            [{"name": town["name"], "kind": "capital city" if capital else kind, "description": town["data"].get("description", ""),
+              "ruler": ruler["name"] if ruler and kind == "city" else None}],  # fmt: skip
+            scale.townsfolk(kind, capital, settings.npcs_per_settlement),
             [r["name"] for r in races],
             [f["name"] for f in store.list_entities("faction")],
             pool,

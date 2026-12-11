@@ -91,7 +91,7 @@ async def test_worker_builds_while_quiet(isolated_data_dir):
         events=SimpleNamespace(publish=lambda w, kind, data: published.append((kind, data))),
     )
     worker = ct.ContinentWorker(app)
-    for _ in range(20):
+    for _ in range(80):
         if not await worker.tick():
             break
     assert ct.pending(store) is None

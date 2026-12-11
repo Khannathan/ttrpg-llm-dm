@@ -62,7 +62,9 @@ class WorldSettings(BaseModel):
     addons: list[AddOn] = Field(
         default_factory=list, description="Add-on rulesets on top of the base ruleset"
     )
-    npcs_per_settlement: int = Field(2, ge=1, le=4)
+    npcs_per_settlement: int | None = Field(
+        None, ge=1, le=8, description="Named people per town; empty = by size (village 2 ... capital 8)"
+    )
     notes: str = Field("", max_length=2000, description="Anything else the world must include or avoid")
     seed: int | None = Field(None, description="Map seed; random if empty")
     world_pace: Literal["still", "slow", "normal", "fast"] = Field(

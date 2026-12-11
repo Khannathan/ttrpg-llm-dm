@@ -5,8 +5,9 @@ play can start. If the world was made with more than one continent, this module 
 the others one model call at a time, in gaps when the model is free (``ContinentWorker``),
 or straight through on the world model's own machine with "Two machines" on.
 
-Each new continent gets its own name and summary, regions, one or two factions of its
-own, settlements and places, laid out on a map block of the same size as the first. The
+Each new continent is made at the same scale as the first (app/worldgen/scale.py): its own
+name and summary, regions, the full count of factions, settlements, places and small sites,
+and its own pools of plants, animals and foes, laid out on a map block of the same size. The
 blocks sit side by side with open sea between them, so the world's map grows to the right
 and downwards and every hex already on it keeps its coordinates. A finished continent's
 hexes start in fog like the rest of the unexplored world; the player hears of it as a
@@ -30,10 +31,10 @@ from pydantic import BaseModel, Field
 from app.llm.structured import job as llm_job
 from app.llm.structured import two_machines
 from app.storage.world_store import WorldStore
-from app.worldgen import batches, layout, prompts, territory
+from app.worldgen import batches, layout, prompts, scale, sites, territory
 from app.worldgen import schemas as sc
 from app.worldgen.hexmap import MAP_SIZES, MapFeature, MapRegion, generate_map
-from app.worldgen.pipeline import PENDING, NameMatcher, _brief_from_codex, ordered
+from app.worldgen.pipeline import PENDING, POOLS, NameMatcher, _brief_from_codex, ordered
 from app.worldgen.settings import WorldSettings
 
 log = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ SEA_GAP = 8  # columns (and rows, rounded to even) of open sea between two conti
 GRID_COLS = 3  # continents per row of the world map: 1-3 in one row, 4-6 in two
 QUIET_S = 20.0  # with one machine, wait this long after the last model call
 TICK_S = float(os.environ.get("TTRPG_CONTINENT_TICK", os.environ.get("TTRPG_CLOCK_TICK", "5")))
-STEPS = ("land", "regions", "factions", "settlements", "points")
+STEPS = ("land", "regions", "factions", "settlements", "points", "sites", "plants", "animals", "foes")
 
 
 class ContinentOverview(BaseModel):
@@ -130,7 +131,9 @@ def _task(step: str, settings: WorldSettings) -> tuple[type[BaseModel], Any]:
         return sc.SettlementList, lambda n: prompts.settlements_task(settings, n) + (
             " All on the new continent's regions, with peoples from the list above."
         )
-    return sc.PointList, lambda n: prompts.points_task(settings, n) + " All on the new continent's regions."
+    if step == "points":
+        return sc.PointList, lambda n: prompts.points_task(settings, n) + " All on the new continent's regions."
+    return POOLS.get(step, sc.SiteNames), None  # sites; plants, animals, foes: the task depends on what's made (build_step)
 
 
 LINES = {
@@ -138,12 +141,21 @@ LINES = {
     "factions": lambda f: f"{f['name']} ({f.get('kind', '')}, based in {f.get('home_region', '')})",
     "settlements": lambda t: f"{t['name']} ({t.get('kind', '')} in {t.get('region', '')})",
     "points": lambda p: f"{p['name']} ({p.get('kind', '')} in {p.get('region', '')})",
+    "plants": lambda x: x["name"],
+    "animals": lambda x: x["name"],
+    "foes": lambda x: x["name"],
 }
 
 
 def spot_seed(store: WorldStore, k: int) -> str:
     """The seed that spreads continent ``k``'s regions (app/worldgen/layout.py)."""
     return f"{store.get_world_meta('seed') or 0}:c{k}"
+
+
+def site_plan(store: WorldStore, settings: WorldSettings, k: int) -> list[dict[str, Any]]:
+    """Continent ``k``'s small sites (sites.py)."""
+    regions = (store.get_meta(f"gen:c{k}:regions") or {}).get("regions") or []
+    return sites.plan(regions, counts(settings)["sites"], spot_seed(store, k))
 
 
 def rulers(store: WorldStore, k: int) -> dict[str, str | None]:
@@ -191,16 +203,34 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
             _set(store, k, name=data["name"])
             return True
         # One batch per piece of work, so play always gets the model next.
-        await batches.make_list(
-            store, f"c{k}:{step}", step, n[step],
-            lambda m, made, task=task, line=LINES[step]: prompts.more(
-                task(m)
-                + (layout.places_task(layout.spots(len(made) + m, spot_seed(store, k))[len(made):]) if step == "regions" else "")
-                + (territory.task_lines(rulers(store, k)) if step == "settlements" else ""),
-                [line(x) for x in made],
-            ),
-            ask, kind=step, taken=world_names(store), budget=1,
-        )  # fmt: skip
+        if step == "sites":
+            plan_ = site_plan(store, settings, k)
+            if not plan_:
+                store.set_meta(f"gen:c{k}:sites", {"sites": []})
+                return True
+            await batches.in_order(
+                store, f"c{k}:sites", "sites", plan_, scale.PER_CALL["sites"],
+                lambda chunk: ask(sites.names_task(chunk), sc.SiteNames), budget=1,
+            )  # fmt: skip
+            return True
+
+        def text(m: int, made: list[dict[str, Any]], task: Any = task, line: Any = LINES[step], step: str = step) -> str:
+            extra = ""
+            regions_in = (store.get_meta(f"gen:c{k}:regions") or {}).get("regions") or []
+            if step in POOLS:
+                from app.worldgen import nature
+
+                return prompts.more(prompts.pool_task(step, m, *nature.focus(regions_in, made)) + " All for the new continent.",
+                                    [line(x) for x in made])  # fmt: skip
+            if step == "regions":
+                extra = layout.places_task(layout.spots(len(made) + m, spot_seed(store, k))[len(made) :])
+            elif step == "settlements":
+                extra = sites.where_task(sites.town_slots(regions_in, n["settlements"])[len(made) : len(made) + m], rulers(store, k))
+            elif step == "points":
+                extra = sites.where_task(sites.place_slots(regions_in, n["points"])[len(made) : len(made) + m])
+            return prompts.more(task(m) + extra, [line(x) for x in made])
+
+        await batches.make_list(store, f"c{k}:{step}", step, n[step], text, ask, kind=step, taken=world_names(store), budget=1)
         return True
     lay_out(store, settings, k)
     await name_new_spots(llm, store, settings)
@@ -239,8 +269,13 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
         made[kind][name] = entity_id
         return entity_id
 
-    for r in layout.place_regions(regions_in, spot_seed(store, k)):
-        put("region", dict(r))
+    from app.worldgen import nature
+
+    placed = layout.place_regions(regions_in, spot_seed(store, k))
+    pools = {kind: (store.get_meta(f"gen:c{k}:{kind}") or {}).get(kind) or [] for kind in POOLS}
+    life = nature.settle_pools(store, placed, pools, spot_seed(store, k), merge=True)
+    for r in placed:
+        put("region", nature.with_beasts(dict(r), life))
     region_ids = list(made["region"].values())
     if not region_ids:
         raise RuntimeError(f"Continent {land['name']} has no regions")
@@ -272,6 +307,10 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
         p = dict(p)
         p["region_id"] = regions.match(p["region"]) or rng.choice(region_ids)
         put("poi", p)
+    names = (store.get_meta(f"gen:c{k}:sites") or {}).get("sites") or []
+    for site in sites.entities(site_plan(store, settings, k), names, world_names(store)):
+        site["region_id"] = regions.match(site["region"]) or rng.choice(region_ids)
+        put("poi", site)
     if not made["settlement"]:
         raise RuntimeError(f"Continent {land['name']} has no settlements")
     # Faction leaders as people to meet, fleshed out by the DM on first meeting.
@@ -293,6 +332,7 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
         store.put_entity("faction", name, {**data, "leader_id": leader}, fid)
 
     paste_map(store, settings, k, made)
+    nature.codex(store, [n.strip().lower() for n in made["region"]])
 
     from app.worldgen.codex import render
 
