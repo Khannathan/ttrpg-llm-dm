@@ -546,3 +546,37 @@ def test_background_writing_goes_to_the_world_model_only_with_two_machines():
     assert side_role(LMStudioService(settings())) == "dm"
     assert side_role(LMStudioService(settings(two_machines=True))) == "worldgen"
     assert side_role(object()) == "dm"  # the test model
+
+
+@respx.mock
+async def test_a_reply_eaten_by_thinking_is_asked_again_with_thinking_off():
+    # 2026-12-11, Aaron's first epic world: RaceList batches spent all 6144 tokens thinking.
+    loaded_worldgen()
+    native = respx.post(f"{BASE}/api/v1/chat").mock(
+        side_effect=[
+            native_reply("", reasoning="Let me think about the peoples... " * 200, out_tokens=4096),
+            native_reply('{"name": "Bram", "level": 2, "tags": ["a"]}'),
+        ]
+    )
+    svc = LMStudioService(settings(reasoning="on"))
+    result = await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    first, second = (json.loads(c.request.content) for c in native.calls)
+    assert result.name == "Bram"
+    assert first["reasoning"] == "on" and second["reasoning"] == "off"
+
+
+@respx.mock
+async def test_thinking_off_is_skipped_if_the_model_refuses_it():
+    loaded_worldgen()
+    native = respx.post(f"{BASE}/api/v1/chat").mock(
+        side_effect=[
+            native_reply("", reasoning="hmm " * 500, out_tokens=4096),
+            httpx.Response(400, json={"error": "Model does not support reasoning setting off"}),
+            native_reply('{"name": "Bram", "level": 2, "tags": ["a"]}'),
+        ]
+    )
+    svc = LMStudioService(settings(reasoning="on"))
+    result = await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert result.name == "Bram" and json.loads(native.calls[2].request.content)["reasoning"] == "on"

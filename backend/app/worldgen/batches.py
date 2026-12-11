@@ -13,11 +13,15 @@ the finished list is cached as ``gen:<key>`` like any other step.
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 from typing import Any, Awaitable, Callable, Iterable
 
+from app.llm.structured import StructuredOutputError
 from app.storage.world_store import WorldStore
 from app.worldgen import scale
+
+log = logging.getLogger(__name__)
 
 # The task for one batch: how many to make, and what the list holds so far.
 TaskFn = Callable[[int, list[dict[str, Any]]], str]
@@ -80,6 +84,9 @@ def avoid(names: list[str], limit: int = 120) -> str:
     return "\nThese names are already used in this world; every new one must be different: " + ", ".join(shown) + "."
 
 
+ENOUGH = 0.5  # a list at least this full survives a batch the model can't answer
+
+
 async def make_list(
     store: WorldStore,
     key: str,
@@ -114,7 +121,13 @@ async def make_list(
             store.set_meta(f"part:{key}:calls", calls)
             return None
         n = min(per, total - len(items))
-        reply = await ask(task(n, items))
+        try:
+            reply = await ask(task(n, items))
+        except StructuredOutputError:
+            if len(items) < ENOUGH * total:
+                raise  # too few to go on with; what's made is kept for a resume
+            log.warning("%s: a batch failed; going on with %d of %d", key, len(items), total)
+            break
         calls += 1
         made_now += 1
         for it in reply.get(list_key) or []:

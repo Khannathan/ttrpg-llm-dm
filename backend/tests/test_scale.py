@@ -84,3 +84,27 @@ def test_census_counts_against_the_targets(tmp_path):
             assert f"{r['label']}: {r['have']} of {r['want']}" in first["short"]
     drafts = census.from_drafts(store)["continents"][0]
     assert {r["kind"]: r["want"] for r in drafts["rows"]} == {r["kind"]: r["want"] for r in first["rows"]}
+
+
+def test_a_failed_batch_late_in_a_list_keeps_what_is_made(tmp_path):
+    import pytest
+
+    from app.llm.structured import StructuredOutputError
+
+    store = _store(tmp_path)
+    replies = iter([{"things": [{"name": "Ashford"}, {"name": "Brightwater"}, {"name": "Coldharbour"}]}])
+
+    async def ask(task):
+        try:
+            return next(replies)
+        except StopIteration:
+            raise StructuredOutputError("the model failed") from None
+
+    out = asyncio.run(batches.make_list(store, "things", "things", 5, lambda n, m: "", ask, kind="races"))
+    assert len(out["things"]) == 3  # 3 of 5 is enough to go on
+    # Too few made: the error stands, and what's made is kept for a resume.
+    store2 = _store(tmp_path / "b")
+    replies = iter([{"things": [{"name": "Ashford"}]}])
+    with pytest.raises(StructuredOutputError):
+        asyncio.run(batches.make_list(store2, "things", "things", 5, lambda n, m: "", ask, kind="races"))
+    assert [t["name"] for t in store2.get_meta("part:things")] == ["Ashford"]
