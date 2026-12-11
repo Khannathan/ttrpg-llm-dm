@@ -10,8 +10,8 @@ const DEFAULTS: WorldSettings = {
   magic_level: "medium",
   tech_level: "medieval",
   world_size: "medium",
-  race_count: 4,
-  faction_count: 4,
+  race_count: null,
+  faction_count: null,
   content_rating: "teen",
   ruleset: "5e_like",
   npcs_per_settlement: 2,
@@ -155,11 +155,11 @@ export function CreateWorld() {
                 value={s.world_size}
                 onChange={(v) => set("world_size", v)}
                 options={[
-                  ["small", "Small: 4 regions, 6 towns"],
-                  ["medium", "Medium: 6 regions, 10 towns"],
-                  ["large", "Large: 8 regions, 14 towns"],
-                  ["huge", "Huge: 12 regions, 20 towns"],
-                  ["epic", "Epic: 16 regions, 26 towns"],
+                  ["small", "Small: 6 regions, 12 towns, 12 dungeons and ruins"],
+                  ["medium", "Medium: 9 regions, 20 towns, 20 dungeons and ruins"],
+                  ["large", "Large: 12 regions, 30 towns, 30 dungeons and ruins"],
+                  ["huge", "Huge: 16 regions, 45 towns, 45 dungeons and ruins"],
+                  ["epic", "Epic: 20 regions, 60 towns, 60 dungeons and ruins"],
                 ]}
               />
               <div className="field continents">
@@ -279,11 +279,27 @@ export function CreateWorld() {
                 <div className="field-row">
                   <div className="field">
                     <label htmlFor="races">Peoples</label>
-                    <input id="races" type="number" min={1} max={10} value={s.race_count} onChange={(e) => set("race_count", Number(e.target.value))} />
+                    <input
+                      id="races"
+                      type="number"
+                      min={1}
+                      max={20}
+                      placeholder="By world size"
+                      value={s.race_count ?? ""}
+                      onChange={(e) => set("race_count", e.target.value === "" ? null : Number(e.target.value))}
+                    />
                   </div>
                   <div className="field">
                     <label htmlFor="factions">Factions</label>
-                    <input id="factions" type="number" min={1} max={10} value={s.faction_count} onChange={(e) => set("faction_count", Number(e.target.value))} />
+                    <input
+                      id="factions"
+                      type="number"
+                      min={1}
+                      max={20}
+                      placeholder="By world size"
+                      value={s.faction_count ?? ""}
+                      onChange={(e) => set("faction_count", e.target.value === "" ? null : Number(e.target.value))}
+                    />
                   </div>
                   <div className="field">
                     <label htmlFor="npcs">Characters per town</label>

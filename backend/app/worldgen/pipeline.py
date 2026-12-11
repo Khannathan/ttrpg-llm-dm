@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from app.llm.structured import LLMService
 from app.rules.templates import apply_class_template, apply_race_template
 from app.storage.world_store import WorldStore
+from app.worldgen import batches
 from app.worldgen import names as nm
 from app.worldgen import prompts, schemas
 from app.worldgen.hexmap import MapFeature, MapRegion, generate_map, initial_reveal
@@ -66,6 +67,16 @@ STEPS: list[tuple[str, str]] = [
     ("relics", "Hiding the relics"),
     ("codex", "Writing the lore codex"),
 ]
+
+# The steps that make long lists, asked for in batches (app/worldgen/batches.py).
+LIST_SCHEMAS: dict[str, type[BaseModel]] = {
+    "races": schemas.RaceList,
+    "classes": schemas.ClassList,
+    "regions": schemas.RegionList,
+    "factions": schemas.FactionList,
+    "settlements": schemas.SettlementList,
+    "points": schemas.PointList,
+}
 
 ProgressFn = Callable[[str, str, str], Awaitable[None] | None]
 
@@ -139,6 +150,19 @@ class WorldGenerator:
         self.store.set_meta(f"gen:{key}", data)
         return data
 
+    def _asker(self, key: str, schema: type[BaseModel], context: str) -> batches.AskFn:
+        """One model call for a batch of step ``key``, with the player's guidance for it."""
+
+        async def ask(task: str) -> dict[str, Any]:
+            task = prompts.with_guidance(task, self.store.get_meta(f"guide:{key}"))
+            messages = [
+                {"role": "system", "content": prompts.system_prompt(self.settings)},
+                {"role": "user", "content": f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task},
+            ]
+            return (await self.llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
+
+        return ask
+
     async def _checkpoint(self, step: str) -> None:
         """With "Review each step" on, stop after a step until the player approves it
         (app/worldgen/review.py). Approved steps, and every step with review off, go on."""
@@ -163,50 +187,34 @@ class WorldGenerator:
 
         rulebook.activate(self.store.get_world_meta("rulebook"))
 
-        steps: list[tuple[str, type[BaseModel], Callable[[], str], tuple[str, ...]]] = [
-            ("overview", schemas.WorldOverview, lambda: prompts.overview_task(s), ()),
-            (
-                "races",
-                schemas.RaceList,
-                lambda: prompts.races_task(s, n["races"]),
-                ("overview",),
-            ),
-            (
-                "classes",
-                schemas.ClassList,
-                lambda: prompts.classes_task(s, n["classes"]),
-                ("overview", "races"),
-            ),
-            (
-                "regions",
-                schemas.RegionList,
-                lambda: prompts.regions_task(s, n["regions"]),
-                ("overview", "races"),
-            ),
-            (
-                "factions",
-                schemas.FactionList,
-                lambda: prompts.factions_task(s, n["factions"]),
-                ("overview", "races", "regions"),
-            ),
-            (
-                "settlements",
-                schemas.SettlementList,
-                lambda: prompts.settlements_task(s, n["settlements"]),
-                ("overview", "races", "regions", "factions"),
-            ),
-            (
-                "points",
-                schemas.PointList,
-                lambda: prompts.points_task(s, n["points"]),
-                ("overview", "regions", "factions"),
-            ),
-        ]
+        # (key, task for n, what the model sees of the world, how to show what's made so far)
+        lists: list[tuple[str, Callable[[int], str], tuple[str, ...], Callable[[dict[str, Any]], str]]] = [
+            ("races", lambda k: prompts.races_task(s, k), ("overview",), lambda r: r["name"]),
+            ("classes", lambda k: prompts.classes_task(s, k), ("overview", "races"), lambda c: f"{c['name']} ({c.get('role', '')})"),
+            ("regions", lambda k: prompts.regions_task(s, k), ("overview", "races"),
+             lambda r: f"{r['name']} ({r.get('biome', '')}, {r.get('location', '')}, danger {r.get('danger_level', '')})"),
+            ("factions", lambda k: prompts.factions_task(s, k), ("overview", "races", "regions"),
+             lambda f: f"{f['name']} ({f.get('kind', '')}, based in {f.get('home_region', '')})"),
+            ("settlements", lambda k: prompts.settlements_task(s, k), ("overview", "races", "regions", "factions"),
+             lambda t: f"{t['name']} ({t.get('kind', '')} in {t.get('region', '')})"),
+            ("points", lambda k: prompts.points_task(s, k), ("overview", "regions", "factions"),
+             lambda p: f"{p['name']} ({p.get('kind', '')} in {p.get('region', '')})"),
+        ]  # fmt: skip
         try:
-            for key, schema, task, include in steps:
+            await self._progress("overview", "running")
+            st["overview"] = await self._llm_step("overview", schemas.WorldOverview, prompts.overview_task(s))
+            await self._progress("overview", "done")
+            await self._checkpoint("overview")
+            for key, task, include, line in lists:
                 await self._progress(key, "running")
-                context = prompts.brief(st, include=include) if include else ""
-                st[key] = await self._llm_step(key, schema, task(), context)
+                st[key] = await batches.make_list(
+                    self.store,
+                    key,
+                    key,
+                    n[key],
+                    lambda k, made, task=task, line=line: prompts.more(task(k), [line(x) for x in made]),
+                    self._asker(key, LIST_SCHEMAS[key], prompts.brief(st, include=include)),
+                )
                 await self._progress(key, "done")
                 await self._checkpoint(key)
 
@@ -499,8 +507,11 @@ class WorldGenerator:
             npc = dict(npc)
             batch_towns = npc.pop("_batch_towns", [])
             npc["race_id"] = races.match(npc["race"]) or rng.choice(race_ids)
+            # Only towns this batch was written for: with many towns, a misspelt name could
+            # otherwise land close to some other town's.
+            mine = NameMatcher({t: ids["settlement"][t] for t in ids["settlement"] if t in batch_towns})
             npc["settlement_id"] = (
-                towns.match(npc["settlement"])
+                (mine.match(npc["settlement"]) if batch_towns else towns.match(npc["settlement"]))
                 or (towns.match(rng.choice(batch_towns)) if batch_towns else None)
                 or rng.choice(town_ids)
             )
@@ -544,6 +555,8 @@ class WorldGenerator:
 
         opening = dict(st["opening"])
         start_id = towns.match(opening["starting_settlement"])
+        if start_id is None:  # the town the starting townsfolk were written for
+            start_id = towns.match(self._start_town()["name"])
         if start_id is None:
             safest = min(
                 town_ids,

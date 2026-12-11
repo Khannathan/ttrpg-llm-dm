@@ -164,7 +164,7 @@ class Race(BaseModel):
 
 
 class RaceList(BaseModel):
-    races: list[Race] = Field(min_length=1, max_length=12)
+    races: list[Race] = Field(min_length=1, max_length=40)
 
 
 # ---- step 3: classes -------------------------------------------------------
@@ -221,7 +221,7 @@ class CharClass(BaseModel):
 
 
 class ClassList(BaseModel):
-    classes: list[CharClass] = Field(min_length=2, max_length=12)
+    classes: list[CharClass] = Field(min_length=1, max_length=40)
 
 
 # ---- step 4: regions -------------------------------------------------------
@@ -285,7 +285,7 @@ class Region(BaseModel):
 
 
 class RegionList(BaseModel):
-    regions: list[Region] = Field(min_length=2, max_length=16)
+    regions: list[Region] = Field(min_length=1, max_length=40)
 
 
 # ---- step 5: factions ------------------------------------------------------
@@ -326,7 +326,7 @@ class Faction(BaseModel):
 
 
 class FactionList(BaseModel):
-    factions: list[Faction] = Field(min_length=1, max_length=12)
+    factions: list[Faction] = Field(min_length=1, max_length=40)
 
 
 # ---- step 6: settlements ---------------------------------------------------
@@ -356,7 +356,7 @@ class Settlement(BaseModel):
 
 
 class SettlementList(BaseModel):
-    settlements: list[Settlement] = Field(min_length=1, max_length=26)
+    settlements: list[Settlement] = Field(min_length=1, max_length=200)
 
 
 # ---- step 7: points of interest -------------------------------------------
@@ -383,7 +383,7 @@ class PointOfInterest(BaseModel):
 
 
 class PointList(BaseModel):
-    points: list[PointOfInterest] = Field(min_length=1, max_length=24)
+    points: list[PointOfInterest] = Field(min_length=1, max_length=200)
 
 
 # ---- step 8: NPCs ------------------------------------------------------------

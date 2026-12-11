@@ -19,7 +19,8 @@ async def test_regions_are_ruled_by_who_holds_their_towns(isolated_data_dir):
     store = await _world(isolated_data_dir)
     rulers = lands.controllers(store)
     assert set(rulers) == {r["id"] for r in store.list_entities("region")}
-    held = [(rid, fid) for rid, fid in rulers.items() if fid]
+    towns_in = {t["data"].get("region_id") for t in store.list_entities("settlement")}
+    held = [(rid, fid) for rid, fid in rulers.items() if fid and rid in towns_in]
     assert held
     rid, fid = held[0]
     others = [f["id"] for f in store.list_entities("faction") if f["id"] != fid]
