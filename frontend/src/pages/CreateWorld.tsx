@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, type AddOnInfo, type WorldSettings } from "../api";
+import { api, type AddOnInfo, type RebuildOptions, type WorldSettings } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
+import { KeepParts, keepAll, settled, type Choices as KeepChoices } from "../components/KeepParts";
 import { go } from "../router";
 
 const DEFAULTS: WorldSettings = {
@@ -56,8 +57,23 @@ function Choices<T extends string>({
   );
 }
 
-export function CreateWorld() {
+export function CreateWorld({ rebuildFrom }: { rebuildFrom?: string } = {}) {
   const [s, setS] = useState<WorldSettings>(DEFAULTS);
+  // Rebuilding: the old world's parts, what to keep of each, and notes on keeps that can't stand.
+  const [old, setOld] = useState<RebuildOptions | null>(null);
+  const [keep, setKeep] = useState<KeepChoices>({});
+  const [notes, setNotes] = useState<string[]>([]);
+  useEffect(() => {
+    if (!rebuildFrom) return;
+    api
+      .rebuildOptions(rebuildFrom)
+      .then((o) => {
+        setOld(o);
+        setS({ ...DEFAULTS, ...o.settings, review_steps: true });
+        setKeep(keepAll(o.parts));
+      })
+      .catch((e) => setError((e as Error).message));
+  }, [rebuildFrom]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [worldId, setWorldId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,9 +96,16 @@ export function CreateWorld() {
     setError(null);
     setBusy(true);
     try {
-      const { world_id, job_id } = await api.createWorld(s);
-      setWorldId(world_id);
-      setJobId(job_id);
+      if (rebuildFrom && old) {
+        const { world_id, job_id, notes } = await api.rebuildWorld(rebuildFrom, s, settled(old.parts, keep));
+        setNotes(notes);
+        setWorldId(world_id);
+        setJobId(job_id);
+      } else {
+        const { world_id, job_id } = await api.createWorld(s);
+        setWorldId(world_id);
+        setJobId(job_id);
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -108,11 +131,29 @@ export function CreateWorld() {
     <div className="page">
       <div className="wide create">
         <form className="form" onSubmit={submit}>
-          <div>
-            <h1>Create a world</h1>
-            <p className="lede">Describe the world you want to play in. The model fills in its history, peoples, places and people from your idea.</p>
-          </div>
-          <fieldset className="form plain" disabled={locked}>
+          {rebuildFrom ? (
+            <div>
+              <h1>Rebuild {old?.name || "a world"}</h1>
+              <p className="lede">
+                Choose what to keep. Everything else is made again around it, in a new world that starts fresh: no heroes, no story, nothing
+                that happened in play. The old world stays as it is.
+              </p>
+            </div>
+          ) : (
+            <div>
+              <h1>Create a world</h1>
+              <p className="lede">Describe the world you want to play in. The model fills in its history, peoples, places and people from your idea.</p>
+            </div>
+          )}
+          {rebuildFrom && !old && !error && <p className="muted">Reading the world…</p>}
+          {rebuildFrom && old && (
+            <fieldset className="field" disabled={locked}>
+              <legend>What to keep</legend>
+              <KeepParts parts={old.parts} choices={keep} onChange={setKeep} />
+            </fieldset>
+          )}
+          {rebuildFrom && old && <h2 className="keep-settings">The new world's settings</h2>}
+          <fieldset className="form plain" disabled={locked || (!!rebuildFrom && !old)}>
             <div className="field">
               <label htmlFor="prompt">Your idea</label>
               <textarea
@@ -404,8 +445,8 @@ export function CreateWorld() {
           {error && <div className="error">{error}</div>}
           {!job && (
             <div>
-              <button className="btn btn-primary" type="submit" disabled={busy || s.prompt.trim().length < 3}>
-                {busy ? "Starting…" : "Create world"}
+              <button className="btn btn-primary" type="submit" disabled={busy || s.prompt.trim().length < 3 || (!!rebuildFrom && !old)}>
+                {busy ? "Starting…" : rebuildFrom ? "Rebuild world" : "Create world"}
               </button>
             </div>
           )}
@@ -414,7 +455,14 @@ export function CreateWorld() {
         <aside className="chronicle">
           {job ? (
             <>
-              <h2>{job.status === "failed" ? "Creation stopped" : job.status === "done" ? "Your world is ready" : "Creating your world"}</h2>
+              <h2>{job.status === "failed" ? "Creation stopped" : job.status === "done" ? "Your world is ready" : rebuildFrom ? "Rebuilding your world" : "Creating your world"}</h2>
+              {notes.length > 0 && (
+                <ul className="keep-notes">
+                  {notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              )}
               <Chronicle job={job} />
               {job.status === "failed" && (
                 <>
@@ -427,6 +475,19 @@ export function CreateWorld() {
               )}
               {generating && <p className="muted">You can leave this page; the world keeps building and you'll find it under Your worlds.</p>}
               {generating && s.review_steps && <p className="muted">It will stop after the first step for you to review.</p>}
+            </>
+          ) : rebuildFrom ? (
+            <>
+              <h2>How a rebuild works</h2>
+              <p className="muted">
+                Kept parts are copied as they are, with your world editor changes. Steps you keep whole are skipped; the rest are made by the
+                world-building model, which sees what you kept and fits the new parts around it.
+              </p>
+              <p className="muted">
+                A kept town in a region that's made again moves to the new region in the same spot on the map. Kept descriptions that name
+                something gone get a short touch-up.
+              </p>
+              <p className="muted">With review on, creation only stops at the steps that make something new.</p>
             </>
           ) : (
             <>

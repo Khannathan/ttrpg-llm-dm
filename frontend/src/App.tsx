@@ -21,6 +21,7 @@ export function App() {
   else if (section === "join") page = <Join code={id} signedIn={!!account} />;
   else if (!account) page = <Login />;
   else if (section === "new" && isHost) page = <CreateWorld />;
+  else if (section === "rebuild" && id && isHost) page = <CreateWorld key={id} rebuildFrom={id} />;
   else if (section === "settings" && isHost) page = <Settings />;
   else if (section === "account") page = <AccountPage />;
   else if (section === "world" && id) {

@@ -164,12 +164,27 @@ async def write_numbers(
     cached = store.get_meta("gen:fr_peoples")
     if cached is not None:
         return keep(store, settle(cached, classes, races), (store.get_world_meta(META) or {}).get("rounds", 0))
-    task = prompts.with_guidance(prompts.peoples_numbers_task(_lines(classes, races)), store.get_meta("guide:fr_peoples"))
+    # A rebuild (rebuild.py) keeps the numbers of the classes and peoples it keeps; only the
+    # new ones are asked for.
+    kept: dict[str, Any] = store.get_meta("part:fr_peoples") or {}
+    have = {x["name"].lower() for key in ("classes", "races") for x in kept.get(key) or []}
+    new_classes = [k for k in classes if k["name"].lower() not in have]
+    new_races = [r for r in races if r["name"].lower() not in have]
+    task = prompts.with_guidance(prompts.peoples_numbers_task(_lines(new_classes, new_races)), store.get_meta("guide:fr_peoples"))
     messages = [
         {"role": "system", "content": system},
         {"role": "user", "content": f"ESTABLISHED SO FAR:\n{context}\n\nTASK:\n{task}" if context else task},
     ]
-    draft = (await llm.generate_json("worldgen", schemas.PeoplesNumbers, messages)).model_dump(mode="json")
+    def with_kept(d: dict[str, Any]) -> dict[str, Any]:
+        if not kept:
+            return d
+        return {key: list(kept.get(key) or []) + [x for x in d.get(key) or [] if x.get("name", "").lower() not in have]
+                for key in ("classes", "races")}  # fmt: skip
+
+    if kept and not new_classes and not new_races:
+        draft = with_kept({})
+    else:
+        draft = with_kept((await llm.generate_json("worldgen", schemas.PeoplesNumbers, messages)).model_dump(mode="json"))
     result = settle(draft, classes, races)
     rounds = 0
     while (result["failures"] or result["fell"]) and rounds < REVISIONS:
@@ -181,9 +196,10 @@ async def write_numbers(
             {"role": "assistant", "content": json.dumps(draft)},
             {"role": "user", "content": prompts.peoples_numbers_revise(misses)},
         ]
-        draft = (await llm.generate_json("worldgen", schemas.PeoplesNumbers, messages)).model_dump(mode="json")
+        draft = with_kept((await llm.generate_json("worldgen", schemas.PeoplesNumbers, messages)).model_dump(mode="json"))
         result = settle(draft, classes, races)
     store.set_meta("gen:fr_peoples", draft)
+    store.set_meta("part:fr_peoples", None)
     return keep(store, result, rounds)
 
 

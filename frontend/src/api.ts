@@ -28,6 +28,30 @@ export interface WorldSummary {
   created_at: number | null;
 }
 
+export type RebuildMode = "keep" | "remake" | "pick";
+
+/** One part of a world the Rebuild page offers to keep or make again (app/worldgen/rebuild.py). */
+export interface RebuildPart {
+  key: string;
+  step: string;
+  label: string;
+  needs: string[];
+  pickable: boolean;
+  entries: { name: string; line: string }[] | null;
+}
+
+export interface RebuildOptions {
+  name: string;
+  settings: WorldSettings;
+  parts: RebuildPart[];
+}
+
+export interface RebuildChoice {
+  mode: RebuildMode;
+  keep: number[];
+  instructions: string;
+}
+
 export interface WorldSettings {
   prompt: string;
   genre: string;
@@ -1603,6 +1627,12 @@ export const api = {
   createWorld: (settings: WorldSettings) =>
     call<{ world_id: string; job_id: string }>("/api/worlds", { method: "POST", body: JSON.stringify(settings) }),
   resumeWorld: (id: string) => call<{ world_id: string; job_id: string }>(`/api/worlds/${id}/resume`, { method: "POST" }),
+  rebuildOptions: (id: string) => call<RebuildOptions>(`/api/worlds/${id}/rebuild`),
+  rebuildWorld: (id: string, settings: WorldSettings, parts: Record<string, RebuildChoice>) =>
+    call<{ world_id: string; job_id: string; notes: string[] }>(`/api/worlds/${id}/rebuild`, {
+      method: "POST",
+      body: JSON.stringify({ settings, parts }),
+    }),
   deleteWorld: (id: string) => call<void>(`/api/worlds/${id}`, { method: "DELETE" }),
   job: (id: string) => call<Job>(`/api/jobs/${id}`),
   map: (id: string) => call<WorldMap>(`/api/worlds/${id}/map`),
