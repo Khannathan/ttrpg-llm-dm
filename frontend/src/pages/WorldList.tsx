@@ -92,9 +92,16 @@ export function WorldList() {
                   {w.status === "failed" && <span className="status-note failed">Creation stopped partway. Open it to resume.</span>}
                 </div>
                 {isHost && (
-                  <button className="btn btn-quiet btn-danger" onClick={() => remove(w)}>
-                    Delete
-                  </button>
+                  <span className="world-actions">
+                    {(w.status === "ready" || w.status === "failed") && (
+                      <a className="btn btn-quiet" href={`#/rebuild/${w.id}`} title="Keep the parts you choose and make the rest again">
+                        Rebuild
+                      </a>
+                    )}
+                    <button className="btn btn-quiet btn-danger" onClick={() => remove(w)}>
+                      Delete
+                    </button>
+                  </span>
                 )}
               </li>
             ))}
