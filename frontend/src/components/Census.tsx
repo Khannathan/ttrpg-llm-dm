@@ -7,7 +7,18 @@ export function CensusTable({ data }: { data: CensusData }) {
     <div className="census">
       {data.continents.map((c) => (
         <div key={c.index} className="census-continent">
-          {data.continents.length > 1 && <h4>{c.name || `Continent ${c.index + 1}`}</h4>}
+          {data.continents.length > 1 && (
+            <h4>
+              {c.name || `Continent ${c.index + 1}`}
+              {c.levels && (
+                <span className="hint">
+                  {" "}
+                  levels {c.levels[0]}-{c.levels[1]}
+                  {c.endgame ? " (Endgame)" : ""}
+                </span>
+              )}
+            </h4>
+          )}
           <table className="census-totals">
             <tbody>
               {c.rows.map((r) => (

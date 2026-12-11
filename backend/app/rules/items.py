@@ -127,7 +127,9 @@ def make_item(
         "source": source,
     }
     if b["kind"] in WEARABLE:
-        item["level"] = required_level(rarity, level)
+        item["level"] = required_level(rarity, min(int(level or 1), 100))
+        if int(level or 1) > 100:  # Endgame gear (app/play/tiers.py): stronger, still worn at 100
+            item["power"] = int(level)
     for k in ("damage", "props", "ac", "dex_cap", "training", "heal"):
         if k in b:
             item[k] = b[k]

@@ -105,7 +105,10 @@ def from_drafts(store: WorldStore) -> dict[str, Any]:
     races = (store.get_meta("gen:races") or {}).get("races")
     regs = [{"name": r.get("name", ""), "foes": [f.get("name", "") for f in (life.get(r.get("name", "").strip().lower()) or {}).get("foes") or []]}
             for r in regions]  # fmt: skip
+    from app.play import tiers
+
     return {"continents": [{"index": 0, "name": (store.get_meta("gen:overview") or {}).get("name", ""),
+                            "levels": list(tiers.continent_range(store, 0)), "endgame": False,
                             **tally(_targets(settings), regs, things, nature, races=len(races) if races is not None else None)}]}  # fmt: skip
 
 
@@ -148,6 +151,7 @@ def world(store: WorldStore) -> dict[str, Any]:
             c = conts.get(cont(e))
             if c is not None:
                 c["things"][key].append(names.get(e["data"].get(field) or "", ""))
+    from app.play import tiers
     from app.worldgen import continents as ct
 
     races: dict[int, int] = {}
@@ -158,6 +162,7 @@ def world(store: WorldStore) -> dict[str, Any]:
         c = conts[k]
         name = plan.get(k) or (ov.get("name", "") if k == 0 else f"Continent {k + 1}")
         want = targets if k == 0 else {**targets, "races": ct.natives(store, k)["peoples"]}  # its own peoples
-        out.append({"index": k, "name": name, **tally(want, c["regions"], c["things"], c["nature"], rulers,
-                                                     races=races.get(k, 0))})  # fmt: skip
+        lo, hi = tiers.continent_range(store, k)
+        out.append({"index": k, "name": name, "levels": [lo, hi], "endgame": tiers.is_endgame(store, k),
+                    **tally(want, c["regions"], c["things"], c["nature"], rulers, races=races.get(k, 0))})  # fmt: skip
     return {"continents": out}

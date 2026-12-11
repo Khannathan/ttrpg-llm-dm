@@ -84,7 +84,7 @@ FOLLOWUP_PRICE = 0.25  # a Follow-up's bonus, as a share of its damage
 def power(level: int) -> float:
     """How much stronger every card is at this level than at level 1: 20% a rank (five
     levels), grown a little every level."""
-    return 1 + _rb.num("cards.level_growth") * (lv.span(min(lv.FULL_LEVEL, int(level))) - 1)
+    return 1 + _rb.num("cards.level_growth") * (lv.span(min(lv.POWER_MAX, int(level))) - 1)
 
 
 def budget(cost: int, level: int = 1, tier: int = 0) -> float:
@@ -291,8 +291,11 @@ def rarity_rank(item: dict[str, Any] | None) -> int:
 
 
 def rarity_factor(item: dict[str, Any] | None) -> float:
-    """1.0 for common gear up to 1.5 for unique."""
-    return 1 + _rb.num("rarity.step") * rarity_rank(item)
+    """1.0 for common gear up to 1.5 for unique; Endgame gear (``power`` past level 100)
+    grows as the foes there do."""
+    base = 1 + _rb.num("rarity.step") * rarity_rank(item)
+    above = int((item or {}).get("power") or 0)
+    return base * (power(above) / power(lv.MAX_LEVEL) if above > lv.MAX_LEVEL else 1.0)
 
 
 def _pick(item: dict[str, Any], options: tuple[str, ...], n: int) -> list[str]:

@@ -104,7 +104,7 @@ def places(store: Any) -> list[dict[str, Any]]:
             "region": region["name"],
             "town_id": town["id"] if town else None,
             "town": town["name"] if town else "",
-            "level": min(lv.MAX_LEVEL, grd.band(danger)[1]),
+            "level": grd.region_band(store, region)[1],
             "passive": QUEST_PASSIVES[i % len(QUEST_PASSIVES)],
         })
     return out

@@ -37,6 +37,7 @@ export interface WorldSettings {
   world_size: "small" | "medium" | "large" | "huge" | "epic";
   addons?: string[];
   continents?: number;
+  endgame_continents?: number;
   race_count: number | null;
   faction_count: number | null;
   content_rating: "family" | "teen" | "mature";
@@ -1460,6 +1461,8 @@ export interface CensusData {
   continents: {
     index: number;
     name: string;
+    levels?: [number, number];
+    endgame?: boolean;
     rows: { kind: string; label: string; have: number; want: number }[];
     regions: { name: string; settlements: number; points: number; plants: number; animals: number; foes: number; ruler: string | null }[];
     short: string[];

@@ -90,7 +90,7 @@ def compute(store: Any) -> list[dict[str, Any]]:
             continue
         danger = int((region.get("data") or {}).get("danger_level", 2))
         lead = _lead_foe(region)
-        out.append(_boss(f"boss:{region['id']}", region, free[0], danger, lead, False))
+        out.append(_boss(store, f"boss:{region['id']}", region, free[0], danger, lead, False))
     # World bosses live on the first continent, so the ones the model named stay put when
     # more land is built later.
     home = [r for r in regions if not (r.get("data") or {}).get("continent")]
@@ -100,7 +100,7 @@ def compute(store: Any) -> list[dict[str, Any]]:
     )
     for i, region in enumerate(worst[: world_count(len(home))]):
         danger = int((region.get("data") or {}).get("danger_level", 2))
-        out.append(_boss(f"world:{i}", region, lairs[region["id"]][1], danger, _lead_foe(region), True))
+        out.append(_boss(store, f"world:{i}", region, lairs[region["id"]][1], danger, _lead_foe(region), True))
     now = time.time()
     for b in out:
         n = named.get(b["id"]) or {}
@@ -119,10 +119,13 @@ def compute(store: Any) -> list[dict[str, Any]]:
 
 
 def _boss(
-    bid: str, region: dict[str, Any], cell: dict[str, Any], danger: int, lead: dict[str, Any] | None, world: bool
+    store: Any, bid: str, region: dict[str, Any], cell: dict[str, Any], danger: int, lead: dict[str, Any] | None, world: bool
 ) -> dict[str, Any]:
-    _, hi = grd.band(danger)
-    level = lv.MAX_LEVEL if world else min(lv.MAX_LEVEL, hi + 2)
+    from app.play import tiers
+
+    _, hi = tiers.split(*tiers.continent_range(store, tiers.continent_of(region)), danger)
+    top = tiers.continent_range(store, tiers.continent_of(region))[1]
+    level = top if world else min(top, hi + 2)  # a world boss at its continent's very top
     return {
         "id": bid,
         "world": world,

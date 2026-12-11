@@ -77,6 +77,11 @@ class WorldSettings(BaseModel):
     continents: int = Field(
         1, ge=1, le=6, description="How many continents; the first is built now, the rest in the background during play"
     )
+    endgame_continents: int = Field(
+        0, ge=0, le=2,
+        description="How many of the continents (the last ones) are Endgame: levels 101-150, past the hero cap, "
+        "needing more card power (app/play/tiers.py)",
+    )
     second_opinion: bool = Field(
         False,
         description="Free rein: after the game's checks pass, the DM model reviews the world's numbers too",
