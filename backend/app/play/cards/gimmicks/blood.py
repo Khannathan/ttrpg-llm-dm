@@ -82,7 +82,7 @@ class Blood(gm.Gimmick):
         if card.get("hp_cost"):
             gm.state(h)["paid"] = int(gm.state(h).get("paid", 0)) + int(card["hp_cost"])
 
-    def boost(self, battle, h, kind, amount, card) -> int:  # noqa: ANN001
+    def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if not _low(h):
             return amount
         return scaled(amount, LOW_DAMAGE if kind == "damage" else LOW_GUARD if kind == "guard" else 1.0)

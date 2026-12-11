@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.play.cards import gimmicks as gm
-from app.play.cards.recipes import R, S, dmg, draw, fx, grd, sts
+from app.play.cards.recipes import R, dmg, draw, fx, grd, sts
 
 STATUS = "reckoning"
 

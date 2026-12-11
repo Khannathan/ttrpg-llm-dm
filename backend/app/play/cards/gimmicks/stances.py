@@ -100,7 +100,7 @@ class Stances(gm.Gimmick):
     def setup(self, battle, h, growth, rng) -> None:  # noqa: ANN001
         gm.state(h).update(stance="calm", switches=0)
 
-    def boost(self, battle, h, kind, amount, card) -> int:  # noqa: ANN001
+    def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         fury_ = gm.state(h).get("stance") == "fury"
         if kind == "damage":
             return scaled(amount, FURY_DAMAGE if fury_ else CALM_DAMAGE)

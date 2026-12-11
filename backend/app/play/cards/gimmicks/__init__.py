@@ -72,10 +72,27 @@ class Gimmick:
     def minion_down(self, battle: dict[str, Any], h: dict[str, Any], minion: dict[str, Any]) -> None:
         """One of the hero's own minions (a thrall) fell."""
 
-    def boost(self, battle: dict[str, Any], h: dict[str, Any], kind: str, amount: int, card: dict[str, Any] | None) -> int:
+    def boost(self, battle: dict[str, Any], h: dict[str, Any], kind: str, amount: int, card: dict[str, Any] | None,
+              target: dict[str, Any] | None = None) -> int:  # fmt: skip
         """The hero's own ``damage`` (an attack) or ``guard`` (a Guard effect) after the
-        gimmick's say (a stance, Heat, a Foretold card). ``card``: the card being played."""
+        gimmick's say (a stance, Heat, a Foretold card). ``card``: the card being played;
+        ``target``: whom an attack hits."""
         return amount
+
+    def incoming(self, battle: dict[str, Any], h: dict[str, Any], src: dict[str, Any], amount: int) -> int:
+        """A foe's blow on the hero, before Guard (Hidden halves it)."""
+        return amount
+
+    def dealt(self, battle: dict[str, Any], h: dict[str, Any], target: dict[str, Any], lost: int) -> None:
+        """The hero's attack took ``lost`` HP from a foe (Siphon)."""
+
+    def keep_guard(self, battle: dict[str, Any], h: dict[str, Any]) -> int:
+        """Guard the hero keeps as their turn starts (Bulwark); 0 for everyone else."""
+        return 0
+
+    def hidden(self, h: dict[str, Any]) -> bool:
+        """Foes pick someone else while there is anyone else (Shadow)."""
+        return False
 
     def hit_taken(self, battle: dict[str, Any], h: dict[str, Any], src: dict[str, Any], lost: int, broke: bool) -> None:
         """The hero was hit: ``lost`` HP, ``broke`` if it took the last of their Guard."""
@@ -266,20 +283,32 @@ def all_recipes() -> list[dict[str, Any]]:
 
 
 from app.play.cards.gimmicks import (  # noqa: E402,F401
-    blood,
     blades,
+    blood,
+    bulwark,
+    coin,
+    command,
+    constructs,
     devotion,
     dice,
+    echoes,
+    elements,
     flow,
     fury,
     glyphs,
     heat,
+    momentum,
     omens,
+    pact,
+    quarry,
     reckoning,
     rituals,
     rot,
+    shadow,
+    siphon,
     stances,
     thrall,
     tribute,
+    verses,
     wild,
 )

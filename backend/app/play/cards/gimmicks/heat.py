@@ -107,7 +107,7 @@ class Heat(gm.Gimmick):
         if card["type"] != "junk":
             bump(gm.state(h), "heat", 1, MAX_HEAT)
 
-    def boost(self, battle, h, kind, amount, card) -> int:  # noqa: ANN001
+    def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if kind == "damage" and int(gm.state(h).get("heat", 0)) >= HOT_AT:
             return scaled(amount, HOT_DAMAGE)
         return amount

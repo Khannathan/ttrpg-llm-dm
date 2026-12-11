@@ -83,7 +83,7 @@ class Blades(gm.Gimmick):
     def setup(self, battle, h, growth, rng) -> None:  # noqa: ANN001
         gm.state(h).update(sharp=0)
 
-    def boost(self, battle, h, kind, amount, card) -> int:  # noqa: ANN001
+    def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if kind == "damage" and card and card.get("key") == "token:blade":
             return amount + int(gm.state(h).get("sharp", 0))
         return amount

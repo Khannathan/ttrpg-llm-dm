@@ -454,7 +454,7 @@ export function GimmickBar({ w, name }: { w: GimmickWidget; name: string }) {
       {w.marks.length
         ? w.marks.map((m) => (
             <span key={m.id} className={`gimmick-mark${m.stacks >= m.hp ? " ripe" : ""}`}>
-              {m.name} {m.stacks}/{m.hp}
+              {m.name} {m.text ?? `${m.stacks}/${m.hp}`}
             </span>
           ))
         : <span className="muted small">No foe is marked yet. A foe whose {w.label} reaches its HP falls as your turn ends.</span>}
