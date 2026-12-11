@@ -131,6 +131,26 @@ def describe(e: dict[str, Any]) -> str | None:
         return f"{e['actor']} tears away {e['target']}'s guard."
     if t == "shove":
         return f"{e['actor']} forces {e['target']} to the {e['row']} row."
+    if t == "stance":
+        return f"{e['actor']} shifts into {e['stance']}."
+    if t == "vent":
+        return f"{e['actor']} vents {e['heat']} Heat!"
+    if t == "overheat":
+        return f"{e['actor']} overheats!"
+    if t == "creep":
+        return f"Rot creeps from {e['actor']} onto {e['target']} ({e['stacks']})."
+    if t == "rite":
+        return f"{e['actor']}'s rite ({e['card']}) is complete!"
+    if t == "glyph":
+        return f"{e['actor']} inscribes {e['card']}."
+    if t == "fate":
+        return f"{e['actor']} spends a fate die ({e['pips']})."
+    if t == "foresee":
+        return f"{e['actor']} reads the omens ({e['n']} foretold)."
+    if t == "shift":
+        return f"{e['actor']} changes shape!"
+    if t == "radiance":
+        return f"{e['actor']} blazes with Radiance!"
     if t == "summon":
         return f"{e['actor']} calls up {e['target']}."
     if t == "feed":

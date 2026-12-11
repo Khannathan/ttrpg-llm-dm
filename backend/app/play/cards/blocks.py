@@ -379,6 +379,8 @@ TOKENS: dict[str, dict[str, Any]] = {
     "bulwark": {"name": "Bulwark", "type": "guard", "target": "self", "do": "guard"},
     "mend": {"name": "Mend", "type": "spell", "target": "ally", "do": "heal"},
     "insight": {"name": "Insight", "type": "gambit", "target": "self", "do": "draw"},
+    "blade": {"name": "Blade", "type": "attack", "target": "foe", "do": "damage"},  # the Blades gimmick
+    "maul": {"name": "Maul", "type": "attack", "target": "foe", "do": "damage"},  # Wild Form
 }
 
 

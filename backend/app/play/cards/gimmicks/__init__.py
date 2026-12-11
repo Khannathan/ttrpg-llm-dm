@@ -72,6 +72,18 @@ class Gimmick:
     def minion_down(self, battle: dict[str, Any], h: dict[str, Any], minion: dict[str, Any]) -> None:
         """One of the hero's own minions (a thrall) fell."""
 
+    def boost(self, battle: dict[str, Any], h: dict[str, Any], kind: str, amount: int, card: dict[str, Any] | None) -> int:
+        """The hero's own ``damage`` (an attack) or ``guard`` (a Guard effect) after the
+        gimmick's say (a stance, Heat, a Foretold card). ``card``: the card being played."""
+        return amount
+
+    def hit_taken(self, battle: dict[str, Any], h: dict[str, Any], src: dict[str, Any], lost: int, broke: bool) -> None:
+        """The hero was hit: ``lost`` HP, ``broke`` if it took the last of their Guard."""
+
+    def extra_plays(self, battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any]) -> int:
+        """How many more times this card's effects happen (Radiance)."""
+        return 0
+
     def count(self, battle: dict[str, Any], h: dict[str, Any], of: str) -> int:
         """How many of one of this gimmick's ``scales`` the hero has now."""
         return 0
@@ -221,6 +233,26 @@ def class_picks(gid: str, seed: str) -> list[str]:
     return out
 
 
+def inner_value(effects: list[dict[str, Any]], level: int, target: str = "foe") -> float:
+    """What a list of effects held for later (a ritual, a glyph) is worth played now."""
+    from app.play.cards import catalog as cat
+
+    pseudo = {"uid": "", "type": "gambit", "target": target, "effects": effects, "keywords": ["reach"], "cost": 1}
+    return cat.value(pseudo, level)
+
+
+def inner_text(effects: list[dict[str, Any]]) -> str:
+    from app.play.cards import catalog as cat
+
+    words = " ".join(cat._effect_text(e, "foe" if e["do"] in ("damage", "status") else "self") for e in effects).strip()
+    harmful = any(e["do"] in ("damage", "status") for e in effects)
+    return words.rstrip(".") + (" (to a random foe)" if harmful else "")
+
+
+def lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:] if text else text
+
+
 def recipe(key: str) -> dict[str, Any] | None:
     for g in REGISTRY.values():
         for r in g.recipes:
@@ -233,4 +265,21 @@ def all_recipes() -> list[dict[str, Any]]:
     return [r for g in REGISTRY.values() for r in g.recipes]
 
 
-from app.play.cards.gimmicks import flow, reckoning, thrall, tribute  # noqa: E402,F401
+from app.play.cards.gimmicks import (  # noqa: E402,F401
+    blood,
+    blades,
+    devotion,
+    dice,
+    flow,
+    fury,
+    glyphs,
+    heat,
+    omens,
+    reckoning,
+    rituals,
+    rot,
+    stances,
+    thrall,
+    tribute,
+    wild,
+)

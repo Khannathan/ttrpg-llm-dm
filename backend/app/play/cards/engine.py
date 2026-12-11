@@ -690,8 +690,12 @@ def _hit(
 ) -> int:
     """Damage through Guard (unless it pierces), then Ward, then HP. Returns HP lost."""
     if attack:
+        g = gm.of_fighter(src) if src["side"] == "party" else None
+        if g:
+            amount = g.boost(battle, src, "damage", amount, src.get("_playing"))
         amount = st.attack_damage(amount, src["statuses"], tgt["statuses"], _defs(battle))
     amount = min(amount, HIT_CAP * tgt["max_hp"])
+    guard_before = tgt["guard"]
     soaked = 0 if pierce else min(tgt["guard"], amount)
     tgt["guard"] -= soaked
     rest = amount - soaked
@@ -711,6 +715,9 @@ def _hit(
         card=card,
         side=src["side"],
     )
+    tg = gm.of_fighter(tgt) if tgt["side"] == "party" else None
+    if tg and battle["status"] == "active" and src["side"] == "foe":
+        tg.hit_taken(battle, tgt, src, rest, bool(guard_before) and tgt["guard"] <= 0)
     if tgt["hp"] <= 0:
         _down(battle, tgt)
     elif (
@@ -942,8 +949,13 @@ def play_card(
     g = gm.of_fighter(h)
     if g and card.get("gimmick") == g.id:
         g.pay(battle, h, card)
-    if battle["status"] == "active" and alive(h):
-        _resolve(battle, rng, h, card, _times(effects, x) if x != 1 else effects, target_id)
+    h["_playing"] = card
+    try:
+        for _ in range(1 + (g.extra_plays(battle, h, card) if g else 0)):
+            if battle["status"] == "active" and alive(h):
+                _resolve(battle, rng, h, card, _times(effects, x) if x != 1 else effects, target_id)
+    finally:
+        h.pop("_playing", None)
     h["played_turn"] = int(h.get("played_turn", 0)) + 1
     h["last_card"] = copy.deepcopy(card)
     _after_play(battle, rng, h, card)
@@ -1120,8 +1132,11 @@ def _resolve(
         if not _holds(battle, h, e, main):
             continue
         if do == "guard":
+            g = gm.of_fighter(h)
             for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
                 amount = _scaled(battle, h, e, main)
+                if g:
+                    amount = g.boost(battle, h, "guard", amount, card)
                 f["guard"] = min(f["guard"] + amount, DEFENSE_CAP * f["max_hp"])
                 _log(battle, "guard", actor=h["name"], target=f["name"], amount=amount)
         elif do == "ward":
