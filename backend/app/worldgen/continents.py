@@ -9,7 +9,8 @@ Each new continent is made at the same scale as the first (app/worldgen/scale.py
 nothing borrowed: its own name and summary, 3-5 native peoples and 1-2 classes (playable
 once any hero has set foot there, ``landed``), its own gods, regions, the full count of
 factions, settlements, places and small sites, its own pools of plants, animals and foes,
-its own statuses (with "Invented statuses" on) and legends. Every name is checked against
+its own statuses (with "Invented statuses" on), its own metals, woods and fish with 6-10
+recipes only its makers know (app/skills/local.py), and legends. Every name is checked against
 the whole world's. All of it is laid out on a map block of the same size as the first. The
 blocks sit side by side with open sea between them, so the world's map grows to the right
 and downwards and every hex already on it keeps its coordinates. A finished continent's
@@ -48,8 +49,8 @@ GRID_COLS = 3  # continents per row of the world map: 1-3 in one row, 4-6 in two
 QUIET_S = 20.0  # with one machine, wait this long after the last model call
 TICK_S = float(os.environ.get("TTRPG_CONTINENT_TICK", os.environ.get("TTRPG_CLOCK_TICK", "5")))
 STEPS = ("land", "peoples", "classes", "gods", "regions", "factions", "settlements", "points", "sites",
-         "plants", "animals", "foes", "statuses", "legends")
-ONE_CALL = {"land", "gods", "legends"}  # made in a single reply; the rest are lists made in batches
+         "plants", "animals", "foes", "statuses", "materials", "recipes", "legends")
+ONE_CALL = {"land", "gods", "materials", "recipes", "legends"}  # made in a single reply; the rest are lists made in batches
 
 
 class ContinentOverview(BaseModel):
@@ -115,6 +116,14 @@ def _context(store: WorldStore, index: int) -> str:
         data = store.get_meta(f"gen:c{index}:{key}")
         if data:
             parts.append(label + ":\n" + "\n".join(f"- {fmt(x)}" for x in data[_list_key(key)]))
+    mats = store.get_meta(f"gen:c{index}:materials")
+    if mats:
+        parts.append("ITS OWN MATERIALS: " + "; ".join(f"{kind}: {', '.join(mats.get(kind) or [])}" for kind in ("metals", "woods", "fish")))
+    else:
+        from app.skills import catalog as cat
+
+        world = cat.materials(store)
+        parts.append("THE WORLD'S MATERIALS (tiers 1-6): " + "; ".join(f"{kind}: {', '.join(world[kind])}" for kind in ("metals", "woods", "fish")))
     races = [e["name"] for e in store.list_entities("race")]
     parts.append("PEOPLES OF THE KNOWN LANDS (rare travellers here): " + ", ".join(races))
     return "\n\n".join(parts)
@@ -156,6 +165,21 @@ def _task(step: str, settings: WorldSettings) -> tuple[type[BaseModel], Any]:
     if step == "statuses":
         return sc.StatusList, lambda n: prompts.statuses_task(n) + (
             " These belong to the new continent: its own poisons, curses and blessings, new to the world."
+        )
+    if step == "materials":
+        return sc.LocalMaterials, (
+            "Name the new continent's own metals, woods and fish: six of each, one for each of the world's tiers "
+            "(see THE WORLD'S MATERIALS: the first is as common as the world's first, the sixth as rare as its "
+            "sixth). They are found nowhere else, and fit this land."
+        )
+    if step == "recipes":
+        from app.skills import local
+
+        return sc.LocalRecipes, (
+            "Create 6-10 pieces of gear that only the new continent's makers know how to make, from its own metals "
+            "(smithing) or woods (woodworking). Item types for smithing: " + ", ".join(local.BASES["smithing"])
+            + ". For woodworking: " + ", ".join(local.BASES["woodworking"]) + ". Spread them over tiers 1-6, "
+            "give each a fitting gift in a fight, and tie each to a craft tradition of the continent's peoples."
         )
     if step == "legends":
         return sc.LegendList, (
@@ -226,7 +250,7 @@ def world_names(store: WorldStore) -> list[str]:
 
 def counts(settings: WorldSettings) -> dict[str, int]:
     """Each new continent is made at the same scale as the first (app/worldgen/scale.py); it
-    adds half again the world's count of statuses of its own."""
+    adds half the world's count of statuses of its own."""
     n = dict(settings.counts)
     n["statuses"] = max(3, n.get("statuses", 8) // 2) if settings.invented_statuses else 0
     return n
@@ -409,6 +433,10 @@ def lay_out(store: WorldStore, settings: WorldSettings, k: int) -> None:
 
     from app.worldgen.codex import render
 
+    from app.skills import local
+
+    local.settle(store, k, store.get_meta(f"gen:c{k}:materials"), store.get_meta(f"gen:c{k}:recipes"))
+    local.codex(store, k, land["name"])
     for legend in (store.get_meta(f"gen:c{k}:legends") or {}).get("legends") or []:
         store.add_lore(legend["title"], "legend", legend["text"], discovered=False, tags=[land["name"].lower()])
     for kind in kinds:

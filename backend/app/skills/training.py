@@ -49,6 +49,11 @@ def material_item(store: Any, s: dict[str, Any], tier: int, qty: int = 1, name: 
     item = itm.make_item("material", name or cat.product(store, s, tier), qty=qty, source=s["id"])
     item["price"] = cat.TIER_PRICE[tier]
     item["material"] = {"skill": s["id"], "kind": s.get("material"), "tier": tier}
+    from app.skills import local
+
+    k = local.continent_of(store, s.get("material") or "", tier, item["name"])
+    if k:
+        item["material"]["local"] = k  # still its tier's material in every recipe; also the continent's own
     return item
 
 
@@ -185,7 +190,7 @@ def start_make(
         raise SkillError("You can't make that yet")
     if not choice["ok"]:
         raise SkillError(choice["why"])
-    r = rcp.get(recipe_id)
+    r = rcp.get(recipe_id, store)
     count = max(1, min(int(count), choice["can_make"], int(MAX_MINUTES * 60 // cat.interval(r["tier"]))))
     sheet["training"] = {
         "skill": r["skill"],
@@ -214,7 +219,7 @@ def _make_once(store: Any, sheet: dict[str, Any], t: dict[str, Any], rng: random
     """One try at a recipe. Cooking can burn the fish; other failures only cost the time."""
     from app.skills import recipes as rcp
 
-    r = rcp.get(t["recipe"])
+    r = rcp.get(t["recipe"], store)
     if rcp.batches(sheet, r) < 1:
         stop(sheet, "You've run out of materials.")
         return

@@ -493,6 +493,42 @@ class MaterialList(BaseModel):
     coin: Short = Field("gold", description="What people call their money, one or two words in the plural, e.g. 'crowns' or 'salt marks'")
 
 
+class LocalMaterials(BaseModel):
+    """A new continent's own metals, woods and fish: one for each of the world's six tiers."""
+
+    metals: list[Short] = _six("Six metals or ores found only on this continent, one per tier, commonest first")
+    woods: list[Short] = _six("Six woods found only on this continent, one per tier, commonest first")
+    fish: list[Short] = _six("Six fish or catches found only on this continent's waters, one per tier, commonest first")
+
+
+class LocalSkill(str, Enum):
+    smithing = "smithing"
+    woodworking = "woodworking"
+
+
+class LocalPassive(str, Enum):
+    ward_start = "ward_start"
+    might_start = "might_start"
+    guard_first = "guard_first"
+    draw_first = "draw_first"
+
+
+class LocalRecipe(BaseModel):
+    name: Short = Field(description="The made item's own name, e.g. 'Tidewrought Blade'")
+    skill: LocalSkill = Field(description="smithing (metal gear) or woodworking (bows, staves, spears, shields)")
+    base: Short = Field(description="What it is: one of the item types listed in the task")
+    tier: int = Field(3, ge=1, le=6, description="Which tier of this continent's material it is made from, 1-6")
+    passive: LocalPassive = Field(
+        description="Its gift in a fight: ward_start (starts with Ward), might_start (starts with Might), "
+        "guard_first (extra Guard in round one) or draw_first (an extra card in round one)"
+    )
+    description: Para = Field(description="1-2 sentences: the craft tradition behind it")
+
+
+class LocalRecipes(BaseModel):
+    recipes: list[LocalRecipe] = Field(min_length=1, max_length=12, description="6-10 recipes")
+
+
 class SkillSlot(str, Enum):
     mining = "mining"
     woodcutting = "woodcutting"

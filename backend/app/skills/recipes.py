@@ -77,18 +77,37 @@ def _all() -> list[dict[str, Any]]:
 RECIPES = {r["id"]: r for r in _all()}
 
 
-def get(recipe_id: str) -> dict[str, Any]:
-    if recipe_id not in RECIPES:
-        raise ValueError("No such recipe")
-    return RECIPES[recipe_id]
+def get(recipe_id: str, store: Any = None) -> dict[str, Any]:
+    if recipe_id in RECIPES:
+        return RECIPES[recipe_id]
+    if store is not None:
+        from app.skills import local
+
+        mine = next((r for r in local.recipes(store, only_landed=False) if r["id"] == recipe_id), None)
+        if mine:
+            return mine
+    raise ValueError("No such recipe")
+
+
+def all_recipes(store: Any) -> list[dict[str, Any]]:
+    """The game's recipes and the local ones of every continent a hero has landed on."""
+    from app.skills import local
+
+    return [*RECIPES.values(), *local.recipes(store)]
 
 
 # ---- names ------------------------------------------------------------------------------
 
 
-def input_name(store: Any, kind: str, tier: int) -> str:
+def input_name(store: Any, kind: str, tier: int, local_: int | None = None) -> str:
     """What an input is called in this world: "Iron ore", "Iron bar", "Oak logs"."""
     names = cat.materials(store)
+    if local_:
+        from app.skills import local
+
+        own = local.names(store, local_).get(kind) or []
+        if tier < len(own):
+            names = {**names, kind: own}
     if kind == "bars":
         return f"{names['metals'][tier]} bar"
     source = next(s for s in cat.SKILLS if s.get("material") == kind and s["group"] == "gathering")
@@ -96,6 +115,8 @@ def input_name(store: Any, kind: str, tier: int) -> str:
 
 
 def output_name(store: Any, r: dict[str, Any]) -> str:
+    if r.get("name"):
+        return r["name"]  # a continent's own recipe
     names = cat.materials(store)
     t, out = r["tier"], r["out"]
     if out["type"] == "bar":
@@ -134,6 +155,12 @@ def make_output(store: Any, r: dict[str, Any], maker: str) -> dict[str, Any]:
         item["type_label"] = "Jewellery"
         return item
     # Gear made from better materials needs a higher level: tier 0 at 1 up to tier 5 at 46.
+    if r.get("local"):  # a continent's own: a rarity step up, and its gift in a fight
+        rarity = itm.RARITIES[min(itm.RARITIES.index(RARITY_BY_TIER[t]) + 1, itm.RARITIES.index("epic"))]
+        item = itm.make_item(out["base"], name, rarity=rarity, description=r.get("description", ""), source="crafted", level=1 + 9 * t)
+        item["passive"] = r["passive"]
+        item["crafted_by"] = maker
+        return item
     item = itm.make_item(out["base"], name, rarity=RARITY_BY_TIER[t], source="crafted", level=1 + 9 * t)
     item["crafted_by"] = maker
     return item
@@ -142,27 +169,29 @@ def make_output(store: Any, r: dict[str, Any], maker: str) -> dict[str, Any]:
 # ---- what a hero can make -----------------------------------------------------------------
 
 
-def _held(sheet: dict[str, Any], kind: str, tier: int) -> list[dict[str, Any]]:
+def _held(sheet: dict[str, Any], kind: str, tier: int, local_: int | None = None) -> list[dict[str, Any]]:
+    """Materials of this kind and tier (``local_``: only that continent's own)."""
     return [
         i for i in sheet.get("inventory", [])
         if i.get("kind") == "material" and (i.get("material") or {}).get("kind") == kind
         and int((i.get("material") or {}).get("tier", -1)) == tier and not i.get("equipped")
+        and (not local_ or (i.get("material") or {}).get("local") == local_)
     ]  # fmt: skip
 
 
-def have(sheet: dict[str, Any], kind: str, tier: int) -> int:
-    return sum(int(i["qty"]) for i in _held(sheet, kind, tier))
+def have(sheet: dict[str, Any], kind: str, tier: int, local_: int | None = None) -> int:
+    return sum(int(i["qty"]) for i in _held(sheet, kind, tier, local_))
 
 
 def batches(sheet: dict[str, Any], r: dict[str, Any]) -> int:
     """How many times the pack's materials allow this recipe."""
-    return min(have(sheet, i["kind"], i["tier"]) // i["qty"] for i in r["inputs"])
+    return min(have(sheet, i["kind"], i["tier"], i.get("local")) // i["qty"] for i in r["inputs"])
 
 
 def take_inputs(sheet: dict[str, Any], r: dict[str, Any]) -> None:
     for need in r["inputs"]:
         left = need["qty"]
-        for item in _held(sheet, need["kind"], need["tier"]):
+        for item in _held(sheet, need["kind"], need["tier"], need.get("local")):
             n = min(left, int(item["qty"]))
             itm.remove_item(sheet, item["id"], n)
             left -= n
@@ -184,7 +213,7 @@ def options(store: Any, sheet: dict[str, Any], in_town: bool, levels: dict[str, 
     toward (by level or materials)."""
     here = stations(in_town)
     out = []
-    for r in RECIPES.values():
+    for r in all_recipes(store):
         level = levels.get(r["skill"], 1)
         if r["need"] > level + 10:
             continue  # far off: don't clutter the list
@@ -204,7 +233,8 @@ def options(store: Any, sheet: dict[str, Any], in_town: bool, levels: dict[str, 
             "tier": r["tier"],
             "product": output_name(store, r),
             "label": f"{cat.skill(store, r['skill'])['verb']} {output_name(store, r)}",
-            "inputs": [{"name": input_name(store, i["kind"], i["tier"]), "qty": i["qty"], "have": have(sheet, i["kind"], i["tier"])} for i in r["inputs"]],
+            "inputs": [{"name": input_name(store, i["kind"], i["tier"], i.get("local")), "qty": i["qty"],
+                        "have": have(sheet, i["kind"], i["tier"], i.get("local"))} for i in r["inputs"]],  # fmt: skip
             "need": r["need"],
             "ok": not why,
             "why": why,
@@ -226,5 +256,9 @@ def _stats(store: Any, r: dict[str, Any]) -> str:
         return f"heals {POTION_HEAL[r['tier']]}"
     if out["type"] == "gear":
         sample = itm.make_item(out["base"], rarity=RARITY_BY_TIER[r["tier"]])
+        if r.get("passive"):
+            from app.play.cards import gear
+
+            return f"{itm.describe_stats(sample)}; {gear.PASSIVES[r['passive']].format(n='some', s='s')}"
         return itm.describe_stats(sample)
     return ""

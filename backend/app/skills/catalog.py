@@ -160,6 +160,9 @@ def product(store: Any, s: dict[str, Any], tier: int, hex_: Any = None) -> str:
     if s.get("material"):
         from app.worldgen import nature
 
+        from app.skills import local
+
         own = nature.local(store, s["material"], tier, hex_) if hex_ else None
-        return s["item"].format(m=own["name"] if own else materials(store)[s["material"]][tier])
+        here = local.name_at(store, s["material"], tier, hex_)  # the continent's own metal, wood, fish
+        return s["item"].format(m=own["name"] if own else here or materials(store)[s["material"]][tier])
     return COURSES[tier] if s["id"] == "agility" else MARKS[tier]
