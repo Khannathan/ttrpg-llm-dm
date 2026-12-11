@@ -642,7 +642,8 @@ class WorldRegistry:
             worlds.append(
                 {
                     "id": db_path.parent.name,
-                    "name": overview.get("name") or store.get_meta("name_hint") or db_path.parent.name,
+                    "name": (overview.get("name") or store.get_meta("name_hint") or db_path.parent.name)
+                    + (" (rebuilt)" if overview.get("name") and store.get_meta("rebuilt_from") else ""),
                     "tagline": overview.get("tagline", ""),
                     "status": store.get_meta("status", "generating"),
                     "created_at": store.get_meta("created_at"),
