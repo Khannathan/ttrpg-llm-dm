@@ -35,18 +35,31 @@ def _hard_fight(battle: dict[str, Any]) -> bool:
     return any(f["threat"] in ("elite", "boss") for f in eng.foes(battle))
 
 
-def _damage(card: dict[str, Any], effects: list[dict[str, Any]]) -> int:
-    return sum(
-        int(e.get("amount", 0)) * int(e.get("hits", 1))
-        for e in effects
-        if e["do"] == "damage"
-    )
+def _damage(card: dict[str, Any], effects: list[dict[str, Any]], battle: dict[str, Any] | None = None,
+            h: dict[str, Any] | None = None, f: dict[str, Any] | None = None) -> int:
+    """The damage a card's effects deal (to foe ``f``, when given: conditions and scaling
+    are worked out against it)."""
+    total = 0
+    for e in effects:
+        if e["do"] != "damage":
+            continue
+        if battle is not None and h is not None:
+            if e.get("if") and not eng._holds(battle, h, e, f):
+                continue
+            amount = eng._scaled(battle, h, e, f)
+        else:
+            amount = int(e.get("amount", 0))
+        total += amount * int(e.get("hits", 1))
+    return total
 
 
 def _effects(h: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]]:
+    effects = card["effects"]
     if card.get("spend") and not eng.can_pay(h, card):
-        return card.get("fallback") or []
-    return card["effects"]
+        effects = card.get("fallback") or []
+    if card.get("x"):
+        effects = eng._times(effects, max(1, h["actions"]))
+    return effects
 
 
 def _score(
@@ -54,7 +67,7 @@ def _score(
 ) -> tuple[float, str | None]:
     """How good playing this card is right now, and at whom."""
     effects = _effects(h, card)
-    cost = max(0.5, card["cost"])
+    cost = max(0.5, eng.cost_of(h, card))
     danger = max(0, incoming(battle, h) - h["guard"] - h["ward"])
     score = 0.0
     target: str | None = None
@@ -87,13 +100,14 @@ def _score(
                 )
                 total = 0.0
                 for f in fs:
-                    d = st.attack_damage(dmg, h["statuses"], f["statuses"], battle.get("status_defs"))
+                    d = st.attack_damage(_damage(card, effects, battle, h, f), h["statuses"], f["statuses"], battle.get("status_defs"))
                     if (
                         "followup" in card.get("keywords", [])
                         and f["id"] in battle["setups"]
                     ):
                         d = int(d * 1.5)
-                    through = max(0, d - f["guard"])
+                    guard = 0 if "pierce" in card.get("keywords", []) or any(e["do"] == "strip_guard" for e in effects) else f["guard"]
+                    through = max(0, d - guard)
                     total += min(through, f["hp"])
                     if through >= f["hp"]:
                         total += 6 + (f.get("intent") or {}).get(
@@ -135,6 +149,19 @@ def _score(
             score += 7.0 * int(e.get("n", 1))
         elif e["do"] == "status" and dmg:
             score += 1.5 * int(e.get("stacks", 1))
+        else:
+            score += _library_score(battle, h, card, e, target)
+    kws = card.get("keywords", [])
+    if "drain" in kws and dmg and h["hp"] < h["max_hp"]:
+        score += 0.4 * min(dmg, h["max_hp"] - h["hp"])
+    if "echo" in kws:
+        score *= 1.3
+    if "recycle" in kws:
+        score += 1.0
+    if "volatile" in kws:
+        score += 1.0  # use it or lose it
+    if card.get("hp_cost"):
+        score -= int(card["hp_cost"]) * (2.0 if h["hp"] < h["max_hp"] * 0.4 else 0.8)
     if card["target"] == "ally" and target is None:
         target = h["id"]
     if (
@@ -145,6 +172,52 @@ def _score(
     ):
         score *= 0.55  # keep slots and pool points for the hard fights
     return score / cost, target
+
+
+def _library_score(battle: dict[str, Any], h: dict[str, Any], card: dict[str, Any], e: dict[str, Any],
+                   target: str | None) -> float:
+    """A rough worth for the mechanic library's effects (blocks.py), in the same points."""
+    do = e["do"]
+    n = int(e.get("n", 1))
+    if e.get("if") and not eng._holds(battle, h, e, eng.get(battle, target) if target else None):
+        return 0.0
+    f = eng.get(battle, target) if target else None
+    if do == "lose_hp":
+        return -eng._scaled(battle, h, e, None) * (2.0 if h["hp"] < h["max_hp"] * 0.4 else 0.8)
+    if do == "discard":
+        sly = sum(1 for c in h["hand"] if "sly" in c.get("keywords", []) and c["uid"] != card["uid"])
+        return -1.5 * n + 3.0 * min(n, sly)
+    if do == "create":
+        return 3.0 * n if e.get("to", "hand") == "hand" else 1.5 * n
+    if do == "retrieve":
+        return 4.0 * min(n, sum(1 for c in h["discard"] if c["type"] != "junk"))
+    if do == "scry":
+        return 0.5 * n
+    if do == "cost_down":
+        return 3.0 if any(eng.cost_of(h, c) > 0 for c in h["hand"] if c["uid"] != card["uid"]) else 0.0
+    if do == "next_turn":
+        worth = {"guard": 0.8, "ward": 0.8, "heal": 0.6, "draw": 3.5, "action": 6.0, "might": 2.5, "create": 2.5}
+        return sum(worth.get(x["do"], 1.0) * int(x.get("amount", x.get("n", 1))) for x in e.get("effects") or []) * 0.8
+    if do == "detonate" and f:
+        return float(f["statuses"].get(e.get("status", ""), 0) * int(e.get("per", 1)))
+    if do == "multiply" and f:
+        return 1.5 * f["statuses"].get(e.get("status", ""), 0) * (int(e.get("times", 2)) - 1)
+    if do == "spread" and f:
+        return 1.2 * f["statuses"].get(e.get("status", ""), 0) * max(0, len(eng.foes(battle)) - 1)
+    if do == "strip_guard" and f:
+        return 0.5 * f["guard"]
+    if do == "shove":
+        return 1.0
+    if do == "replay":
+        last = h.get("last_card")
+        return 0.0 if not last or last["type"] == "junk" else 6.0
+    if do == "fade_junk":
+        return 3.0 * sum(1 for c in h["hand"] if c["type"] == "junk")
+    if do == "add_junk":
+        return -2.0 * n
+    if do == "keep_hand":
+        return 0.5 * max(0, len(h["hand"]) - 1 - h["actions"])
+    return 0.0
 
 
 def _focus(battle: dict[str, Any], h: dict[str, Any]) -> str | None:

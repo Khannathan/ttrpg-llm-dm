@@ -122,7 +122,19 @@ def describe(e: dict[str, Any]) -> str | None:
     if t == "down":
         return f"{e['target']} falls." if e.get("side") == "foe" else f"{e['target']} goes down!"
     if t == "tick":
+        if e["status"] == "price":
+            return f"{e['target']} pays {e['amount']} HP."
         return f"{e['target']} loses {e['amount']} HP ({e.get('word') or e['status']})."
+    if t == "detonate":
+        return f"{e['actor']} sets off the {e.get('word') or STATUS_NAMES.get(e['status'], e['status'])} in {e['target']} ({e['stacks']} stacks)!"
+    if t == "strip":
+        return f"{e['actor']} tears away {e['target']}'s guard."
+    if t == "shove":
+        return f"{e['actor']} forces {e['target']} to the {e['row']} row."
+    if t == "sly":
+        return f"{e['actor']}'s {e['card']} plays itself!"
+    if t == "create":
+        return f"{e['actor']} readies {e['n']} {e['card']}{'s' if e['n'] != 1 else ''}."
     if t == "heal":
         return f"{e['target']} recovers {e['amount']} HP." if e.get("amount") else None
     if t == "belt":
