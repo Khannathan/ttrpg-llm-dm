@@ -97,6 +97,8 @@ def test_a_horn_calls_a_mount_and_a_mythic_beast_can_be_won(game):
     assert r.status_code == 200, r.text
     view = client.get(f"/api/worlds/{wid}/play/mounts").json()
     assert view["mounts"][0]["rarity"] == "rare" and view["mounts"][0]["equipped"] and not view["horns"]
+    for r in store.list_entities("region"):  # a beast a level-1 hero can beat, whatever the fake world rolled
+        store.put_entity("region", r["name"], {**r["data"], "danger_level": 1}, r["id"])
     lairs = mnt.mythic_lairs(store)
     assert 1 <= len(lairs) <= 2 and lairs == mnt.mythic_lairs(store)
     lair = lairs[0]

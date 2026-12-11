@@ -1,7 +1,8 @@
 """Faction lands: every region has a ruler.
 
 A region belongs to the faction holding most of its standing towns (bigger towns count
-more); a region with no held town belongs to the faction whose home it is, if any. So
+more); a region with no held town belongs to the faction that claimed it when the world
+began (app/worldgen/territory.py), or else the one whose home it is, if any. So
 control shifts by itself as the living world's wars capture towns (app/play/world.py),
 and later as the player's armies take them. Code only.
 
@@ -22,7 +23,9 @@ from app.storage.world_store import WorldStore
 TOWN_WEIGHT = {"capital": 4, "city": 3, "town": 2, "village": 1, "outpost": 1, "port": 2}
 TAX = {"kingdom": 0.10, "military": 0.15, "company": 0.05, "guild": 0.05, "religious_order": 0.08,
        "cult": 0.12, "tribe": 0.0, "secret_society": 0.06, "other": 0.07}  # fmt: skip
-PALETTE = ["#b5523b", "#3b6db5", "#5c9a3d", "#a63fa8", "#c9902c", "#2f9a95", "#8a5a2b", "#6f6f9f", "#b53b73", "#4f7a2f", "#9a3d3d", "#3d5f9a"]
+PALETTE = ["#b5523b", "#3b6db5", "#5c9a3d", "#a63fa8", "#c9902c", "#2f9a95", "#8a5a2b", "#6f6f9f", "#b53b73", "#4f7a2f",
+           "#9a3d3d", "#3d5f9a", "#d4793a", "#5a8fd6", "#8bb33f", "#7d4fc4", "#d1b23a", "#3fb3a8", "#a8743f", "#c45a8f",
+           "#6b8f3d", "#4a4fa8", "#c43f3f", "#3f8f6b"]  # fmt: skip
 
 
 def controllers(store: WorldStore) -> dict[str, str | None]:
@@ -39,14 +42,17 @@ def controllers(store: WorldStore) -> dict[str, str | None]:
             continue
         weights.setdefault(rid, {})
         weights[rid][ruler] = weights[rid].get(ruler, 0) + TOWN_WEIGHT.get(t["data"].get("kind", "village"), 1)
-    homes = {f["data"].get("home_region_id"): f["id"] for f in store.list_entities("faction") if f["data"].get("home_region_id")}
+    factions = store.list_entities("faction")
+    alive = {f["id"] for f in factions}
+    homes = {f["data"].get("home_region_id"): f["id"] for f in factions if f["data"].get("home_region_id")}
     out: dict[str, str | None] = {}
     for r in store.list_entities("region"):
         held = weights.get(r["id"])
+        claimed = r["data"].get("claimed_by")
         if held:
-            out[r["id"]] = sorted(held.items(), key=lambda kv: (-kv[1], kv[0] != homes.get(r["id"]), kv[0]))[0][0]
-        else:
-            out[r["id"]] = homes.get(r["id"])
+            out[r["id"]] = sorted(held.items(), key=lambda kv: (-kv[1], kv[0] != claimed, kv[0] != homes.get(r["id"]), kv[0]))[0][0]
+        else:  # no towns: whoever claimed it at the start, else the faction whose home it is
+            out[r["id"]] = claimed if claimed in alive else homes.get(r["id"])
     return out
 
 

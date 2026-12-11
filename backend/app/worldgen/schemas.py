@@ -274,14 +274,14 @@ class RegionFoe(BaseModel):
 class Region(BaseModel):
     name: Short
     biome: LooseEnum(Biome)
-    location: LooseEnum(Compass) = Field(description="Rough place on the continent map")
+    location: LooseEnum(Compass) = Field(
+        Compass.center, description="Rough place on the continent map (the game places regions itself)"
+    )
     description: Para
     danger_level: ClampedInt(1, 5, "1 = safe farmland, 5 = deadly wilds")
-    foes: list[RegionFoe] = Field(
-        min_length=2,
-        max_length=4,
-        description="Beasts, monsters or people who may attack travellers here, weakest first",
-    )
+    # The continent's foes are made as one pool later (app/worldgen/nature.py) and each
+    # region draws its own from it; a region can still carry its own, as older drafts did.
+    foes: list[RegionFoe] = Field(default_factory=list, max_length=12, description="Leave empty")
 
 
 class RegionList(BaseModel):
@@ -310,9 +310,21 @@ class Attitude(str, Enum):
     friendly = "friendly"
 
 
+class Reach(str, Enum):
+    local = "local"
+    regional = "regional"
+    great = "great"
+    empire = "empire"
+
+
 class Faction(BaseModel):
     name: Short
     kind: LooseEnum(FactionKind)
+    reach: LooseEnum(Reach) = Field(
+        Reach.regional,
+        description="How much land it holds: local (a valley or a city), regional (a few regions), "
+        "great (a kingdom's worth), empire (a large share of the continent)",
+    )
     description: Para
     goals: list[Short] = Field(min_length=1, max_length=3)
     alignment: AlignmentField
@@ -386,6 +398,17 @@ class PointList(BaseModel):
     points: list[PointOfInterest] = Field(min_length=1, max_length=200)
 
 
+class SiteName(BaseModel):
+    name: Short = Field(description="A short name, e.g. 'Hobb's Mill' or 'The Weeping Stone'")
+    description: Text(240) = Field("", description="One sentence: what a traveller finds there")
+
+
+class SiteNames(BaseModel):
+    """Names for the small places between towns and ruins."""
+
+    sites: list[SiteName] = Field(description="One per place listed, in the same order")
+
+
 # ---- step 8: NPCs ------------------------------------------------------------
 
 
@@ -424,6 +447,18 @@ class Legend(BaseModel):
     text: Para
 
 
+class GodList(BaseModel):
+    """A new continent's own gods or powers."""
+
+    gods: list[Deity] = Field(min_length=1, max_length=5, description="2-4 gods or powers worshipped there")
+
+
+class LegendList(BaseModel):
+    """A new continent's own legends: myths and tales its folk tell."""
+
+    legends: list[Legend] = Field(min_length=1, max_length=6, description="3-5 legends")
+
+
 class Opening(BaseModel):
     starting_settlement: Short = Field(
         description="Name of the settlement where the adventure begins"
@@ -456,6 +491,42 @@ class MaterialList(BaseModel):
     herbs: list[Short] = _six("Six herbs or plants used in medicine and magic, commonest first")
     beasts: list[Short] = _six("Six game animals hunted for hides, commonest first, ending with something dangerous")
     coin: Short = Field("gold", description="What people call their money, one or two words in the plural, e.g. 'crowns' or 'salt marks'")
+
+
+class LocalMaterials(BaseModel):
+    """A new continent's own metals, woods and fish: one for each of the world's six tiers."""
+
+    metals: list[Short] = _six("Six metals or ores found only on this continent, one per tier, commonest first")
+    woods: list[Short] = _six("Six woods found only on this continent, one per tier, commonest first")
+    fish: list[Short] = _six("Six fish or catches found only on this continent's waters, one per tier, commonest first")
+
+
+class LocalSkill(str, Enum):
+    smithing = "smithing"
+    woodworking = "woodworking"
+
+
+class LocalPassive(str, Enum):
+    ward_start = "ward_start"
+    might_start = "might_start"
+    guard_first = "guard_first"
+    draw_first = "draw_first"
+
+
+class LocalRecipe(BaseModel):
+    name: Short = Field(description="The made item's own name, e.g. 'Tidewrought Blade'")
+    skill: LocalSkill = Field(description="smithing (metal gear) or woodworking (bows, staves, spears, shields)")
+    base: Short = Field(description="What it is: one of the item types listed in the task")
+    tier: int = Field(3, ge=1, le=6, description="Which tier of this continent's material it is made from, 1-6")
+    passive: LocalPassive = Field(
+        description="Its gift in a fight: ward_start (starts with Ward), might_start (starts with Might), "
+        "guard_first (extra Guard in round one) or draw_first (an extra card in round one)"
+    )
+    description: Para = Field(description="1-2 sentences: the craft tradition behind it")
+
+
+class LocalRecipes(BaseModel):
+    recipes: list[LocalRecipe] = Field(min_length=1, max_length=12, description="6-10 recipes")
 
 
 class SkillSlot(str, Enum):
@@ -797,3 +868,31 @@ class NatureList(BaseModel):
     """Every region's own plants and animals."""
 
     regions: list[RegionNature] = Field(description="One per region, every region")
+
+
+# ---- the continent's pools of plants, animals and foes (app/worldgen/nature.py) ---------------
+
+
+class PoolPlant(Plant):
+    lands: list[LooseEnum(Biome)] = Field(min_length=1, max_length=3, description="1-3 kinds of land where it grows")
+
+
+class PoolAnimal(Animal):
+    lands: list[LooseEnum(Biome)] = Field(min_length=1, max_length=3, description="1-3 kinds of land where it lives")
+
+
+class PoolFoe(RegionFoe):
+    lands: list[LooseEnum(Biome)] = Field(min_length=1, max_length=3, description="1-3 kinds of land it haunts")
+    danger: ClampedInt(1, 5, "How dangerous the lands it haunts are: 1 safe farmland ... 5 deadly wilds")
+
+
+class PlantPool(BaseModel):
+    plants: list[PoolPlant] = Field(min_length=1, max_length=200)
+
+
+class AnimalPool(BaseModel):
+    animals: list[PoolAnimal] = Field(min_length=1, max_length=200)
+
+
+class FoePool(BaseModel):
+    foes: list[PoolFoe] = Field(min_length=1, max_length=200)

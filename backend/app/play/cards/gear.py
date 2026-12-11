@@ -133,6 +133,8 @@ def passives_of(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     worn = [i for i in sheet.get("inventory") or [] if i.get("equipped")]
     for item in worn:
         kind = item["kind"]
+        if item.get("passive") in PASSIVES:  # a continent's own recipe (app/skills/local.py)
+            out.append({"kind": item["passive"], "n": _amount(item["passive"], level, item), "source": item["name"]})
         if kind == "cape" and item.get("signature") in UNIQUE_CAPES:
             for p, share in UNIQUE_CAPES[item["signature"]]["passives"]:
                 out.append({"kind": p, "n": _amount(p, level, item, share), "source": item["name"]})

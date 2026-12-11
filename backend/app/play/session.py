@@ -551,6 +551,13 @@ def _new_card_fight(
     if friends and rng.random() < rep_.ALLY_ODDS:
         name = f"A sworn blade of {friends[0]['faction']}"
         helpers.append(cdecks.helper(name, int(character.get("level", 1))))
+    held = None  # foes kept inside the continent's levels (app/play/tiers.py)
+    if foe_level is None:
+        from app.play import tiers
+
+        mine = [int(h.get("level", 1)) for h in heroes]
+        held = tiers.travel_level(store, round(sum(mine) / len(mine)), _party_hex(store))
+        foe_level = held
     battle = ceng.start_battle(
         rng,
         heroes,
@@ -561,6 +568,8 @@ def _new_card_fight(
         foe_hp=grd.reference_hp(foe_level) if foe_level else None,
         status_defs=wst.of(store),
     )
+    if held:
+        battle["continent_level"] = held
     return cfight.CardFight(battle)
 
 
@@ -808,6 +817,9 @@ def ordinary_loot(
     rng = getattr(dice, "rng", None) or random.Random()
     foes = loot_.fallen(fight)
     spot = _grind_of(fight)
+    held = (getattr(fight, "battle", None) or {}).get("continent_level") if isinstance(getattr(fight, "battle", None), dict) else None
+    if held:
+        level = int(held)  # drops of the land's levels, not the party's
     if spot:
         level = int(spot["level"])
     if _boss_of(fight):
@@ -1756,6 +1768,11 @@ async def travel(
     )
     end = list(path[-1])
     store.set_meta("party", {"hex": end})
+    from app.worldgen import continents as ct
+
+    first_here = ct.touch(store, end)
+    if first_here:
+        store.add_message("travel", first_here, {"landed": True})
     if sailing:
         ships_.move([character], end)
         for fellow in _fellows(store, character):

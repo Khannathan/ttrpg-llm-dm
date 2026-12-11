@@ -36,7 +36,7 @@ def test_following_a_legend_and_beating_the_guardian_gives_the_relic(game):
     _cards(client, wid, pc)
     _sturdy(client, wid, pc)
     store = _store(client, wid)
-    r = rel.world(store)["quest"][0]
+    r = min(rel.world(store)["quest"], key=lambda q: q["level"])  # the guardian a level-1 hero can beat
     as_hero(pc["id"])
     assert client.post(f"/api/worlds/{wid}/play/relics/guardian", json={"relic_id": r["id"]}).status_code == 400
     res = client.post(f"/api/worlds/{wid}/play/relics/seek", json={"relic_id": r["id"]})

@@ -82,7 +82,7 @@ def places(store: Any) -> list[dict[str, Any]]:
     each with the town that tells its legend."""
     seed = store.get_world_meta("seed") or 0
     regions = {r["id"]: r for r in store.list_entities("region") if not (r.get("data") or {}).get("continent")}
-    pois = [p for p in store.list_entities("poi") if _hex_of(p) and p["data"].get("region_id") in regions]
+    pois = [p for p in store.list_entities("poi") if _hex_of(p) and p["data"].get("region_id") in regions and not p["data"].get("site")]
     pois.sort(key=lambda p: _roll(seed, p["id"]))
     picked: list[dict[str, Any]] = []
     used: set[str] = set()
@@ -104,7 +104,7 @@ def places(store: Any) -> list[dict[str, Any]]:
             "region": region["name"],
             "town_id": town["id"] if town else None,
             "town": town["name"] if town else "",
-            "level": min(lv.MAX_LEVEL, grd.band(danger)[1]),
+            "level": grd.region_band(store, region)[1],
             "passive": QUEST_PASSIVES[i % len(QUEST_PASSIVES)],
         })
     return out

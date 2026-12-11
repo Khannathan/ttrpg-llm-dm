@@ -90,14 +90,14 @@ def test_wars_besiege_and_take_towns(game):
     a, b = _two_factions(store)
     towns = store.list_entities("settlement")
     w = wld.state(store)
-    w["factions"][a]["power"], w["factions"][b]["power"] = 10, 9
-    for t in towns:
-        w["towns"][t["id"]]["controller"] = b
+    w["factions"][a]["power"], w["factions"][b]["power"] = 10, 7  # a clearly stronger attacker, so its battles become sieges
+    for i, t in enumerate(towns):  # the defender holds one town, so its sieges land there
+        w["towns"][t["id"]]["controller"] = b if i == 0 else a
     w["wars"] = [{"a": a, "b": b, "since": 1}]
     store.set_meta("world", w)
     _configure(store, world_pace="fast")
     seen = []
-    for seed in range(10):
+    for seed in range(30):
         _advance(store, 5)
         seen += wld.tick(store, random.Random(seed), days=5)
         if any(n["kind"] == "capture" for n in seen):

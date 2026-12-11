@@ -57,7 +57,7 @@ FADE_HOW = ("one", "half", "all", "never")  # lose a stack / half / all / last t
 LINGER = ("short", "long")  # rest that ends it after the fight
 LIKES = ("poisoned", "burning", "frightened", "blinded", "prone", "restrained", "stunned", "might")
 MAX_PARTS = 3
-MAX_WORLD = 40  # invented statuses a world may hold
+MAX_WORLD = 120  # invented statuses a world may hold (every continent adds its own)
 STEADY = "_steady"
 MAX_STACKS = 30  # a hard cap, whatever a card or foe asks for
 

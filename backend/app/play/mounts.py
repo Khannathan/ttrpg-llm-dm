@@ -255,7 +255,7 @@ def mythic_lairs(store: Any) -> list[dict[str, Any]]:
             "id": mid,
             "hex": [cell["col"], cell["row"]],
             "region": region["name"],
-            "level": min(lv.MAX_LEVEL, grd.band(danger)[1]),
+            "level": grd.region_band(store, region)[1],
             "name": n.get("name") or f"The Pale Stallion of {region['name']}",
             "description": n.get("description") or "A beast of legend that no rider has ever kept.",
             "attack_name": n.get("attack_name") or "thundering hooves",

@@ -14,7 +14,7 @@ const DEFAULTS: WorldSettings = {
   faction_count: null,
   content_rating: "teen",
   ruleset: "5e_like",
-  npcs_per_settlement: 2,
+  npcs_per_settlement: null,
   notes: "",
   seed: null,
   world_pace: "normal",
@@ -176,6 +176,31 @@ export function CreateWorld() {
                   between them.
                 </span>
               </div>
+              {(s.continents ?? 1) > 1 && (
+                <div className="field continents">
+                  <label htmlFor="endgame">Endgame continents</label>
+                  <select
+                    id="endgame"
+                    value={Math.min(s.endgame_continents ?? 0, (s.continents ?? 1) - 1)}
+                    onChange={(e) => set("endgame_continents", Number(e.target.value))}
+                  >
+                    {[0, 1, 2]
+                      .filter((n) => n < (s.continents ?? 1))
+                      .map((n) => (
+                        <option key={n} value={n}>
+                          {n === 0 ? "None" : n}
+                        </option>
+                      ))}
+                  </select>
+                  <span className="hint">
+                    Levels by continent:{" "}
+                    {continentLevels(s.continents ?? 1, Math.min(s.endgame_continents ?? 0, (s.continents ?? 1) - 1))
+                      .map(([lo, hi], i) => `${i === 0 ? "start" : i + 1} ${lo}-${hi}${lo > 100 ? " (Endgame)" : ""}`)
+                      .join(", ")}
+                    . Endgame lands run past the hero cap of 100 and need more card power; their gear is stronger.
+                  </span>
+                </div>
+              )}
               {(s.world_size === "huge" || s.world_size === "epic") && (
                 <span className="hint">Bigger worlds take a good deal longer to create: expect an hour or more on a local model.</span>
               )}
@@ -303,7 +328,15 @@ export function CreateWorld() {
                   </div>
                   <div className="field">
                     <label htmlFor="npcs">Characters per town</label>
-                    <input id="npcs" type="number" min={1} max={4} value={s.npcs_per_settlement} onChange={(e) => set("npcs_per_settlement", Number(e.target.value))} />
+                    <input
+                      id="npcs"
+                      type="number"
+                      min={1}
+                      max={8}
+                      placeholder="By town size"
+                      value={s.npcs_per_settlement ?? ""}
+                      onChange={(e) => set("npcs_per_settlement", e.target.value === "" ? null : Number(e.target.value))}
+                    />
                   </div>
                 </div>
                 <div className="field">
@@ -409,4 +442,16 @@ export function CreateWorld() {
       </div>
     </div>
   );
+}
+
+/** Each continent's levels, as the backend shares them out (app/play/tiers.py ranges). */
+export function continentLevels(continents: number, endgame: number): [number, number][] {
+  const total = Math.max(1, continents);
+  const end = Math.max(0, Math.min(2, endgame, total - 1));
+  const normal = total - end;
+  const out: [number, number][] = [];
+  for (let i = 0; i < normal; i++) out.push([1 + Math.round((i * 100) / normal), Math.round(((i + 1) * 100) / normal)]);
+  if (end === 1) out.push([101, 150]);
+  if (end === 2) out.push([101, 125], [126, 150]);
+  return out;
 }

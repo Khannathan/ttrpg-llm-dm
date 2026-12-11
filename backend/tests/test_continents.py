@@ -35,9 +35,9 @@ async def test_continents_grow_the_world(isolated_data_dir):
     steps = 0
     while await ct.build_step(llm, store, settings):
         steps += 1
-        assert steps < 40
+        assert steps < 200
     assert all(c["status"] == "ready" and c["name"] for c in ct.plan(store))
-    assert steps == 2 * (len(ct.STEPS) + 1)
+    assert steps >= 2 * (len(ct.STEPS) + 1)  # one model call per step at least (lists take a few), and laying out
 
     # The map grew to the right; nothing already on it changed.
     size = store.get_world_meta("map_size")
@@ -69,6 +69,24 @@ async def test_continents_grow_the_world(isolated_data_dir):
     new_spots = [s for s in grind.compute(store) if s["region_id"] not in regions_before]
     assert new_spots and len(named) > named_before  # ones the model skips keep code names
 
+    # Each new continent has its own peoples, classes and gods, playable only once landed on.
+    for k in (1, 2):
+        mine = {kind: [e for e in store.list_entities(kind) if e["data"].get("continent") == k] for kind in ("race", "class", "deity")}
+        assert 3 <= len(mine["race"]) <= 5 and 1 <= len(mine["class"]) <= 2 and mine["deity"]
+        assert all(e["data"]["native"] and not ct.playable(store, e) for e in mine["race"] + mine["class"])
+        towns = [t for t in store.list_entities("settlement") if t["data"].get("continent") == k]
+        assert any(set(t["data"]["race_ids"]) & {r["id"] for r in mine["race"]} for t in towns)
+        pools = {kind: (store.get_meta(f"gen:c{k}:{kind}") or {}).get(kind) for kind in ("plants", "animals", "foes")}
+        assert all(pools.values())
+    first = {e["name"].lower() for e in store.list_entities("race") if not e["data"].get("continent")}
+    assert not first & {e["name"].lower() for e in store.list_entities("race") if e["data"].get("continent")}
+    town = next(t for t in store.list_entities("settlement") if t["data"].get("continent") == 1)
+    line = ct.touch(store, town["data"]["hex"])
+    assert line and "first to set foot" in line and 1 in ct.landed(store)
+    assert ct.touch(store, town["data"]["hex"]) is None  # only the first time
+    native = next(e for e in store.list_entities("race") if e["data"].get("continent") == 1)
+    assert ct.playable(store, native)
+
 
 async def test_offsets_keep_rows_even():
     for k in range(6):
@@ -91,7 +109,7 @@ async def test_worker_builds_while_quiet(isolated_data_dir):
         events=SimpleNamespace(publish=lambda w, kind, data: published.append((kind, data))),
     )
     worker = ct.ContinentWorker(app)
-    for _ in range(20):
+    for _ in range(80):
         if not await worker.tick():
             break
     assert ct.pending(store) is None
@@ -103,3 +121,43 @@ async def test_worker_builds_while_quiet(isolated_data_dir):
 
     app.llm.last_used = time.time()
     assert await worker.tick() == 0
+
+
+async def test_each_continent_has_its_own_materials_and_recipes(isolated_data_dir):
+    from app.skills import catalog as cat
+    from app.skills import local
+    from app.skills import recipes as rcp
+    from app.skills import training as tr
+
+    store, settings = await _world(isolated_data_dir, n=2)
+    llm = FakeLLMService(seed=9)
+    while await ct.build_step(llm, store, settings):
+        pass
+    mine = local.names(store, 1)
+    assert set(mine) == {"metals", "woods", "fish"} and all(len(v) == 6 for v in mine.values())
+    rows = local.recipes(store, only_landed=False)
+    assert rows and all(r["local"] == 1 and r["passive"] for r in rows)
+    assert not local.recipes(store)  # nobody has landed there yet
+
+    town = next(t for t in store.list_entities("settlement") if t["data"].get("continent") == 1)
+    here = town["data"]["hex"]
+    r = rows[0]
+    kind = local.SKILL_KIND[r["skill"]]
+    gather = cat.skill(store, "mining" if kind == "metals" else "woodcutting")
+    assert mine[kind][0] in cat.product(store, gather, 0, here)  # the local metal or wood
+    assert cat.product(store, gather, 0) == gather["item"].format(m=cat.materials(store)[kind][0])
+    raw = tr.material_item(store, gather, r["tier"], qty=10, name=cat.product(store, gather, r["tier"], here))
+    assert raw["material"]["local"] == 1 and raw["material"]["tier"] == r["tier"]
+
+    ct.touch(store, here)
+    assert local.recipes(store)
+    assert rcp.batches({"inventory": [raw]}, r) >= 1
+    made = rcp.make_output(store, r, "Ysolde")
+    assert made["name"] == r["name"] and made["passive"] == r["passive"] and made["rarity"] != "common"
+    assert rcp.get(r["id"], store)["id"] == r["id"]
+    plain = {"inventory": [tr.material_item(store, gather, r["tier"], qty=10)]}
+    assert rcp.batches(plain, r) == 0  # the world's own won't do for a local recipe
+    from app.play.cards import gear
+
+    made["equipped"] = True
+    assert any(p["kind"] == r["passive"] for p in gear.passives_of({"level": 20, "inventory": [made]}))

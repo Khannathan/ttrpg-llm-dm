@@ -91,18 +91,24 @@ def from_drafts(store: WorldStore) -> dict[str, Any]:
     """The census of the starting continent from world creation's drafts (at a review)."""
     settings = store.get_meta("settings") or {}
     regions = (store.get_meta("gen:regions") or {}).get("regions") or []
-    nature_gen = (store.get_meta("gen:nature") or {}).get("regions") or []
-    nature = {norm(x.get("region", "")): {"plants": [p.get("name", "") for p in x.get("plants") or []],
-                                          "animals": [a.get("name", "") for a in x.get("animals") or []]}
-              for x in nature_gen}  # fmt: skip
+    from app.worldgen import nature as nat
+
+    life = store.get_world_meta(nat.META) or {}  # the pools as shared out, once the nature step ran
+    nature = {norm(k): {"plants": [p.get("name", "") for p in v.get("plants") or []],
+                        "animals": [a.get("name", "") for a in v.get("animals") or []]}
+              for k, v in life.items()}  # fmt: skip
     things = {
         "settlements": [t.get("region", "") for t in (store.get_meta("gen:settlements") or {}).get("settlements") or []],
         "points": [p.get("region", "") for p in (store.get_meta("gen:points") or {}).get("points") or []],
         "factions": [f.get("home_region", "") for f in (store.get_meta("gen:factions") or {}).get("factions") or []],
     }
     races = (store.get_meta("gen:races") or {}).get("races")
-    regs = [{"name": r.get("name", ""), "foes": [f.get("name", "") for f in r.get("foes") or []]} for r in regions]
+    regs = [{"name": r.get("name", ""), "foes": [f.get("name", "") for f in (life.get(r.get("name", "").strip().lower()) or {}).get("foes") or []]}
+            for r in regions]  # fmt: skip
+    from app.play import tiers
+
     return {"continents": [{"index": 0, "name": (store.get_meta("gen:overview") or {}).get("name", ""),
+                            "levels": list(tiers.continent_range(store, 0)), "endgame": False,
                             **tally(_targets(settings), regs, things, nature, races=len(races) if races is not None else None)}]}  # fmt: skip
 
 
@@ -134,20 +140,29 @@ def world(store: WorldStore) -> dict[str, Any]:
 
     for r in regions:
         c = conts.setdefault(cont(r), {"regions": [], "things": {"settlements": [], "points": [], "factions": []}, "nature": {}})
-        c["regions"].append({"name": r["name"], "foes": [f.get("name", "") for f in r["data"].get("foes") or []]})
+        c["regions"].append({"name": r["name"], "foes": [f.get("name", "") for f in r["data"].get("foes") or [] if not f.get("beast")]})
         mine = life.get(r["name"].strip().lower()) or {}
         c["nature"][norm(r["name"])] = {"plants": [p.get("name", "") for p in mine.get("plants") or []],
                                         "animals": [a.get("name", "") for a in mine.get("animals") or []]}  # fmt: skip
     for kind, key, field in (("settlement", "settlements", "region_id"), ("poi", "points", "region_id"), ("faction", "factions", "home_region_id")):
         for e in store.list_entities(kind):
+            if e["data"].get("site"):
+                continue  # small sites are counted apart from the ruins and dungeons
             c = conts.get(cont(e))
             if c is not None:
                 c["things"][key].append(names.get(e["data"].get(field) or "", ""))
-    races = len(store.list_entities("race"))
+    from app.play import tiers
+    from app.worldgen import continents as ct
+
+    races: dict[int, int] = {}
+    for r in store.list_entities("race"):
+        races[cont(r)] = races.get(cont(r), 0) + 1
     out = []
     for k in sorted(conts):
         c = conts[k]
         name = plan.get(k) or (ov.get("name", "") if k == 0 else f"Continent {k + 1}")
-        out.append({"index": k, "name": name, **tally(targets, c["regions"], c["things"], c["nature"], rulers,
-                                                     races=races if k == 0 else None)})  # fmt: skip
+        want = targets if k == 0 else {**targets, "races": ct.natives(store, k)["peoples"]}  # its own peoples
+        lo, hi = tiers.continent_range(store, k)
+        out.append({"index": k, "name": name, "levels": [lo, hi], "endgame": tiers.is_endgame(store, k),
+                    **tally(want, c["regions"], c["things"], c["nature"], rulers, races=races.get(k, 0))})  # fmt: skip
     return {"continents": out}

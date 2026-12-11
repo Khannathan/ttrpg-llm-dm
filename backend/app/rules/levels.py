@@ -18,6 +18,7 @@ from __future__ import annotations
 
 LEVELS_PER_RANK = 5
 MAX_LEVEL = 100
+POWER_MAX = 150  # foes and gear on Endgame continents (app/play/tiers.py) grow past the hero cap
 FULL_LEVEL = 100
 CLASS_RANKS = 10  # classes, abilities, spell tiers and subclasses are written for ranks 1-10
 XP_STEP = 70  # XP to reach level L = XP_STEP × (L−1)²; a fight of about 2 minutes gives ~150 XP

@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from app.llm.structured import LLMService
 from app.rules.templates import apply_class_template, apply_race_template
 from app.storage.world_store import WorldStore
-from app.worldgen import batches
+from app.worldgen import batches, layout, scale, sites, territory
 from app.worldgen import names as nm
 from app.worldgen import prompts, schemas
 from app.worldgen.hexmap import MapFeature, MapRegion, generate_map, initial_reveal
@@ -53,7 +53,8 @@ STEPS: list[tuple[str, str]] = [
     ("factions", "Founding factions"),
     ("settlements", "Building settlements"),
     ("points", "Hiding ruins and dungeons"),
-    ("nature", "Growing plants and animals"),
+    ("sites", "Dotting the land with farms, camps and shrines"),
+    ("nature", "Growing plants and animals, and the foes of the wilds"),
     ("statuses", "Inventing statuses"),
     ("rulebook", "Balancing the world's numbers"),
     ("fr_peoples", "Setting the numbers of peoples and classes"),
@@ -76,6 +77,13 @@ LIST_SCHEMAS: dict[str, type[BaseModel]] = {
     "factions": schemas.FactionList,
     "settlements": schemas.SettlementList,
     "points": schemas.PointList,
+}
+
+# The continent's pools of living things (app/worldgen/nature.py).
+POOLS: dict[str, type[BaseModel]] = {
+    "plants": schemas.PlantPool,
+    "animals": schemas.AnimalPool,
+    "foes": schemas.FoePool,
 }
 
 ProgressFn = Callable[[str, str, str], Awaitable[None] | None]
@@ -150,6 +158,66 @@ class WorldGenerator:
         self.store.set_meta(f"gen:{key}", data)
         return data
 
+    def site_plan(self) -> list[dict[str, Any]]:
+        """The small sites to make (sites.py): region and kind of each."""
+        return sites.plan(self.state["regions"]["regions"], self.settings.counts["sites"], self._spot_seed())
+
+    async def _sites(self) -> dict[str, Any]:
+        """Names for the small sites, a batch at a time; a site the model skipped gets a
+        plain name from its kind."""
+        plan = self.site_plan()
+        if not plan:
+            return {"sites": []}
+        ask = self._asker("sites", schemas.SiteNames, prompts.brief(self.state, include=("overview", "regions")))
+        return await batches.in_order(
+            self.store, "sites", "sites", plan, scale.PER_CALL["sites"], lambda chunk: ask(sites.names_task(chunk))
+        )
+
+    def _spot_seed(self) -> int:
+        """The seed that spreads the regions: fixed at the first run, so re-rolling the map
+        keeps every region where the model was told it is."""
+        seed = self.store.get_meta("layout_seed")
+        if seed is None:
+            seed = self.seed
+            self.store.set_meta("layout_seed", seed)
+        return seed
+
+    def _regions_task(self, k: int, made: list[dict[str, Any]]) -> str:
+        """A batch of regions: the code has already spread one spot per region over the
+        continent (layout.py), and this batch's regions go in the next spots."""
+        where = layout.spots(len(made) + k, self._spot_seed())[len(made) :]
+        line = lambda r: f"{r['name']} ({r.get('biome', '')}, danger {r.get('danger_level', '')})"  # noqa: E731
+        return prompts.more(prompts.regions_task(self.settings, k) + layout.places_task(where), [line(x) for x in made])
+
+    def _spread_task(self, kind: str, k: int, made: list[dict[str, Any]], line: Callable[[dict[str, Any]], str]) -> str:
+        """A batch of settlements ("towns") or places: the next k of the region-by-region
+        share-out (sites.py), so every region gets its own."""
+        regions = self.state["regions"]["regions"]
+        total = self.settings.counts["settlements" if kind == "towns" else "points"]
+        slots = (sites.town_slots if kind == "towns" else sites.place_slots)(regions, total)
+        chunk = slots[len(made) : len(made) + k] or [r["name"] for r in regions][:k]
+        if kind == "towns":
+            task = prompts.settlements_task(self.settings, k) + sites.where_task(chunk, self._rulers())
+        else:
+            task = prompts.points_task(self.settings, k) + sites.where_task(chunk)
+        return prompts.more(task, [line(x) for x in made])
+
+    def _rulers(self) -> dict[str, str | None]:
+        """Who holds each region at the start (territory.py), from the drafts."""
+        regions = layout.place_regions(self.state["regions"]["regions"], self._spot_seed())
+        return territory.by_name(regions, self.state["factions"]["factions"], self._spot_seed())
+
+    def _taken(self) -> list[str]:
+        """Every name the world has so far (gods, peoples, classes, regions, factions, towns,
+        places, statuses), so a new thing never shares one."""
+        st = self.state
+        out = [d.get("name", "") for d in (st.get("overview") or {}).get("pantheon") or []]
+        for key in ("races", "classes", "regions", "factions", "settlements", "points", "statuses", *POOLS):
+            out += [x.get("name", "") for x in (st.get(key) or {}).get(key) or []]
+        out += [n for x in ((st.get("overview") or {}).get("name"),) if x for n in (x,)]
+        out += [f.get("leader_name", "") for f in (st.get("factions") or {}).get("factions") or []]
+        return out
+
     def _asker(self, key: str, schema: type[BaseModel], context: str) -> batches.AskFn:
         """One model call for a batch of step ``key``, with the player's guidance for it."""
 
@@ -191,13 +259,13 @@ class WorldGenerator:
         lists: list[tuple[str, Callable[[int], str], tuple[str, ...], Callable[[dict[str, Any]], str]]] = [
             ("races", lambda k: prompts.races_task(s, k), ("overview",), lambda r: r["name"]),
             ("classes", lambda k: prompts.classes_task(s, k), ("overview", "races"), lambda c: f"{c['name']} ({c.get('role', '')})"),
-            ("regions", lambda k: prompts.regions_task(s, k), ("overview", "races"),
+            ("regions", None, ("overview", "races"),
              lambda r: f"{r['name']} ({r.get('biome', '')}, {r.get('location', '')}, danger {r.get('danger_level', '')})"),
             ("factions", lambda k: prompts.factions_task(s, k), ("overview", "races", "regions"),
              lambda f: f"{f['name']} ({f.get('kind', '')}, based in {f.get('home_region', '')})"),
-            ("settlements", lambda k: prompts.settlements_task(s, k), ("overview", "races", "regions", "factions"),
+            ("settlements", "towns", ("overview", "races", "regions", "factions"),
              lambda t: f"{t['name']} ({t.get('kind', '')} in {t.get('region', '')})"),
-            ("points", lambda k: prompts.points_task(s, k), ("overview", "regions", "factions"),
+            ("points", "places", ("overview", "regions", "factions"),
              lambda p: f"{p['name']} ({p.get('kind', '')} in {p.get('region', '')})"),
         ]  # fmt: skip
         try:
@@ -212,32 +280,54 @@ class WorldGenerator:
                     key,
                     key,
                     n[key],
-                    lambda k, made, task=task, line=line: prompts.more(task(k), [line(x) for x in made]),
+                    self._regions_task if key == "regions"
+                    else (lambda k, made, kind=task, line=line: self._spread_task(kind, k, made, line))
+                    if isinstance(task, str)
+                    else (lambda k, made, task=task, line=line: prompts.more(task(k), [line(x) for x in made])),
                     self._asker(key, LIST_SCHEMAS[key], prompts.brief(st, include=include)),
+                    taken=self._taken(),
                 )
                 await self._progress(key, "done")
                 await self._checkpoint(key)
 
+            await self._progress("sites", "running")
+            st["sites"] = await self._sites()
+            await self._progress("sites", "done")
+            await self._checkpoint("sites")
+
             from app.worldgen import nature
 
+            # The continent's plants, animals and foes: three pools, a batch at a time,
+            # each batch aimed at the lands with the fewest so far; then shared out.
             await self._progress("nature", "running")
-            st["nature"] = await self._llm_step(
-                "nature",
-                schemas.NatureList,
-                prompts.nature_task([f"{r['name']} ({r['biome']}, danger {r['danger_level']})" for r in st["regions"]["regions"]]),
-                prompts.brief(st, include=("overview",)),
-            )
-            nature.settle(self.store, st["nature"], st["regions"]["regions"])
+            regions_now = st["regions"]["regions"]
+            context = prompts.brief(st, include=("overview", "regions"))
+            for kind in POOLS:
+                st[kind] = await batches.make_list(
+                    self.store,
+                    kind,
+                    kind,
+                    n[kind],
+                    lambda k, made, kind=kind: prompts.more(
+                        prompts.pool_task(kind, k, *nature.focus(regions_now, made)), [x["name"] for x in made]
+                    ),
+                    self._asker("nature", POOLS[kind], context),
+                    taken=self._taken(),
+                )
+            nature.settle_pools(self.store, regions_now, {k: st[k][k] for k in POOLS}, self._spot_seed())
             await self._progress("nature", "done")
             await self._checkpoint("nature")
 
             if s.invented_statuses:
                 await self._progress("statuses", "running")
-                st["statuses"] = await self._llm_step(
+                st["statuses"] = await batches.make_list(
+                    self.store,
                     "statuses",
-                    schemas.StatusList,
-                    prompts.statuses_task(n["statuses"]),
-                    prompts.brief(st, include=("overview", "races", "classes")),
+                    "statuses",
+                    n["statuses"],
+                    lambda k, made: prompts.more(prompts.statuses_task(k), [f"{x['name']} (like {x.get('like', '')})" for x in made]),
+                    self._asker("statuses", schemas.StatusList, prompts.brief(st, include=("overview", "races", "classes"))),
+                    taken=self._taken(),
                 )
                 from app.worldgen import statuses as wst
 
@@ -285,7 +375,7 @@ class WorldGenerator:
 
                 await self._progress("fr_foes", "running")
                 await fr_foes.write_foes(
-                    self.llm, self.store, st["regions"]["regions"],
+                    self.llm, self.store, [{"foes": st["foes"]["foes"]}],
                     prompts.brief(st, include=("overview", "regions")), prompts.system_prompt(s),
                 )
                 await self._progress("fr_foes", "done")
@@ -382,7 +472,7 @@ class WorldGenerator:
         context = prompts.brief(st, include=("overview", "factions"))
         rng = random.Random(f"{self.seed}:names")
         pool = {
-            r["name"]: nm.Namer(r.get("sample_names") or []).make(rng, 2)
+            r["name"]: nm.Namer(r.get("sample_names") or []).make(rng, 4)
             for r in st["races"]["races"]
             if r.get("sample_names")
         }
@@ -390,12 +480,18 @@ class WorldGenerator:
         batch = 4  # settlements per call keeps replies short for a small model
         for i in range(0, len(towns), batch):
             chunk = towns[i : i + batch]
+            rulers = self._rulers()
+            homes = {f["name"]: f.get("home_region") for f in st["factions"]["factions"]}
+            told, counts = [], []
+            for t in chunk:
+                ruler = rulers.get(t.get("region", ""))
+                capital = t.get("kind") == "city" and bool(ruler) and NameMatcher._norm(homes.get(ruler) or "") == NameMatcher._norm(t.get("region", ""))
+                told.append({**t, "kind": "capital city" if capital else t.get("kind", ""), "ruler": ruler if t.get("kind") == "city" else None})
+                counts.append(scale.townsfolk(t.get("kind", ""), capital, self.settings.npcs_per_settlement))
             data = await self._llm_step(
                 f"npcs:{i // batch}",
                 schemas.NPCList,
-                prompts.npcs_task(
-                    chunk, self.settings.npcs_per_settlement, races, factions, pool
-                ),
+                prompts.npcs_task(told, counts, races, factions, pool),
                 context,
             )
             # Remember which towns this batch was for, to repair bad settlement names.
@@ -460,7 +556,7 @@ class WorldGenerator:
         from app.worldgen import nature
 
         life = store.get_world_meta(nature.META) or {}
-        for r in st["regions"]["regions"]:
+        for r in layout.place_regions(st["regions"]["regions"], self._spot_seed()):
             put("region", nature.with_beasts(r, life))
 
         regions = NameMatcher(ids["region"])
@@ -486,12 +582,21 @@ class WorldGenerator:
             )
             store.put_entity("faction", name, data, fid)
 
+        # Who holds each region at the start; a town is ruled by its region's holder.
+        holder = {
+            ids["region"].get(r.strip()): ids["faction"].get(f.strip()) if f else None
+            for r, f in self._rulers().items()
+        }
+        for rid, fid in holder.items():
+            if rid and fid:
+                ent = store.get_entity(rid)
+                store.put_entity("region", ent["name"], {**ent["data"], "claimed_by": fid}, rid)
         races = NameMatcher(ids["race"])
         race_ids = list(ids["race"].values())
         for t in st["settlements"]["settlements"]:
             t = dict(t)
             t["region_id"] = regions.match(t["region"]) or rng.choice(region_ids)
-            t["ruling_faction_id"] = factions.match(t["ruling_faction"])
+            t["ruling_faction_id"] = holder.get(t["region_id"])
             t["race_ids"] = sorted(
                 {r for r in (races.match(x) for x in t["main_races"]) if r}
             ) or [rng.choice(race_ids)]
@@ -500,6 +605,9 @@ class WorldGenerator:
             p = dict(p)
             p["region_id"] = regions.match(p["region"]) or rng.choice(region_ids)
             put("poi", p)
+        for site in sites.entities(self.site_plan(), (st.get("sites") or {}).get("sites") or [], self._taken()):
+            site["region_id"] = regions.match(site["region"]) or rng.choice(region_ids)
+            put("poi", site)
 
         towns = NameMatcher(ids["settlement"])
         town_ids = list(ids["settlement"].values())
@@ -578,7 +686,7 @@ class WorldGenerator:
         store = self.store
         regions = [
             MapRegion(
-                id=e["id"], biome=e["data"]["biome"], location=e["data"]["location"]
+                id=e["id"], biome=e["data"]["biome"], location=e["data"]["location"], spot=e["data"].get("spot")
             )
             for e in store.list_entities("region")
         ]
@@ -668,6 +776,35 @@ async def name_materials(llm: LLMService, store: WorldStore, settings: WorldSett
         store.set_world_meta("skill_names", [{"id": x["slot"], "name": x["name"], "text": x["text"]} for x in names["skills"]])
 
 
+async def ordered(
+    llm: LLMService,
+    store: WorldStore,
+    settings: WorldSettings,
+    key: str,
+    items: list[dict[str, Any]],
+    schema: type[BaseModel],
+    list_key: str,
+    task: Callable[[list[dict[str, Any]]], str],
+    brief: str,
+    guide: str | None = None,
+) -> dict[str, Any]:
+    """Words for each of ``items`` in order (spot names, boss names), asked for a batch at
+    a time (``scale.PER_CALL[key]``), cached as ``gen:<key>``."""
+    from app.worldgen import scale
+
+    guidance = store.get_meta(f"guide:{guide or key.split(':')[-1]}")
+
+    async def ask(chunk: list[dict[str, Any]]) -> dict[str, Any]:
+        messages = [
+            {"role": "system", "content": prompts.system_prompt(settings)},
+            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{prompts.with_guidance(task(chunk), guidance)}"},
+        ]
+        with llm_job("names"):
+            return (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
+
+    return await batches.in_order(store, key, list_key, items, scale.PER_CALL.get(key.split(":")[-1], 10), ask)
+
+
 async def name_grind_spots(
     llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None
 ) -> None:
@@ -678,16 +815,8 @@ async def name_grind_spots(
     spots = grind.compute(store)
     if not spots:
         return
-    cached = store.get_meta("gen:grind")
-    if cached is None:
-        brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
-        messages = [
-            {"role": "system", "content": prompts.system_prompt(settings)},
-            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{prompts.with_guidance(prompts.grind_task(spots), store.get_meta('guide:grind'))}"},
-        ]
-        with llm_job("names"):
-            cached = (await llm.generate_json("worldgen", schemas.GrindNames, messages)).model_dump(mode="json")
-        store.set_meta("gen:grind", cached)
+    brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
+    cached = await ordered(llm, store, settings, "grind", spots, schemas.GrindNames, "spots", prompts.grind_task, brief)
     named = {}
     for spot, n in zip(spots, cached.get("spots") or []):
         if (n.get("name") or "").strip():
@@ -706,17 +835,8 @@ async def name_bosses(
     found = bosses.compute(store)
     if not found:
         return
-    cached = store.get_meta("gen:bosses")
-    if cached is None:
-        brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
-        task = prompts.with_guidance(prompts.bosses_task(found), store.get_meta("guide:bosses"))
-        messages = [
-            {"role": "system", "content": prompts.system_prompt(settings)},
-            {"role": "user", "content": f"ESTABLISHED SO FAR:\n{brief}\n\nTASK:\n{task}"},
-        ]
-        with llm_job("names"):
-            cached = (await llm.generate_json("worldgen", schemas.BossNames, messages)).model_dump(mode="json")
-        store.set_meta("gen:bosses", cached)
+    brief = prompts.brief(st, include=("overview", "regions")) if st else _brief_from_codex(store)
+    cached = await ordered(llm, store, settings, "bosses", found, schemas.BossNames, "bosses", prompts.bosses_task, brief)
     named = {}
     for boss, n in zip(found, cached.get("bosses") or []):
         if (n.get("name") or "").strip():

@@ -16,8 +16,14 @@ def _store(client, wid):
 
 
 def _set(store, entity_id, affinity):
+    """Set how someone sees the player; a town's rulers feel the same (a town's standing is
+    pulled toward its rulers')."""
     book = store.get_meta("reputation") or {}
     book[entity_id] = {"affinity": affinity, "notoriety": 20, "history": []}
+    ent = store.get_entity(entity_id)
+    ruler = ent and ent["kind"] == "settlement" and ent["data"].get("ruling_faction_id")
+    if ruler:
+        book[ruler] = {"affinity": affinity, "notoriety": 20, "history": []}
     store.set_meta("reputation", book)
 
 

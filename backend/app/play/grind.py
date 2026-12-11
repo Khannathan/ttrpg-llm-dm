@@ -4,7 +4,7 @@ party can chain card fights for XP and loot without the DM.
 Like skill spots, where they are follows from the map and the world's seed: nothing about a
 spot is stored except its name and description, which the AI writes once at world creation
 (worlds made before that get names from the code). Region danger 1-5 sets the region's
-levels (1-20 ... 81-100), and the region has 3 to 6 spots, more in more dangerous lands.
+levels, its share of its continent's levels (app/play/tiers.py: 1-20 ... 81-100 with one continent), and the region has 3 to 6 spots, more in more dangerous lands.
 Each spot covers a band of 5 to 7 levels; the bands spread over the region's levels and
 overlap, so there is always a next spot a little harder than the last.
 
@@ -41,14 +41,11 @@ NO_SPOT = ANY_WATER
 
 def _by_rank(table: tuple[int, ...], level: int) -> float:
     """The table at this level, straight-line between the rank starts."""
-    level = max(1, min(lv.MAX_LEVEL, int(level)))
+    level = max(1, min(lv.POWER_MAX, int(level)))
     r = lv.rank(level)
-    lo = table[min(r, len(table)) - 1]
-    hi = table[min(r + 1, len(table)) - 1]
-    if r >= len(table):  # the last rank: carry on at the same pace
-        hi = lo + (table[-1] - table[-2])
-    if hi == lo:
-        return float(lo)
+    if r >= len(table):  # the last rank and past it (Endgame levels): carry on at the same pace
+        return table[-1] + (table[-1] - table[-2]) * (lv.span(level) - len(table))
+    lo, hi = table[r - 1], table[r]
     return lo + (hi - lo) * (level - lv.first_level(r)) / 5
 
 
@@ -66,8 +63,15 @@ def reference_hp(level: int) -> float:
     return _by_rank(REF_HP, level)
 
 
+def region_band(store: Any, region: dict[str, Any]) -> tuple[int, int]:
+    """A region's levels: its danger's share of its continent's levels (app/play/tiers.py)."""
+    from app.play import tiers
+
+    return tiers.band(store, region)
+
+
 def band(danger: int) -> tuple[int, int]:
-    """A region's levels by its danger: 1-20 ... 81-100."""
+    """Levels by danger over the whole 1-100: 1-20 ... 81-100 (one continent)."""
     d = max(1, min(5, int(danger)))
     return LEVELS_PER_DANGER * (d - 1) + 1, LEVELS_PER_DANGER * d
 
@@ -76,6 +80,7 @@ def spot_bands(lo: int, hi: int, n: int, widths: list[int]) -> list[tuple[int, i
     """``n`` overlapping bands of the given widths spread from ``lo`` to ``hi``."""
     out = []
     for i, w in enumerate(widths[:n]):
+        w = max(1, min(w, hi - lo + 1))  # a narrow region (many continents) has narrower spots
         top = hi - w + 1
         start = lo if n == 1 else lo + round(i * (top - lo) / (n - 1))
         out.append((start, start + w - 1))
@@ -177,7 +182,7 @@ def compute(store: Any) -> list[dict[str, Any]]:
             picked.append(c)
             if len(picked) == n:
                 break
-        lo, hi = band(danger)
+        lo, hi = region_band(store, region)
         foes = _foe_list(region)
         widths = [BAND_WIDTH[0] + _roll(seed, f"{region['id']}:{i}:width") % (BAND_WIDTH[1] - BAND_WIDTH[0] + 1) for i in range(len(picked))]
         bands = spot_bands(lo, hi, len(picked), widths)
