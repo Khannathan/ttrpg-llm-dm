@@ -12,6 +12,7 @@ Session tokens are random; only their SHA-256 is stored.
 from __future__ import annotations
 
 import hashlib
+import os
 import hmac
 import re
 import secrets
@@ -136,6 +137,8 @@ class AccountStore:
     def _conn(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
+        if os.environ.get("TTRPG_SQLITE_SYNC"):
+            db.execute(f"PRAGMA synchronous={os.environ['TTRPG_SQLITE_SYNC']}")
         try:
             yield db
             db.commit()

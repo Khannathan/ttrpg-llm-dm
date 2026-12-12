@@ -25,6 +25,7 @@ The folder per world leaves room for save slots and generated images next to the
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -194,6 +195,8 @@ class WorldStore:
     def _conn(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
+        if os.environ.get("TTRPG_SQLITE_SYNC"):
+            db.execute(f"PRAGMA synchronous={os.environ['TTRPG_SQLITE_SYNC']}")
         try:
             yield db
             db.commit()
