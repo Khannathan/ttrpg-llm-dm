@@ -101,7 +101,7 @@ class Wild(gm.Gimmick):
         if s.get("form"):
             s["form"] = int(s["form"]) - 1
 
-    def boost(self, battle, h, kind, amount, card) -> int:  # noqa: ANN001
+    def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if not gm.state(h).get("form"):
             return amount
         return scaled(amount, FORM_DAMAGE if kind == "damage" else FORM_GUARD if kind == "guard" else 1.0)

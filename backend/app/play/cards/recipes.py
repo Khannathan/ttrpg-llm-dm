@@ -255,7 +255,7 @@ def _shape(recipe: dict[str, Any], t: float, level: int, rarity: str) -> dict[st
     return c
 
 
-EXTRA_KEYS = ("gimmick", "tribute", "lane")  # gimmick fields a recipe may carry onto its card
+EXTRA_KEYS = ("gimmick", "tribute", "lane", "verse", "coin")  # gimmick fields a recipe may carry onto its card
 
 
 def target_value(recipe: dict[str, Any], level: int, rarity: str) -> float:

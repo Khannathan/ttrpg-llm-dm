@@ -1084,7 +1084,7 @@ export interface CardFighter {
 export type GimmickWidget =
   | { kind: "counter"; label: string; value: number; max: number; note?: string }
   | { kind: "minion"; label: string; name: string; hp: number; max_hp: number; rank: number; fallen: boolean }
-  | { kind: "foe_marks"; label: string; marks: { id: string; name: string; stacks: number; hp: number }[] }
+  | { kind: "foe_marks"; label: string; marks: { id: string; name: string; stacks: number; hp: number; text?: string }[] }
   | { kind: "toggle"; label: string; value: string; options: string[]; note?: string }
   | { kind: "meter"; label: string; value: number; max: number; mark?: number; note?: string }
   | { kind: "slots"; label: string; max: number; slots: { name: string; left: number; text: string }[] }

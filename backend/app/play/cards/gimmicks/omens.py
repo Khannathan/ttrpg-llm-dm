@@ -92,7 +92,7 @@ class Omens(gm.Gimmick):
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
         gm.state(h)["seen"] = int(gm.state(h).get("seen", 0)) + _mark(h, 1)
 
-    def boost(self, battle, h, kind, amount, card) -> int:  # noqa: ANN001
+    def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if card and card.get("_foretold") and kind in ("damage", "guard"):
             return scaled(amount, FORETOLD)
         return amount

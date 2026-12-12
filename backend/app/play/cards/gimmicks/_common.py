@@ -31,3 +31,27 @@ def bump(s: dict[str, Any], key: str, n: int, top: int | None = None) -> int:
 
 def scaled(amount: int, mult: float) -> int:
     return max(0, round(amount * mult)) if amount > 0 else amount
+
+
+def summon(battle: dict[str, Any], h: dict[str, Any], suffix: str, name: str, hp: int,
+           deck: list[dict[str, Any]], rng, row: str = "front") -> dict[str, Any]:  # noqa: ANN001  # fmt: skip
+    """A minion that fights beside its master (a thrall, a banner squire): one Action a
+    turn, played by the game, gone when its master falls."""
+    from app.play.cards import engine as eng
+
+    m = eng.hero(name, hp, hp, deck, uid=f"{h['id']}-{suffix}", row=row, controlled="ai", role="martial",
+                 level=int(h.get("level", 1)))  # fmt: skip
+    m["minion"] = h["id"]
+    m["helper"] = True
+    m["max_actions"] = 1
+    m["draw"] = [dict(c) for c in m["deck"]]
+    rng.shuffle(m["draw"])
+    battle["fighters"].insert(battle["fighters"].index(h) + 1, m)
+    return m
+
+
+def hand_card(h: dict[str, Any], c: dict[str, Any]) -> None:
+    from app.play.cards import engine as eng
+
+    if len(h["hand"]) < eng.MAX_HAND:
+        h["hand"].append(c)

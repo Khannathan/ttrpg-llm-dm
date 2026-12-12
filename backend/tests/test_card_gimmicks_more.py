@@ -206,3 +206,172 @@ def test_radiance_makes_cards_happen_twice():
     play(b, rng, h, "t:strike")
     assert hp - f["hp"] >= 2 * once - 1
     assert gm.state(h)["radiant"] == 0
+
+
+# ---- gimmicks 17 to 28 ------------------------------------------------------------------------
+
+
+def test_hidden_heroes_are_passed_over_halve_blows_and_strike_double():
+    b, rng, h = fight("shadow", [strike(), "shadow.slip-away", strike()])
+    f = foe(b)
+    hp = f["hp"]
+    play(b, rng, h, "t:strike")
+    seen = hp - f["hp"]
+    play(b, rng, h, "shadow.slip-away")
+    assert gm.get("shadow").hidden(h)
+    assert gm.get("shadow").incoming(b, h, f, 10) == 5
+    f["guard"], hp = 0, f["hp"]
+    play(b, rng, h, "t:strike")
+    assert hp - f["hp"] >= 2 * seen - 1 and not gm.get("shadow").hidden(h)
+
+
+def test_elements_react_when_they_follow_the_right_one():
+    b, rng, h = fight("elements", ["elements.frost-shard", "elements.firebolt"])
+    f = foe(b)
+    play(b, rng, h, "elements.frost-shard")
+    assert gm.state(h)["reactions"] == 0
+    play(b, rng, h, "elements.firebolt")
+    assert gm.state(h)["reactions"] == 1
+    assert any(e["type"] == "reaction" and e["reaction"] == "Shatter" for e in b["log"])
+    assert f["hp"] < f["max_hp"]
+
+
+def test_debt_is_paid_in_hp_and_default_turns_it_into_damage():
+    b, rng, h = fight("pact", ["pact.dark-loan", "pact.foreclose"])
+    actions = h["actions"]
+    play(b, rng, h, "pact.dark-loan")
+    assert h["actions"] == actions + 1 and gm.state(h)["debt"] == 3  # a free card that gains an Action
+    gm.state(h)["debt"] = 6
+    f = foe(b)
+    hp = f["hp"]
+    play(b, rng, h, "pact.foreclose")
+    assert f["hp"] < hp and gm.state(h)["debt"] == 0
+    assert any(c["key"] == "junk:regret" for c in h["discard"])
+    gm.state(h)["debt"], before = 5, h["hp"]
+    gm.get("pact").end_turn(b, h, rng)
+    assert before - h["hp"] == 3 and gm.state(h)["debt"] == 2
+
+
+def test_echoes_come_back_stronger_and_are_counted():
+    b, rng, h = fight("echoes", ["echoes.resound"])
+    f = foe(b)
+    hp = f["hp"]
+    play(b, rng, h, "echoes.resound")
+    first = hp - f["hp"]
+    echo = h["next_hand"][0]
+    h["hand"].append(h["next_hand"].pop())
+    f["guard"], hp = 0, f["hp"]
+    play(b, rng, h, echo["key"])
+    assert hp - f["hp"] > first // 2  # more than a plain half-strength echo
+    assert gm.state(h)["echoes"] == 1
+
+
+def test_a_quarry_takes_more_and_its_fall_moves_the_mark_and_refunds_an_action():
+    b, rng, h = fight("quarry", [strike(), strike(), "quarry.mark-the-prey"], specs=[{"name": "Ogre", "threat": "boss"}, {"name": "Rat", "threat": "minion"}])
+    f = foe(b)
+    hp = f["hp"]
+    play(b, rng, h, "t:strike")
+    plain = hp - f["hp"]
+    play(b, rng, h, "quarry.mark-the-prey")
+    assert gm.state(h)["quarry"] == f["id"]
+    f["guard"], hp = 0, f["hp"]
+    play(b, rng, h, "t:strike")
+    assert hp - f["hp"] > plain
+    actions = h["actions"]
+    f["hp"] = 0
+    eng._down(b, f)
+    assert h["actions"] == actions + 1 and gm.state(h)["quarry"] != f["id"]
+
+
+def test_devices_work_each_turn_end_and_overcharge_works_them_now():
+    b, rng, h = fight("constructs", ["constructs.deploy-turret", "constructs.deploy-bulwark", "constructs.power-surge"])
+    play(b, rng, h, "constructs.deploy-turret")
+    play(b, rng, h, "constructs.deploy-bulwark")
+    f = foe(b)
+    hp = f["hp"]
+    h["guard"] = 0
+    play(b, rng, h, "constructs.power-surge")
+    assert f["hp"] < hp and h["guard"] > 0
+    f["guard"], hp = 0, f["hp"]
+    gm.get("constructs").end_turn(b, h, rng)
+    assert f["hp"] < hp and len(gm.state(h)["devices"]) == 2
+
+
+def test_verses_build_the_chorus_which_guards_everyone_and_a_finale_spends_it():
+    b, rng, h = fight("verses", ["verses.opening-verse", "verses.quick-refrain", "verses.grand-finale"])
+    play(b, rng, h, "verses.opening-verse")
+    play(b, rng, h, "verses.quick-refrain")
+    assert gm.state(h)["chorus"] == 3  # 1, then 2 for a second Verse in a row
+    f = foe(b)
+    hp = f["hp"]
+    play(b, rng, h, "verses.grand-finale")
+    assert f["hp"] < hp and gm.state(h)["chorus"] == 0
+    gm.state(h)["chorus"], h["guard"] = 2, 0
+    gm.get("verses").end_turn(b, h, rng)
+    assert h["guard"] > 0
+
+
+def test_a_banner_bearer_joins_and_orders_send_it_to_strike():
+    b, rng, h = fight("command", ["command.charge", "command.fall-back"])
+    m = eng.get(b, gm.state(h)["squire"])
+    assert m["minion"] == "pc"
+    f = foe(b)
+    hp = f["hp"]
+    play(b, rng, h, "command.charge")
+    assert f["hp"] < hp
+    play(b, rng, h, "command.fall-back")
+    assert "taunting" in m["statuses"]
+
+
+def test_coin_is_spent_earned_from_falling_foes_and_invested():
+    b, rng, h = fight("coin", ["coin.hired-blade", "coin.venture"], specs=[{"name": "Ogre", "threat": "boss"}, {"name": "Rat", "threat": "minion"}])
+    s = gm.state(h)
+    assert s["coin"] == 3
+    play(b, rng, h, "coin.hired-blade")
+    assert s["coin"] == 1
+    rat = eng.foes(b)[1]
+    rat["hp"] = 0
+    eng._down(b, rat)
+    assert s["coin"] == 4
+    play(b, rng, h, "coin.venture")
+    assert s["coin"] == 1 and s["invested"] == 6
+    gm.get("coin").start_turn(b, h, rng)
+    assert s["coin"] == 7
+    assert "Also costs 2 Coin." in cat.card_text(rcp.build("coin.hired-blade", 5))
+
+
+def test_momentum_grows_with_same_type_cards_and_resets_on_another():
+    b, rng, h = fight("momentum", [strike(), strike(), strike(), "momentum.braced-step"])
+    f = foe(b)
+    hits = []
+    for _ in range(3):
+        f["guard"], hp = 0, f["hp"]
+        play(b, rng, h, "t:strike")
+        hits.append(hp - f["hp"])
+    assert hits[2] > hits[0] and gm.state(h)["chain"] == 2
+    play(b, rng, h, "momentum.braced-step")
+    assert gm.state(h)["chain"] == 0
+
+
+def test_bulwark_keeps_half_its_guard_and_reflects_blows():
+    b, rng, h = fight("bulwark", ["bulwark.mirror-shield"])
+    h["guard"] = 20
+    eng._start_turn(b, h, rng)
+    assert h["guard"] == 10
+    play(b, rng, h, "bulwark.mirror-shield")
+    f = foe(b)
+    hp = f["hp"]
+    eng._hit(b, f, h, 5)
+    assert f["hp"] < hp
+
+
+def test_siphon_heals_from_damage_and_overflow_becomes_vigor_for_the_next_blow():
+    b, rng, h = fight("siphon", [strike(20), strike(5)])
+    f = foe(b)
+    h["hp"] = h["max_hp"] - 1
+    play(b, rng, h, "t:strike")
+    assert h["hp"] == h["max_hp"] and gm.state(h)["vigor"] > 0
+    v = gm.state(h)["vigor"]
+    f["guard"], hp = 0, f["hp"]
+    play(b, rng, h, "t:strike")
+    assert hp - f["hp"] >= 5 + v - 1

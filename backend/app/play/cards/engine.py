@@ -312,7 +312,8 @@ def advance(battle: dict[str, Any], rng: random.Random) -> None:
 
 
 def _start_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -> None:
-    h["guard"] = 0
+    kg = gm.of_fighter(h)
+    h["guard"] = min(h["guard"], kg.keep_guard(battle, h)) if kg else 0
     h["ready"] = False
     h["gained"] = {"action": 0, "draw": 0}
     defs = _defs(battle)
@@ -389,6 +390,9 @@ def _pick_target(
         return taunting[0]["id"]
     if any(not h.get("minion") for h in heroes):  # a minion is only picked out when it taunts
         heroes = [h for h in heroes if not h.get("minion")]
+    seen = [h for h in heroes if not (gm.of_fighter(h) and gm.of_fighter(h).hidden(h))]
+    if seen:  # a Hidden hero is passed over while anyone else stands
+        heroes = seen
     front = [h for h in heroes if h["row"] == "front"]
     reach_back = foe["row"] == "back" and not st.has_part(foe["statuses"], "short_reach", defs)
     pool = heroes if (reach_back or not front) else front
@@ -692,8 +696,11 @@ def _hit(
     if attack:
         g = gm.of_fighter(src) if src["side"] == "party" else None
         if g:
-            amount = g.boost(battle, src, "damage", amount, src.get("_playing"))
+            amount = g.boost(battle, src, "damage", amount, src.get("_playing"), tgt)
         amount = st.attack_damage(amount, src["statuses"], tgt["statuses"], _defs(battle))
+    tg = gm.of_fighter(tgt) if tgt["side"] == "party" else None
+    if tg and src["side"] == "foe":
+        amount = tg.incoming(battle, tgt, src, amount)
     amount = min(amount, HIT_CAP * tgt["max_hp"])
     guard_before = tgt["guard"]
     soaked = 0 if pierce else min(tgt["guard"], amount)
@@ -715,7 +722,9 @@ def _hit(
         card=card,
         side=src["side"],
     )
-    tg = gm.of_fighter(tgt) if tgt["side"] == "party" else None
+    sg = gm.of_fighter(src) if src["side"] == "party" else None
+    if sg and attack and tgt["side"] == "foe" and battle["status"] == "active":
+        sg.dealt(battle, src, tgt, rest)
     if tg and battle["status"] == "active" and src["side"] == "foe":
         tg.hit_taken(battle, tgt, src, rest, bool(guard_before) and tgt["guard"] <= 0)
     if tgt["hp"] <= 0:

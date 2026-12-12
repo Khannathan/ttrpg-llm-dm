@@ -13,7 +13,6 @@ it learns Guarding, Cleave and Bursting.
 
 from __future__ import annotations
 
-import random
 from typing import Any
 
 from app.play.cards import gimmicks as gm

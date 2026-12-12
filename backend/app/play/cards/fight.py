@@ -151,6 +151,16 @@ def describe(e: dict[str, Any]) -> str | None:
         return f"{e['actor']} changes shape!"
     if t == "radiance":
         return f"{e['actor']} blazes with Radiance!"
+    if t == "vanish":
+        return f"{e['actor']} vanishes from sight."
+    if t == "reaction":
+        return f"{e['actor']}'s elements react: {e['reaction']}!"
+    if t == "quarry":
+        return f"{e['actor']} marks {e['target']} as their quarry."
+    if t == "build":
+        return f"{e['actor']} builds a {e['device']}."
+    if t == "formation":
+        return f"{e['actor']}'s banner-bearer steps up."
     if t == "summon":
         return f"{e['actor']} calls up {e['target']}."
     if t == "feed":
