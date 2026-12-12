@@ -10,7 +10,8 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p, scaled
 from app.play.cards.recipes import S, dmg, draw, grd
 
-PER_LINK = 0.1
+PER_LINK = 0.15
+CRESCENDO = 0.15  # the Crescendo twist's per link
 MAX_LINKS = 5
 EXPECTED_CHAIN = 2.0
 
@@ -69,18 +70,24 @@ class Momentum(gm.Gimmick):
             return amount
         s = gm.state(h)
         links = int(s.get("chain", 0)) + (1 if card.get("type") == s.get("last_type") else 0)
-        return scaled(amount, 1 + PER_LINK * min(MAX_LINKS, links))
+        per = CRESCENDO if gm.twist(h) == "crescendo" else PER_LINK
+        return scaled(amount, 1 + per * min(MAX_LINKS, links))
 
     def card_played(self, battle, h, card, rng) -> None:  # noqa: ANN001
         s = gm.state(h)
         if s.pop("keep_chain", False) or card["type"] == s.get("last_type"):
             s["chain"] = min(MAX_LINKS, int(s.get("chain", 0)) + 1)
+            if gm.twist(h) == "rhythm" and s["chain"] == 3:  # the 4th card in a row
+                from app.play.cards import engine as eng
+
+                eng._draw(h, 1, rng, battle)
         else:
             s["chain"] = 0
         s["last_type"] = card["type"] if not any(e["do"] == "keep_chain" for e in card.get("effects", [])) else s.get("last_type") or card["type"]
 
     def end_turn(self, battle, h, rng) -> None:  # noqa: ANN001
-        gm.state(h).update(chain=0, last_type=None)
+        if gm.twist(h) != "carry":
+            gm.state(h).update(chain=0, last_type=None)
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("chain", 0)) if of == "chain" else 0

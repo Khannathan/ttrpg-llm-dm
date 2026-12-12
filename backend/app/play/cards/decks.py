@@ -25,7 +25,7 @@ from app.rules.items import TRINKETS, equipped, offhand
 HP_SCALE = CARD_HP_SCALE
 BACK_ROW_ROLES = ("caster", "support")
 MIN_DECK = 12
-MAX_DECK = 25
+MAX_DECK = 30
 
 
 def card_factor(sheet: dict[str, Any]) -> int:
@@ -134,6 +134,7 @@ def with_gimmick(sheet: dict[str, Any], deck: list[dict[str, Any]], level: int) 
     for key in (*g.starters, *gm.class_picks(gid, seed, gm.lanes_of(sheet, gid))):
         c = rcp.build(key, level)
         c["source"] = "gimmick"
+        c["name"] = gm.card_name(sheet, key, c["name"])
         mod = key_mod(sheet)
         for e in c["effects"]:  # the class's key ability strengthens its blows, as on ability cards
             if e["do"] in ("damage", "command", "regalia", "sacrifice") and "amount" in e:
@@ -291,7 +292,7 @@ def gimmick_info(sheet: dict[str, Any]) -> dict[str, Any] | None:
         return {"id": None, "choices": choices, "chosen": sheet.get("gimmick")}
     return {
         "id": g.id, "name": g.name, "resource": gm.word_of(sheet, gid), "blurb": g.blurb, "lanes": g.lanes,
-        "class_lanes": gm.lanes_of(sheet, gid), "how": gm.how_it_plays(gid, sheet.get("class") if (sheet.get("class") or {}).get("gimmick") == gid else None),
+        "class_lanes": gm.lanes_of(sheet, gid), "twist": (lambda t: {"id": t, "text": g.twists[t]} if t else None)(gm.twist_of(sheet, gid)), "how": gm.how_it_plays(gid, sheet.get("class") if (sheet.get("class") or {}).get("gimmick") == gid else None),
         "growth": g.describe_growth(sheet), "choices": choices, "chosen": sheet.get("gimmick"),
     }  # fmt: skip
 
@@ -346,6 +347,7 @@ def fighter(
     )
     if h.get("gimmick"):
         h["gimmick"]["word"] = gm.word_of(sheet, gid)  # the class's own name for its resource
+        h["gimmick"]["twist"] = gm.twist_of(sheet, gid)  # what the hero's subclass does to it
     return h
 
 

@@ -26,13 +26,22 @@ def _inscribe(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     from app.play.cards import engine as eng
 
     glyphs = gm.state(h).setdefault("glyphs", [])
-    if len(glyphs) >= SLOTS:
+    if len(glyphs) >= _slots(h):
         glyphs.pop(0)
-    glyphs.append({"name": card.get("name", ""), "left": int(e.get("turns", TURNS)), "effects": copy.deepcopy(e.get("effects") or [])})
+    turns = int(e.get("turns", TURNS)) + (1 if gm.twist(h) == "lasting" else 0)
+    glyphs.append({"name": card.get("name", ""), "left": turns, "effects": copy.deepcopy(e.get("effects") or [])})
     eng._log(battle, "glyph", actor=h["name"], card=card.get("name", ""))
 
 
+def _slots(h: dict[str, Any]) -> int:
+    return SLOTS + (1 if gm.twist(h) == "fourth" else 0)
+
+
 def _unleash(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
+    if gm.twist(h) == "chain":
+        from app.play.cards import engine as eng
+
+        eng._draw(h, 1, rng, battle)
     for g in list(gm.state(h).get("glyphs", [])):
         if battle["status"] == "active":
             _fire(battle, rng, h, g)
@@ -107,7 +116,7 @@ class Glyphs(gm.Gimmick):
         s["glyphs"] = keep
 
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
-        return {"kind": "slots", "label": self.resource, "max": SLOTS,
+        return {"kind": "slots", "label": self.resource, "max": _slots(h),
                 "slots": [{"name": g["name"], "left": g["left"], "text": gm.inner_text(g["effects"])}
                           for g in gm.state(h).get("glyphs", [])]}  # fmt: skip
 

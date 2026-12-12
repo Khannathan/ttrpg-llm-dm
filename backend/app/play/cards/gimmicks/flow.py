@@ -28,6 +28,8 @@ def _finisher(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     s = gm.state(h)
     flow = int(s.get("flow", 0))
     s["flow"] = 0
+    if gm.twist(h) == "riptide":
+        eng._draw(h, 1, rng, battle)
     if not flow:
         return
     for f in [x for x in aimed if x["side"] == "foe" and eng.alive(x)]:
@@ -107,8 +109,13 @@ class Flow(gm.Gimmick):
 
     def end_turn(self, battle, h, rng) -> None:  # noqa: ANN001
         s = gm.state(h)
-        if not s.pop("hold", False):
+        if not s.pop("hold", False) and gm.twist(h) != "current":
             s["flow"] = int(s.get("flow", 0)) // 2
+
+    def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        if gm.twist(h) == "eddy":
+            s = gm.state(h)
+            s["flow"] = min(MAX_FLOW, int(s.get("flow", 0)) + 1)
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("flow", 0)) if of == "flow" else 0

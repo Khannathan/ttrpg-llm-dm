@@ -60,7 +60,7 @@ def test_unpaid_people_lose_heart_and_leave_and_parties_bring_goods(game):
     assert any(i["base"] == "rations" for i in sheet["inventory"])
 
 
-def test_manpower_screen_recruit_assign_and_convince(game):
+def test_manpower_screen_recruit_assign_and_convince(game, monkeypatch):
     client, wid, pc, _ = game
     _cards(client, wid, pc)
     store = _store(client, wid)
@@ -92,6 +92,9 @@ def test_manpower_screen_recruit_assign_and_convince(game):
     book = store.get_meta("reputation") or {}
     store.set_meta("reputation", {**book, npc["id"]: {"affinity": 90, "notoriety": 0, "history": []}})
     assert rep_.standing(store, npc["id"])["affinity"] == 90
+    from app.api import play as play_api
+
+    monkeypatch.setattr(play_api.dice.rng, "randint", lambda a, b: b)  # a sure Persuasion roll, not a 1-in-125 miss
     for _ in range(3):
         sheet = store.get_character(pc["id"])
         sheet["manpower"].pop("asked", None)

@@ -115,7 +115,10 @@ class Dice(gm.Gimmick):
         gm.state(h).update(dice=[])
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
-        gm.state(h)["dice"] = [rng.randint(1, 6) for _ in range(DICE)]
+        s = gm.state(h)
+        low = 2 if gm.twist(h) == "weighted" else 1
+        kept = [max(s.get("dice") or [0])] if gm.twist(h) == "kept" and s.get("dice") else []
+        s["dice"] = kept + [rng.randint(low, 6) for _ in range(DICE + (1 if gm.twist(h) == "fourth" else 0))]
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return sum(gm.state(h).get("dice", [])) if of == "pips" else 0

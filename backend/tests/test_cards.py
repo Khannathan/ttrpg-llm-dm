@@ -345,7 +345,7 @@ def test_foe_patterns_by_threat_and_special():
     venom = {"key": "venom", "kind": "rider", "label": "venom"}
     assert foe_.pattern("minion", 4, venom)[0]["status"] == "poisoned"
     boss = foe_.build(
-        {"name": "Wyrm", "threat": "boss", "attack_name": "claws"},
+        {"name": "Wyrm", "threat": "boss", "attack_name": "claws", "traits": []},
         "e1",
         1,
         1.0,

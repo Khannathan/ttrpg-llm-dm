@@ -135,7 +135,7 @@ def build_sheet(choices: CharacterChoices, race: dict[str, Any], klass: dict[str
         "ruleset": ruleset,
         "race": {"id": race["id"], "name": race["name"]},
         "class": {"id": klass["id"], "name": klass["name"],
-                  **{k: klass["data"][k] for k in ("gimmick", "gimmick_word", "gimmick_lanes") if klass["data"].get(k)}},
+                  **{k: klass["data"][k] for k in ("gimmick", "gimmick_word", "gimmick_lanes", "card_names") if klass["data"].get(k)}},
         **({"gimmick": choices.gimmick} if _gimmick_ok(choices.gimmick) else {}),
         "class_role": klass["data"].get("role", "martial"),
         "pool_name": klass["data"].get("resource_name") or "",

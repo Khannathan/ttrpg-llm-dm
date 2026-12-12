@@ -74,7 +74,7 @@ class Reckoning(gm.Gimmick):
     lanes = {"stack": "Pile Reckoning on one foe", "spread": "Mark every foe at once",
              "hasten": "Double it and claim early"}  # fmt: skip
     twists = {"toll": "Every foe gains 1 Reckoning each turn", "harvest": "A claimed foe heals you",
-              "pall": "Reckoning also weakens their attacks"}  # fmt: skip
+              "pall": "Foes with Reckoning hit you a fifth softer"}  # fmt: skip
     starters = ("reckoning.mark-of-reckoning", "reckoning.knell")
     effects = EFFECTS
     recipes = RECIPES
@@ -82,6 +82,23 @@ class Reckoning(gm.Gimmick):
     def foe_down(self, battle, h, foe) -> None:  # noqa: ANN001
         if foe.get("claimed") or (foe["statuses"].get(STATUS, 0) and foe["hp"] <= 0):
             h.setdefault("next", []).append({"do": "draw", "n": 1})
+            if gm.twist(h) == "harvest":
+                from app.play.cards.gimmicks._common import heal, share
+
+                heal(battle, h, share(h, 0.08))
+
+    def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        if gm.twist(h) == "toll":
+            from app.play.cards import engine as eng
+            from app.play.cards.gimmicks._common import status
+
+            for f in eng.foes(battle):
+                status(battle, f, STATUS, 1)
+
+    def incoming(self, battle, h, src, amount) -> int:  # noqa: ANN001
+        if gm.twist(h) == "pall" and src["statuses"].get(STATUS):
+            return round(amount * 0.8)
+        return amount
 
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
         from app.play.cards import engine as eng

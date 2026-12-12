@@ -85,8 +85,24 @@ class Blades(gm.Gimmick):
 
     def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if kind == "damage" and card and card.get("key") == "token:blade":
+            if gm.twist(h) == "poisoned" and target is not None and target["side"] == "foe":
+                from app.play.cards.gimmicks._common import status
+
+                status(battle, target, "poisoned", 1)
             return amount + int(gm.state(h).get("sharp", 0))
         return amount
+
+    def card_played(self, battle, h, card, rng) -> None:  # noqa: ANN001
+        from app.play.cards import blocks as blk
+        from app.play.cards import catalog as cat
+        from app.play.cards.gimmicks._common import hand_card
+
+        if gm.twist(h) == "returning" and card.get("key") == "token:blade" and not card.get("_returned"):
+            back = cat.copy_card(card)
+            back["_returned"] = True  # once
+            hand_card(h, back)
+        if gm.twist(h) == "twin" and any(e.get("do") == "create" and e.get("card") == "blade" for e in card.get("effects", [])):
+            hand_card(h, blk.token("blade", int(h.get("level", 1))))
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return sum(1 for c in h["hand"] if c.get("key") == "token:blade") if of == "blades" else 0

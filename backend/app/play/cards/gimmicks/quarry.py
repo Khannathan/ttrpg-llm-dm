@@ -20,6 +20,10 @@ def _hunt(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     if foe:
         gm.state(h)["quarry"] = foe["id"]
         eng._log(battle, "quarry", actor=h["name"], target=foe["name"])
+        if gm.twist(h) == "pack-leader":  # the pack closes in: knocked prone, every blow lands harder
+            from app.play.cards.gimmicks._common import status
+
+            status(battle, foe, "prone", 1)
 
 
 EFFECTS = {
@@ -58,7 +62,7 @@ class Quarry(gm.Gimmick):
     widget = "foe_marks"
     roles = ("skirmisher", "martial", "hybrid")
     lanes = {"hunt": "Mark and finish one foe at a time", "trap": "Pin your Quarry down", "pack": "Run with your allies"}
-    twists = {"bloodhound": "Quarry takes 1 more from every blow", "trophy": "A fallen Quarry heals you", "pack-leader": "Allies also hit your Quarry harder"}
+    twists = {"bloodhound": "Quarry takes 1 more from every blow", "trophy": "A fallen Quarry heals you", "pack-leader": "Marking a Quarry also knocks it prone"}
     starters = ("quarry.mark-the-prey", "quarry.snare")
     effects = EFFECTS
     recipes = RECIPES
@@ -68,7 +72,7 @@ class Quarry(gm.Gimmick):
 
     def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if kind == "damage" and target and target["id"] == gm.state(h).get("quarry"):
-            return scaled(amount, QUARRY_DAMAGE)
+            return scaled(amount, QUARRY_DAMAGE) + (1 if gm.twist(h) == "bloodhound" else 0)
         return amount
 
     def foe_down(self, battle, h, foe) -> None:  # noqa: ANN001
@@ -77,6 +81,10 @@ class Quarry(gm.Gimmick):
         s = gm.state(h)
         if foe["id"] != s.get("quarry"):
             return
+        if gm.twist(h) == "trophy":
+            from app.play.cards.gimmicks._common import heal, share
+
+            heal(battle, h, share(h, 0.06))
         rest = eng.foes(battle)
         s["quarry"] = min(rest, key=lambda f: (f["hp"], f["id"]))["id"] if rest else None
         if not h.get("ready"):

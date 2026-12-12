@@ -1,7 +1,7 @@
 import { AsciiArt } from "./Art";
 import { CardCost } from "../cardCost";
 import { useEffect, useState } from "react";
-import { api, type DeckAction, type DeckInfo, type GameCard, type GimmickInfo } from "../api";
+import { api, type CardLibrary, type DeckAction, type DeckInfo, type GameCard, type GimmickInfo } from "../api";
 
 const TYPE_LABEL: Record<GameCard["type"], string> = {
   attack: "Attack",
@@ -84,6 +84,8 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
         </ul>
       )}
       {info.gimmick && <GimmickPanel g={info.gimmick} busy={busy} canSwitch={w.edit} act={act} />}
+      <Library worldId={worldId} />
+      <RewardsPanel worldId={worldId} info={info} busy={busy} act={act} onKept={(d) => { setInfo(d); onChanged(); }} />
       <p className="muted small">
         New cards come with new gear, and from technique scrolls that foes drop: learn one from your pack and its card joins
         your collection for good.
@@ -107,8 +109,14 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
                   <input
                     type="checkbox"
                     checked={c.active !== false}
-                    disabled={busy || (c.active !== false && info.active <= info.min)}
-                    title={c.active !== false && info.active <= info.min ? `A deck needs at least ${info.min} cards` : undefined}
+                    disabled={busy || (c.active !== false && info.active <= info.min) || (c.active === false && info.active >= info.max)}
+                    title={
+                      c.active !== false && info.active <= info.min
+                        ? `A deck needs at least ${info.min} cards`
+                        : c.active === false && info.active >= info.max
+                          ? `Your deck is full (${info.max}): swap this card in for another`
+                          : undefined
+                    }
                     onChange={(e) => toggle(c.id, !e.target.checked)} />
                   <span>In the deck</span>
                 </label>
@@ -155,6 +163,203 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
 
 /** The hero's deck gimmick: what it does, what it has grown into, a rider to choose, and
  *  (out of a fight) a switch to another gimmick. */
+/** Every card this hero can be offered, opened on request. */
+function Library({ worldId }: { worldId: string }) {
+  const [lib, setLib] = useState<CardLibrary | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [group, setGroup] = useState<"gimmick" | "neutral">("gimmick");
+  return (
+    <details
+      className="card-library"
+      onToggle={(e) => {
+        if ((e.target as HTMLDetailsElement).open && !lib) api.cardLibrary(worldId).then(setLib).catch((x) => setErr(x.message));
+      }}
+    >
+      <summary>Card library: every card you can be offered</summary>
+      {err && <div className="error">{err}</div>}
+      {lib && (
+        <>
+          <div className="seg small" role="group" aria-label="Which cards">
+            {lib.gimmick && (
+              <button className={`btn small${group === "gimmick" ? " active" : ""}`} aria-pressed={group === "gimmick"} onClick={() => setGroup("gimmick")}>
+                {lib.gimmick} cards
+              </button>
+            )}
+            <button className={`btn small${group === "neutral" ? " active" : ""}`} aria-pressed={group === "neutral"} onClick={() => setGroup("neutral")}>
+              Anyone's cards
+            </button>
+          </div>
+          <table className="library-table small">
+            <thead>
+              <tr>
+                <th scope="col">Card</th>
+                <th scope="col">Cost</th>
+                <th scope="col">Rarity</th>
+                <th scope="col">What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lib.cards
+                .filter((c) => (c.group === "class" ? "gimmick" : c.group) === (lib.gimmick ? group : "neutral"))
+                .map((c) => (
+                  <tr key={c.key} className={c.owned ? "owned" : undefined}>
+                    <th scope="row">
+                      {c.name}
+                      {c.owned && <span className="muted"> (yours)</span>}
+                      {c.group === "class" && <div className="muted">your class's own</div>}
+                      {c.lane && <div className="muted">{c.lane}{c.class_lane ? " · your class" : ""}</div>}
+                    </th>
+                    <td>{c.cost}</td>
+                    <td className={`rarity-text-${c.rarity}`}>{c.rarity}</td>
+                    <td>{c.text}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </details>
+  );
+}
+
+/** Cards to choose (one of three), a trainer's lesson, a card of your own every 5 levels, and swaps into a full deck. */
+function RewardsPanel({
+  worldId,
+  info,
+  busy,
+  act,
+  onKept,
+}: {
+  worldId: string;
+  info: DeckInfo;
+  busy: boolean;
+  act: (action: DeckAction, opts: { card_id?: string; left_out?: string[] }) => void;
+  onKept: (d: DeckInfo) => void;
+}) {
+  const r = info.rewards;
+  const [prompt, setPrompt] = useState("");
+  const [draft, setDraft] = useState<GameCard | null>(null);
+  const [making, setMaking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [swapOut, setSwapOut] = useState<Record<string, string>>({});
+  if (!r) return null;
+  const full = info.active >= info.max;
+  const benched = full ? info.cards.filter((c) => c.active === false && c.id.startsWith("earned:")) : [];
+  const inDeck = info.cards.filter((c) => c.active !== false);
+  const make = async () => {
+    setMaking(true);
+    setErr(null);
+    try {
+      setDraft(await api.forgeCard(worldId, prompt));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setMaking(false);
+    }
+  };
+  const keep = async () => {
+    setMaking(true);
+    setErr(null);
+    try {
+      onKept(await api.keepForged(worldId));
+      setDraft(null);
+      setPrompt("");
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setMaking(false);
+    }
+  };
+  if (!r.offers.length && !r.forges && !info.where.trainer && !benched.length) return null;
+  return (
+    <section className="rewards-panel" aria-label="Card rewards">
+      {r.offers.map((o) => (
+        <div key={o.id} className="reward-offer">
+          <h3>Choose a card: a reward from {o.from}</h3>
+          <ul className="card-grid">
+            {o.cards.map((c, i) => (
+              <li key={i}>
+                <button
+                  className={`game-card type-${c.type}${c.rarity ? ` rarity-${c.rarity}` : ""} pickable`}
+                  disabled={busy}
+                  onClick={() => act("pick", { card_id: `${o.id}:${i}` })}
+                  aria-label={`Take ${c.name}`}
+                >
+                  <CardCost c={c} />
+                  <span className="card-name">{c.name}</span>
+                  <span className="card-type">{TYPE_LABEL[c.type]}</span>
+                  <span className="card-text">{c.text}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button className="btn btn-quiet small" disabled={busy} onClick={() => act("pass", { card_id: o.id })}>
+            Take none of them
+          </button>
+        </div>
+      ))}
+      {info.where.trainer && (
+        <p className="small">
+          The trainer can show you three new cards to choose from.{" "}
+          <button className="btn small" disabled={busy || info.gold < r.trainer_price} onClick={() => act("train", {})}>
+            Train ({r.trainer_price}g)
+          </button>
+        </p>
+      )}
+      {r.forges > 0 && (
+        <div className="forge">
+          <h3>Make a card of your own{r.forges > 1 ? ` (${r.forges} to make)` : ""}</h3>
+          <p className="muted small">Every 5 levels you shape a card yourself. Say what you want; ask again as often as you like, then keep the one you like.</p>
+          <div className="field">
+            <label htmlFor="forge-prompt">What kind of card?</label>
+            <input id="forge-prompt" type="text" maxLength={300} value={prompt} placeholder="A shield bash that leaves them reeling" onChange={(e) => setPrompt(e.target.value)} />
+          </div>
+          <button className="btn" disabled={making || busy || prompt.trim().length < 3} onClick={make}>
+            {making ? "Shaping it…" : draft ? "Ask again" : "Make it"}
+          </button>
+          {draft && (
+            <div className="forge-draft">
+              <div className={`game-card type-${draft.type} rarity-${draft.rarity ?? "rare"}`}>
+                <CardCost c={draft} />
+                <span className="card-name">{draft.name}</span>
+                <span className="card-type">{TYPE_LABEL[draft.type]}</span>
+                <span className="card-text">{draft.text}</span>
+              </div>
+              <button className="btn btn-primary" disabled={making} onClick={keep}>
+                Keep this card
+              </button>
+            </div>
+          )}
+          {err && <div className="error">{err}</div>}
+        </div>
+      )}
+      {benched.length > 0 && (
+        <div className="swap">
+          <h3>Waiting for a place in your full deck</h3>
+          <ul className="plain">
+            {benched.map((c) => (
+              <li key={c.id} className="small">
+                <strong>{c.name}</strong>: {c.text}{" "}
+                <select aria-label={`Card to swap out for ${c.name}`} value={swapOut[c.id] ?? ""} onChange={(e) => setSwapOut({ ...swapOut, [c.id]: e.target.value })}>
+                  <option value="">Swap out…</option>
+                  {inDeck.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>{" "}
+                <button className="btn small" disabled={busy || !swapOut[c.id]} onClick={() => act("swap", { card_id: c.id, left_out: [swapOut[c.id]] })}>
+                  Swap
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function GimmickPanel({
   g,
   busy,
@@ -172,7 +377,18 @@ function GimmickPanel({
       <h3>{g.id ? `Deck gimmick: ${g.name}` : "No deck gimmick"}</h3>
       {g.blurb && <p className="small">{g.blurb}</p>}
       {g.lanes && Object.keys(g.lanes).length > 0 && (
-        <p className="muted small">Ways to build it: {Object.values(g.lanes).join(" · ")}.</p>
+        <p className="muted small">
+          Ways to build it:{" "}
+          {Object.entries(g.lanes)
+            .map(([k, v]) => (g.class_lanes?.includes(k) ? `${v} (your class)` : v))
+            .join(" · ")}
+          .
+        </p>
+      )}
+      {g.twist && (
+        <p className="small">
+          <strong>Your subclass's twist:</strong> {g.twist.text}.
+        </p>
       )}
       {gr && (
         <p className="small">

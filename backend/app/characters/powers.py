@@ -142,6 +142,15 @@ def ruleset_of(store: WorldStore, sheet: dict[str, Any]) -> str:
 async def setup_powers(llm: LLMService, store: WorldStore, sheet: dict[str, Any]) -> list[dict[str, Any]]:
     """Give a sheet its known abilities and resources (generating the class's list if needed)."""
     await ensure_class_powers(llm, store, sheet["class"]["id"])
+    from app.characters import card_names
+
+    await card_names.ensure(llm, store, sheet["class"]["id"])  # the class's own names for its gimmick cards
+    if "free_rein" in ((store.get_meta("settings") or {}).get("addons") or []):
+        from app.characters import fr_pool
+
+        with llm_job("drafts"):
+            await fr_pool.ensure(llm, store, sheet["class"]["id"])  # free rein: the class's own cards
+    card_names.sync(store, sheet)
     progression = progression_of(store, sheet)  # the class's list (or the defaults) plus any subclass
     return abl.refresh_powers(sheet, progression, ruleset_of(store, sheet), rest="resources" not in sheet)
 

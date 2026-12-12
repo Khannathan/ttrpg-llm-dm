@@ -18,8 +18,8 @@ from typing import Any
 from app.play.cards import gimmicks as gm
 from app.play.cards.recipes import R, S, dmg, draw, fx, grd, sts, wrd
 
-HP_SHARE = 0.15  # of its master's max HP
-REND_SHARE = 0.2  # its own strike, as a share of a 1-cost card
+HP_SHARE = 0.08  # of its master's max HP
+REND_SHARE = 0.16  # its own strike, as a share of a 1-cost card
 BOND_PER_RANK = 6
 FEED_POINTS_MAX = 3
 BIG_FIGHT_POINTS = 5
@@ -199,23 +199,35 @@ class Thrall(gm.Gimmick):
         deck = [cat.card("thrall:rend", "Rend", "attack", 1, target, [{"do": "damage", "amount": rend}], source="thrall")
                 for _ in range(3)]  # fmt: skip
         if rank >= 3:  # Guarding
-            deck.append(cat.card("thrall:interpose", "Interpose", "guard", 1, "self",
-                                 [{"do": "guard", "amount": max(1, round(rend * 1.2))}], ["taunt"], source="thrall"))  # fmt: skip
+            deck.append(cat.card("thrall:interpose", "Interpose", "guard", 1, "ally",
+                                 [{"do": "guard", "amount": max(1, round(rend * 1.2))}], source="thrall"))  # fmt: skip
         m = eng.hero(name, hp, hp, deck, uid=f"{h['id']}-thrall", row="front", controlled="ai", role="martial", level=level)
         m["minion"] = h["id"]
         m["helper"] = True
         m["max_actions"] = 1
-        m["bursting"] = rank >= 9
+        m["bursting"] = rank >= 9 or gm.twist(h) == "bursting"
         m["draw"] = [dict(c) for c in m["deck"]]
         rng.shuffle(m["draw"])
         battle["fighters"].insert(battle["fighters"].index(h) + 1, m)
-        gm.state(h).update(thrall=m["id"], fed=0, rank=rank)
+        gm.state(h).update(thrall=m["id"], fed=0, rank=rank, rend=rend)
         eng._log(battle, "summon", actor=h["name"], target=name)
+        if gm.twist(h) == "twin":  # a second, smaller thrall: half its HP and bite, and it stays down
+            from app.play.cards.gimmicks._common import summon
+
+            small = max(1, rend // 2)
+            twin_deck = [cat.card("thrall:nip", "Nip", "attack", 1, "foe", [{"do": "damage", "amount": small}], source="thrall")
+                         for _ in range(3)]  # fmt: skip
+            twin = summon(battle, h, "twin", f"{name} (twin)", max(2, hp // 2), twin_deck, rng)
+            eng._log(battle, "summon", actor=h["name"], target=twin["name"])
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
         from app.play.cards import engine as eng
 
         m = _thrall(battle, h)
+        if gm.twist(h) == "warden" and _up(m):  # it guards its master each turn
+            amount = int(gm.state(h).get("rend", 1))
+            h["guard"] = min(h["guard"] + amount, eng.DEFENSE_CAP * h["max_hp"])
+            eng._log(battle, "guard", actor=m["name"], target=h["name"], amount=amount)
         if m and m["hp"] <= 0 and not m.get("out"):
             m["max_hp"] = max(1, round(m["max_hp"] * REFORM_SHARE))  # each time it reforms, weaker
             m["hp"] = m["max_hp"]

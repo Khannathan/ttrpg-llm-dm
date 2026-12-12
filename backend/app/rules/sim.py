@@ -110,6 +110,8 @@ def fights(
     progression: list[dict[str, Any]] | None = None,
     gimmick: str = "none",
     growth: dict[str, Any] | None = None,
+    twist: str = "",
+    cards: list[dict[str, Any]] | None = None,
 ) -> dict[str, float]:
     """Win rate, average rounds and average share of HP left after a win (``gimmick``: the
     hero's class gimmick, ``growth`` what it has built up)."""
@@ -118,6 +120,13 @@ def fights(
     sheet = hero(role, level, numbers=numbers, progression=progression, gimmick=gimmick)
     if growth:
         sheet["gimmick_growth"] = {gimmick: growth}
+    if twist:  # a subclass that twists the gimmick this way
+        sheet["subclass"] = {"id": "subclass:sim", "name": "Sim path", "twists": {gimmick: twist}}
+    if cards:  # a free rein class pool's drafts, made at this hero's level and put in the deck
+        from app.play.cards import forge, rewards
+
+        for i, d in enumerate(cards):
+            rewards.add_card(sheet, forge.compose(d, sheet, d.get("rarity") or "common", key=f"pool:{i}"), "sim")
     res = sheet["resources"]
     if res.get("pool"):
         res["pool"]["points"] = int(res["pool"]["max"] * pool_left)

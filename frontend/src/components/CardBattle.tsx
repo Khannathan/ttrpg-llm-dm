@@ -277,6 +277,15 @@ function Tile({
           {f.intent_text}
         </span>
       )}
+      {f.side === "foe" && !down && !!f.traits?.length && (
+        <span className="cb-traits">
+          {f.traits.map((t) => (
+            <span key={t.id} className="cb-trait" title={t.text}>
+              {t.name}
+            </span>
+          ))}
+        </span>
+      )}
       {f.side === "foe" && f.shaken && !down && <span className="cb-shaken">wavering</span>}
       {f.side === "party" && f.controlled === "player" && !down && (
         <span className="muted small">{f.ready ? "turn ended" : `${plural(f.actions ?? 0, "Action")} · ${plural(f.hand_size ?? 0, "card")}`}</span>

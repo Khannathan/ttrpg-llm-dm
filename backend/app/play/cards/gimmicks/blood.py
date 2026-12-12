@@ -66,7 +66,7 @@ class Blood(gm.Gimmick):
     roles = ("martial", "skirmisher", "hybrid")
     lanes = {"desperation": "Fight best near death", "leech": "Drain it all back", "pain": "Spend HP for power"}
     twists = {"scabs": "Paying HP also gives Guard", "frenzy": "Below half HP, draw 1 more card",
-              "sanguine": "Healing past half HP gives Might"}  # fmt: skip
+              "sanguine": "Climbing back above half HP gives Might 2"}  # fmt: skip
     starters = ("blood.blood-edge", "blood.crimson-ward")
     effects = EFFECTS
     scales = {"paid": ("HP you've paid this fight", 6.0)}
@@ -81,6 +81,30 @@ class Blood(gm.Gimmick):
     def card_played(self, battle, h, card, rng) -> None:  # noqa: ANN001
         if card.get("hp_cost"):
             gm.state(h)["paid"] = int(gm.state(h).get("paid", 0)) + int(card["hp_cost"])
+            if gm.twist(h) == "scabs":
+                from app.play.cards.gimmicks._common import guard
+
+                guard(battle, h, int(card["hp_cost"]))
+        self._rallied(battle, h)
+
+    def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        from app.play.cards.gimmicks._common import draw
+
+        if gm.twist(h) == "frenzy" and _low(h):
+            draw(battle, h, 1, rng)
+        self._rallied(battle, h)
+
+    def _rallied(self, battle, h) -> None:  # noqa: ANN001
+        """Sanguine: climbing back above half HP gives Might 2 (once each time)."""
+        s = gm.state(h)
+        if gm.twist(h) != "sanguine":
+            return
+        if _low(h):
+            s["was_low"] = True
+        elif s.pop("was_low", False):
+            from app.play.cards.gimmicks._common import status
+
+            status(battle, h, "might", 2)
 
     def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if not _low(h):

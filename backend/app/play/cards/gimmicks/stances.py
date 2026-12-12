@@ -31,6 +31,13 @@ def _enter(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     s["stance"] = to
     s["switches"] = int(s.get("switches", 0)) + 1
     eng._log(battle, "stance", actor=h["name"], stance=NAMES[to])
+    if gm.twist(h) == "flash" and not s.get("flashed"):
+        s["flashed"] = True
+        h["actions"] += 1
+    if to == "calm" and gm.twist(h) == "mending":
+        from app.play.cards.gimmicks._common import heal, small
+
+        heal(battle, h, small(h, 3))
     if to == "calm":
         h["guard"] = min(h["guard"] + max(1, round(CALM_GUARD_GAIN * p(int(h.get("level", 1))))), eng.DEFENSE_CAP * h["max_hp"])
     else:
@@ -90,7 +97,7 @@ class Stances(gm.Gimmick):
     widget = "toggle"
     roles = ("martial", "skirmisher", "hybrid")
     lanes = {"fury": "Stay in Fury and hit hard", "calm": "Stay in Calm and outlast", "dance": "Switch every turn"}
-    twists = {"third": "A third stance that heals", "flash": "Switching also gains 1 Action once a turn",
+    twists = {"mending": "Stepping into Calm also heals you", "flash": "Switching also gains 1 Action once a turn",
               "rooted": "Calm keeps half its Guard each round"}  # fmt: skip
     starters = ("stances.fierce-step", "stances.centering-breath")
     effects = EFFECTS
@@ -107,6 +114,12 @@ class Stances(gm.Gimmick):
         if kind == "guard":
             return scaled(amount, FURY_GUARD if fury_ else CALM_GUARD)
         return amount
+
+    def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        gm.state(h)["flashed"] = False
+
+    def keep_guard(self, battle, h) -> int:  # noqa: ANN001
+        return h["guard"] // 2 if gm.twist(h) == "rooted" and gm.state(h).get("stance") == "calm" else 0
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("switches", 0)) if of == "switches" else 0

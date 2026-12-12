@@ -550,7 +550,7 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
 
 
 class DeckChange(BaseModel):
-    action: Literal["choose", "camp", "upgrade", "remove", "salvage", "gimmick", "rider"]
+    action: Literal["choose", "camp", "upgrade", "remove", "salvage", "gimmick", "rider", "pick", "pass", "swap", "train"]
     card_id: str | None = None
     left_out: list[str] | None = None
 
@@ -571,6 +571,39 @@ def change_deck(world_id: str, body: DeckChange, request: Request) -> dict[str, 
     store = _ready(request, world_id)
     try:
         return session.deck_change(store, body.action, body.card_id, body.left_out)
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class ForgeAsk(BaseModel):
+    prompt: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/deck/forge")
+async def forge_card(world_id: str, body: ForgeAsk, request: Request) -> dict[str, Any]:
+    """Every 5 levels: a draft card of the hero's own, from the player's words. Ask again freely."""
+    store = _ready(request, world_id)
+    try:
+        return await session.forge_card(store, _state(request).llm, body.prompt)
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/deck/library")
+def card_library(world_id: str, request: Request) -> dict[str, Any]:
+    """Every card the hero can be offered, the ones they have marked."""
+    store = _ready(request, world_id)
+    try:
+        return session.card_library(store)
+    except session.PlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/deck/forge/keep")
+def keep_forged(world_id: str, request: Request) -> dict[str, Any]:
+    store = _ready(request, world_id)
+    try:
+        return session.keep_forged(store)
     except session.PlayError as exc:
         raise HTTPException(400, str(exc)) from exc
 

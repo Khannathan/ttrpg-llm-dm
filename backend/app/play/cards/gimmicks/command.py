@@ -10,8 +10,8 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p, summon
 from app.play.cards.recipes import S, draw, dmg, grd
 
-SQUIRE_HP = 0.2  # of its commander's max HP
-SQUIRE_STRIKE = 0.3  # of a 1-cost card
+SQUIRE_HP = 0.35  # of its commander's max HP
+SQUIRE_STRIKE = 0.6  # of a 1-cost card
 EXPECTED_ALLIES = 1.0
 
 
@@ -24,6 +24,8 @@ def _allies(battle, h) -> list[dict[str, Any]]:  # noqa: ANN001
 def _order(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     from app.play.cards import engine as eng
 
+    if gm.twist(h) == "drillmaster":
+        eng._draw(h, 1, rng, battle)
     for a in _allies(battle, h):
         for f in [x for x in aimed if x["side"] == "foe" and eng.alive(x)]:
             eng._hit(battle, a, f, int(e.get("amount", 1)), attack=True, card=card.get("name"))
@@ -105,12 +107,19 @@ class Command(gm.Gimmick):
         from app.play.cards import catalog as cat
 
         level = int(h.get("level", 1))
-        hp = max(4, round(h["max_hp"] * SQUIRE_HP))
-        strike = max(1, round(cat.budget(1, level) * SQUIRE_STRIKE))
+        tough = 1.5 if gm.twist(h) == "veteran" else 1.0
+        hp = max(4, round(h["max_hp"] * SQUIRE_HP * tough))
+        strike = max(1, round(cat.budget(1, level) * SQUIRE_STRIKE * tough))
         deck = [cat.card("squire:strike", "Banner Strike", "attack", 1, "foe", [{"do": "damage", "amount": strike}], source="command")
                 for _ in range(3)]  # fmt: skip
         m = summon(battle, h, "squire", "Banner-bearer", hp, deck, rng)
         gm.state(h).update(squire=m["id"])
+        if gm.twist(h) == "standard":  # the banner lifts every heart
+            from app.play.cards import engine as eng
+            from app.play.cards.gimmicks._common import status
+
+            for f in eng.party(battle):
+                status(battle, f, "might", 1)
 
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
         from app.play.cards import engine as eng

@@ -352,8 +352,17 @@ def foe_numbers_task(lines: str) -> str:
         "FREE REIN: set how tough (hp) and how hard-hitting (hit) each of this world's foes is, as multiples of "
         "what its threat level normally has (1 = standard). Make them feel like themselves: a lumbering brute "
         "might have hp 1.4 and hit 0.8, a glass-jawed assassin hp 0.6 and hit 1.6. Each must be 0.5-2, and hp "
-        "times hit must stay between 0.7 and 1.5 so the foe is still worth its threat level.\n" + lines
+        "times hit must stay between 0.7 and 1.5 so the foe is still worth its threat level.\n"
+        "You may also give each foe up to 2 traits that fit it, by id (code sets their numbers and makes a foe "
+        "with traits a little less tough to match); leave traits empty to let the game choose:\n"
+        + _trait_menu() + "\nFoes:\n" + lines
     )
+
+
+def _trait_menu() -> str:
+    from app.play.cards import traits
+
+    return traits.menu()
 
 
 def foe_numbers_revise(misses: list[str]) -> str:

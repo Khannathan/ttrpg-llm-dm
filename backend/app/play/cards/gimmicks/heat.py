@@ -109,6 +109,10 @@ class Heat(gm.Gimmick):
 
     def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if kind == "damage" and int(gm.state(h).get("heat", 0)) >= HOT_AT:
+            if gm.twist(h) == "inferno" and target is not None and target["side"] == "foe":
+                from app.play.cards.gimmicks._common import status
+
+                status(battle, target, "burning", 1)
             return scaled(amount, HOT_DAMAGE)
         return amount
 
@@ -120,7 +124,11 @@ class Heat(gm.Gimmick):
             s["heat"] = 0
             eng._log(battle, "overheat", actor=h["name"])
             eng._lose(battle, h, max(0, min(h["hp"] - 1, round(h["max_hp"] * OVERHEAT_SHARE))), "overheat")  # never lethal
-        else:
+            if gm.twist(h) == "safety-valve":
+                from app.play.cards.gimmicks._common import guard, share
+
+                guard(battle, h, share(h, 0.1))
+        elif gm.twist(h) != "slow-burn":
             s["heat"] = max(0, int(s.get("heat", 0)) - 1)
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001

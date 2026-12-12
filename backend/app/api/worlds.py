@@ -201,10 +201,17 @@ def _how_it_plays(store: Any, entry: dict[str, Any]) -> dict[str, Any]:
     """A class's codex entry also says how its deck plays (its gimmick), written by code."""
     if entry.get("category") != "class" or not entry.get("entity_id"):
         return entry
-    klass = store.get_entity(entry["entity_id"])
-    data = (klass or {}).get("data") or {}
-    if not data.get("gimmick"):
-        return entry
     from app.play.cards import gimmicks as gm
 
+    e = store.get_entity(entry["entity_id"]) or {}
+    if e.get("kind") == "subclass":  # a path twists its class's gimmick
+        parent = (store.get_entity(e["data"].get("class_id") or "") or {}).get("data") or {}
+        g = gm.get(parent.get("gimmick"))
+        twist = gm.twist_of({"subclass": {"name": e["name"], **e["data"]}}, g.id) if g else ""
+        if not twist:
+            return entry
+        return {**entry, "how_it_plays": f"Its twist on {g.name}: {g.twists[twist]}."}
+    data = e.get("data") or {}
+    if not data.get("gimmick"):
+        return entry
     return {**entry, "how_it_plays": gm.how_it_plays(data["gimmick"], data)}

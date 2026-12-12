@@ -19,7 +19,7 @@ from app.play.cards.recipes import R, S, dmg, draw, grd, might, wrd
 
 MAX_TRIBUTE = 30
 PRICE = 0.8  # a point of Tribute earned, in damage points at level 1 (grows with level)
-SPEND_BONUS = 2.2  # a point spent buys this much more than it cost to earn
+SPEND_BONUS = 2.5  # a point spent buys this much more than it cost to earn
 FORGE_EVERY = 1  # Tribute spent in a fight per step of Regalia bonus
 FORGE_STEP = 1  # damage a step (grows with level)
 EMBER_EVERY = 8
@@ -40,6 +40,11 @@ def _p(level: int) -> float:
     return power(level)
 
 
+def _step(h: dict[str, Any], level: int) -> int:
+    """What each step of Tribute spent adds to the Regalia this fight (the Anvil twist doubles it)."""
+    return max(1, round(FORGE_STEP * _p(level) * (2 if gm.twist(h) == "anvil" else 1)))
+
+
 def _tribute(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     s = gm.state(h)
     s["tribute"] = min(MAX_TRIBUTE, int(s.get("tribute", 0)) + int(e.get("n", 1)))
@@ -52,7 +57,7 @@ def _regalia(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     level = int(h.get("level", 1))
     riders = set(s.get("riders") or [])
     mult = 1 + gm.GROWTH_PER_RANK * int(s.get("forge", 0))
-    bonus = (int(s.get("spent", 0)) // FORGE_EVERY) * max(1, round(FORGE_STEP * _p(level)))
+    bonus = (int(s.get("spent", 0)) // FORGE_EVERY) * _step(h, level)
     amount = round(int(e.get("amount", 1)) * mult) + bonus
     hit = [x for x in aimed if x["side"] == "foe" and eng.alive(x)]
     if "row" in riders and hit:
@@ -119,7 +124,7 @@ class Tribute(gm.Gimmick):
     lanes = {"hoard": "Pile up Tribute and hit with it", "decree": "Spend it on big effects",
              "forge": "Feed the Regalia"}  # fmt: skip
     twists = {"crown": "Start each fight with 3 Tribute", "mint": "Gain 1 Tribute each turn",
-              "anvil": "The Regalia forges at every 1 spent"}  # fmt: skip
+              "anvil": "The Regalia grows twice as fast in a fight"}  # fmt: skip
     starters = ("tribute.regalia", "tribute.levy")
     effects = EFFECTS
     scales = {"tribute": ("Tribute you hold", 4.0)}
@@ -131,7 +136,7 @@ class Tribute(gm.Gimmick):
 
     def setup(self, battle, h, growth, rng) -> None:  # noqa: ANN001
         riders = [r for r in growth.get("riders") or [] if r in RIDERS]
-        gm.state(h).update(tribute=0, spent=0, forge=self.level_of(growth, int(h.get("level", 1))), riders=riders)
+        gm.state(h).update(tribute=3 if gm.twist(h) == "crown" else 0, spent=0, forge=self.level_of(growth, int(h.get("level", 1))), riders=riders)
         for pile in ("draw", "hand"):
             for c in h[pile]:
                 if c.get("key") == "tribute.regalia":
@@ -141,6 +146,11 @@ class Tribute(gm.Gimmick):
                         c["keywords"].append("keep")
                     if "swift" in riders and int(c["cost"]) > 0:
                         c["_discount"] = 1
+
+    def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        if gm.twist(h) == "mint":
+            s = gm.state(h)
+            s["tribute"] = min(MAX_TRIBUTE, int(s.get("tribute", 0)) + 1)
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("tribute", 0)) if of == "tribute" else 0
@@ -167,7 +177,7 @@ class Tribute(gm.Gimmick):
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
         s = gm.state(h)
         level = int(h.get("level", 1))
-        bonus = (int(s.get("spent", 0)) // FORGE_EVERY) * max(1, round(FORGE_STEP * _p(level)))
+        bonus = (int(s.get("spent", 0)) // FORGE_EVERY) * _step(h, level)
         return {"kind": "counter", "label": self.resource, "value": int(s.get("tribute", 0)), "max": MAX_TRIBUTE,
                 "note": f"Regalia +{bonus} this fight" + (f", forge level {s.get('forge')}" if s.get("forge") else "")}  # fmt: skip
 
@@ -177,7 +187,7 @@ class Tribute(gm.Gimmick):
         s = gm.state(h)
         level = int(h.get("level", 1))
         mult = 1 + gm.GROWTH_PER_RANK * int(s.get("forge", 0))
-        return round(int(e.get("amount", 1)) * mult) + (int(s.get("spent", 0)) // FORGE_EVERY) * max(1, round(FORGE_STEP * _p(level)))
+        return round(int(e.get("amount", 1)) * mult) + (int(s.get("spent", 0)) // FORGE_EVERY) * _step(h, level)
 
     def score(self, battle, h, card) -> float:  # noqa: ANN001
         bonus = 0.0

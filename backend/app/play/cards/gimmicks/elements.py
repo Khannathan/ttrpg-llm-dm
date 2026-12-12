@@ -28,12 +28,19 @@ def _react(battle, rng, h, kind, aimed) -> None:  # noqa: ANN001
     if kind == "shatter":
         for f in foes[:1]:
             eng._hit(battle, h, f, max(1, round(SHATTER * p(level))), attack=False, label="shatter")
+            if gm.twist(h) == "pyre":
+                st.add(f["statuses"], "burning", 2, eng._defs(battle))
     elif kind == "overload":
-        for f in list(eng.foes(battle)):
-            eng._hit(battle, h, f, max(1, round(OVERLOAD * p(level))), attack=False, label="overload")
+        for _ in range(2 if gm.twist(h) == "conduit" else 1):
+            for f in list(eng.foes(battle)):
+                eng._hit(battle, h, f, max(1, round(OVERLOAD * p(level))), attack=False, label="overload")
     elif kind == "freeze":
         for f in foes[:1]:
             st.add(f["statuses"], "restrained", 1, eng._defs(battle))
+        if gm.twist(h) == "permafrost":
+            from app.play.cards.gimmicks._common import guard, small
+
+            guard(battle, h, small(h, 3))
 
 
 def _element(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001

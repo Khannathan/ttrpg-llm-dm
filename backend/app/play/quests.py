@@ -336,6 +336,10 @@ def _complete(
         rel.give_quest_relic(store, character, q["relic"])
         if found:
             gift += f" You claim {found['name']}: wear it in your relics."
+    from app.play.cards import rewards as crw
+
+    crw.offer(character, "quest")  # a 1-of-3 card reward
+    gift += " Three cards wait on your deck screen: keep one."
     store.add_message(
         "quest",
         f"Quest complete: {q['title']}. You gain {xp} XP and {gold} gold.{gift}",

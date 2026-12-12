@@ -55,3 +55,48 @@ def hand_card(h: dict[str, Any], c: dict[str, Any]) -> None:
 
     if len(h["hand"]) < eng.MAX_HAND:
         h["hand"].append(c)
+
+
+# ---- small things subclass twists do ----------------------------------------------------------
+
+
+def heal(battle: dict[str, Any], who: dict[str, Any], amount: int, by: dict[str, Any] | None = None) -> int:
+    from app.play.cards import engine as eng
+
+    healed = max(0, min(int(amount), who["max_hp"] - who["hp"]))
+    if healed and eng.alive(who):
+        who["hp"] += healed
+        eng._log(battle, "heal", actor=(by or who)["name"], target=who["name"], amount=healed)
+    return healed
+
+
+def guard(battle: dict[str, Any], who: dict[str, Any], amount: int, by: dict[str, Any] | None = None) -> None:
+    from app.play.cards import engine as eng
+
+    if amount > 0 and eng.alive(who):
+        who["guard"] = min(who["guard"] + int(amount), eng.DEFENSE_CAP * who["max_hp"])
+        eng._log(battle, "guard", actor=(by or who)["name"], target=who["name"], amount=int(amount))
+
+
+def draw(battle: dict[str, Any], h: dict[str, Any], n: int, rng) -> None:  # noqa: ANN001
+    from app.play.cards import engine as eng
+
+    eng._draw(h, n, rng, battle)
+
+
+def status(battle: dict[str, Any], who: dict[str, Any], name: str, n: int) -> None:
+    from app.play.cards import engine as eng
+    from app.play.cards import statuses as st
+
+    if n > 0 and eng.alive(who):
+        st.add(who["statuses"], name, n, eng._defs(battle))
+
+
+def share(h: dict[str, Any], frac: float) -> int:
+    """A share of the fighter's max HP, at least 1."""
+    return max(1, round(h["max_hp"] * frac))
+
+
+def small(h: dict[str, Any], n: float = 1.0) -> int:
+    """A small number for a twist: n x the level's power, at least 1."""
+    return max(1, round(n * p(int(h.get("level", 1)))))

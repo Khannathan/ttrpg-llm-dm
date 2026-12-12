@@ -12,6 +12,7 @@ from app.play.cards.recipes import S, dmg, draw, grd
 
 START = 3
 BOUNTY = 3  # Coin for each foe that falls
+PLUNDER, MISER_START = 5, 8  # the Plunderer and Miser twists
 COIN_PRICE = 0.7  # a Coin, in damage points at level 1
 SPEND_BONUS = 2.5  # a card that costs Coin gets this much more per Coin
 EXPECTED_CHEST = 6.0
@@ -78,15 +79,15 @@ class Coin(gm.Gimmick):
     recipes = RECIPES
 
     def setup(self, battle, h, growth, rng) -> None:  # noqa: ANN001
-        gm.state(h).update(coin=START, invested=0)
+        gm.state(h).update(coin=MISER_START if gm.twist(h) == "miser" else START, invested=0)
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
         s = gm.state(h)
-        s["coin"] = int(s.get("coin", 0)) + int(s.get("invested", 0))
+        s["coin"] = int(s.get("coin", 0)) + int(s.get("invested", 0)) + (1 if gm.twist(h) == "stipend" else 0)
         s["invested"] = 0
 
     def foe_down(self, battle, h, foe) -> None:  # noqa: ANN001
-        gm.state(h)["coin"] = int(gm.state(h).get("coin", 0)) + BOUNTY
+        gm.state(h)["coin"] = int(gm.state(h).get("coin", 0)) + (PLUNDER if gm.twist(h) == "plunderer" else BOUNTY)
 
     def can_pay(self, h, card) -> tuple[bool, str]:  # noqa: ANN001
         need = int(card.get("coin", 0))
