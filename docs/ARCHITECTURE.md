@@ -486,7 +486,13 @@ then sends one DM turn with every action; `CheckRequest.roller` names who rolls
 
 Turn locks are per adventure (`_key` = world:adventure; `world_busy` for saves and the
 ticker). `llm/gate.py` `GpuGate` admits up to `llm.parallel` generations at once on the same
-model, strictly first come first served; another model waits for the card to empty.
+model, first come first served, except that **live play goes first**: a call made inside
+`gate.background()` (the campaign journal, lazy card names, ASCII art, continents built
+during play) waits while any live request is queued. `gate.budget(n)` caps the reply tokens
+of the calls inside it when the model isn't thinking (`dm.BUDGETS`: a turn 1000, a scene
+500, a round line 220, the journal 350...). Calls that only add colour (`dm_scene`,
+`dm_round`, `dm_camp`) step aside with `LLMBusy` when two or more live requests already wait
+for the DM (`LMStudioService.crowded`), and the game's own line stands in.
 `POST /api/llm/bench` (host) times 1, 2 and 4 narrations at once and recommends one.
 
 ## Fighting together

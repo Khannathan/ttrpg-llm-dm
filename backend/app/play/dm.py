@@ -17,6 +17,8 @@ from typing import Any
 from pydantic import BaseModel, Field, model_validator
 
 from app.domain import ClampedInt
+from app.llm.client import LLMBusy
+from app.llm.gate import background, budget
 from app.llm.structured import LLMService, side_role
 from app.rules.character import ABILITIES, SKILLS
 from app.rules.items import BASES, describe_stats
@@ -704,6 +706,19 @@ def companion_text(c: dict[str, Any], party: list[dict[str, Any]] | None = None)
     )
 
 
+# Reply-token budgets per kind of DM call (used when the model isn't thinking): a short
+# scene needs far fewer than a full turn, and a capped reply comes back sooner.
+BUDGETS = {"turn": 1000, "outcome": 800, "aftermath": 700, "camp": 700, "scene": 500, "round": 220, "journal": 350}
+
+
+def _optional(llm: Any, what: str) -> None:
+    """A call that only adds colour steps aside when live play is queued for the model:
+    the game's own text stands in (the callers catch LLMError)."""
+    crowded = getattr(llm, "crowded", None)
+    if crowded and crowded("dm"):
+        raise LLMBusy(f"the DM is busy with live play; the {what} is told by the game")
+
+
 async def dm_turn(
     llm: LLMService,
     store: WorldStore,
@@ -713,9 +728,8 @@ async def dm_turn(
     companions: list[dict[str, Any]] | None = None,
 ) -> DMTurn:
     schema = PartyTurn if companions else DMTurn
-    return await llm.generate_json(
-        "dm", schema, build_messages(store, character, hex_, task, companions)
-    )
+    with budget(BUDGETS["turn"]):
+        return await llm.generate_json("dm", schema, build_messages(store, character, hex_, task, companions))
 
 
 async def dm_outcome(
@@ -727,9 +741,8 @@ async def dm_outcome(
     companions: list[dict[str, Any]] | None = None,
 ) -> Outcome:
     schema = PartyOutcome if companions else Outcome
-    return await llm.generate_json(
-        "dm", schema, build_messages(store, character, hex_, task, companions)
-    )
+    with budget(BUDGETS["outcome"]):
+        return await llm.generate_json("dm", schema, build_messages(store, character, hex_, task, companions))
 
 
 async def dm_scene(
@@ -739,9 +752,9 @@ async def dm_scene(
     hex_: list[int] | None,
     task: str,
 ) -> Scene:
-    return await llm.generate_json(
-        "dm", Scene, build_messages(store, character, hex_, task, None)
-    )
+    _optional(llm, "scene")
+    with budget(BUDGETS["scene"]):
+        return await llm.generate_json("dm", Scene, build_messages(store, character, hex_, task, None))
 
 
 async def dm_round(
@@ -751,7 +764,9 @@ async def dm_round(
     hex_: list[int] | None,
     task: str,
 ) -> RoundLine:
-    return await llm.generate_json("dm", RoundLine, build_messages(store, character, hex_, task, None))
+    _optional(llm, "round")
+    with budget(BUDGETS["round"]):
+        return await llm.generate_json("dm", RoundLine, build_messages(store, character, hex_, task, None))
 
 
 async def dm_aftermath(
@@ -763,9 +778,8 @@ async def dm_aftermath(
     companions: list[dict[str, Any]] | None = None,
 ) -> Aftermath:
     schema = PartyAftermath if companions else Aftermath
-    return await llm.generate_json(
-        "dm", schema, build_messages(store, character, hex_, task, companions)
-    )
+    with budget(BUDGETS["aftermath"]):
+        return await llm.generate_json("dm", schema, build_messages(store, character, hex_, task, companions))
 
 
 async def maybe_summarize(llm: LLMService, store: WorldStore) -> bool:
@@ -799,22 +813,24 @@ async def maybe_summarize(llm: LLMService, store: WorldStore) -> bool:
         },
     ]
     role = side_role(llm)  # with two machines the world model keeps the journal, freeing the DM
-    result = await llm.generate_json(role, StorySummary, messages, temperature=0.3)
+    with background(), budget(BUDGETS["journal"]):
+        result = await llm.generate_json(role, StorySummary, messages, temperature=0.3)
     text = "\n".join(x for x in ((summary.get("text") or "").strip(), result.summary.strip()) if x)
     if len(text) > NOTES_LIMIT:
-        condensed = await llm.generate_json(
-            role,
-            StorySummary,
-            [
-                {"role": "system", "content": system},
-                {
-                    "role": "user",
-                    "content": f"JOURNAL:\n{text}\n\nTASK: Condense the journal into one summary of the story so "
-                    "far. Keep names, promises, debts, enemies, clues and unfinished business. Under 250 words.",
-                },
-            ],
-            temperature=0.3,
-        )
+        with background():
+            condensed = await llm.generate_json(
+                role,
+                StorySummary,
+                [
+                    {"role": "system", "content": system},
+                    {
+                        "role": "user",
+                        "content": f"JOURNAL:\n{text}\n\nTASK: Condense the journal into one summary of the story so "
+                        "far. Keep names, promises, debts, enemies, clues and unfinished business. Under 250 words.",
+                    },
+                ],
+                temperature=0.3,
+            )
         text = condensed.summary.strip()
     store.set_meta("summary", {"text": text, "upto_id": fold[-1]["id"]})
     return True
@@ -828,6 +844,6 @@ async def dm_camp(
     task: str,
     companions: list[dict[str, Any]],
 ) -> CampScene:
-    return await llm.generate_json(
-        "dm", CampScene, build_messages(store, character, hex_, task, companions)
-    )
+    _optional(llm, "camp")
+    with budget(BUDGETS["camp"]):
+        return await llm.generate_json("dm", CampScene, build_messages(store, character, hex_, task, companions))
