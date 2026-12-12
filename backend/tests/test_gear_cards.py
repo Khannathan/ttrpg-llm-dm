@@ -74,7 +74,8 @@ def test_passives_work_in_a_fight():
     b = eng.start_battle(random.Random(1), [h], [{"name": "Rat", "threat": "minion", "count": 1}])
     me = eng.get(b, "pc")
     assert me["ward"] >= 7 or any(e["type"] == "hit" for e in b["log"])
-    assert me["statuses"].get("might") == 2 and me["guard"] == 4 and len(me["hand"]) == eng.HAND_SIZE + 1
+    brawn = round(h["stats"]["brawn"] * h["max_hp"])  # Strength's Guard at the start (cards.abilities)
+    assert me["statuses"].get("might") == 2 and me["guard"] == 4 + brawn and len(me["hand"]) == eng.HAND_SIZE + 1
     assert any(e["type"] == "passive" for e in b["log"])
 
 

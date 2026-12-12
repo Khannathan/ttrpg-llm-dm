@@ -109,7 +109,7 @@ def test_danger_sets_the_band_and_the_count():
     bands = grind.spot_bands(1, 20, 4, [5, 6, 7, 5])
     assert bands[0][0] == 1 and bands[-1][1] == 20
     assert all(b[0] <= a[1] + 1 for a, b in zip(bands, bands[1:]))  # no gaps between neighbours
-    assert grind.recommended_cp(1) == 99
+    assert grind.recommended_cp(1) == grind.REF_CP[0]
     assert grind.recommended_cp(lv.first_level(20)) == grind.REF_CP[-1]
     assert grind.recommended_cp(3) > grind.recommended_cp(1)
 

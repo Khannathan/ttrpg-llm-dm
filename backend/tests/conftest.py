@@ -20,11 +20,13 @@ def isolated_data_dir(tmp_path, monkeypatch):
 def adventure_scope():
     """Tests that read the world straight from its store set ADVENTURE to the hero they
     play (as the server does per request); this puts it back afterwards."""
-    from app.storage.world_store import ADVENTURE
+    from app.storage.world_store import ADVENTURE, HERO
 
     token = ADVENTURE.set("")
+    hero = HERO.set("")
     yield
     ADVENTURE.reset(token)
+    HERO.reset(hero)
 
 
 def as_hero(hero_id: str) -> None:

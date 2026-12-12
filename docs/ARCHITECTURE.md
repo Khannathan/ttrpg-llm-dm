@@ -495,6 +495,23 @@ of the calls inside it when the model isn't thinking (`dm.BUDGETS`: a turn 1000,
 for the DM (`LMStudioService.crowded`), and the game's own line stands in.
 `POST /api/llm/bench` (host) times 1, 2 and 4 narrations at once and recommends one.
 
+## Card-native abilities
+
+`app/play/cards/abilities.py` puts the D&D layer on the cards. Every card carries the
+ability it answers to (`card["ability"]`): weapon blows STR or DEX by the weapon (a caster's
+or support's weapon uses their key ability if higher), Guard cards CON, healing and Ward
+WIS, draw and foe-weakening cards INT, cards that lift or command allies CHA, and a class's
+own blows and spells its key ability. `decks.given` builds cards with no flat modifier and
+`abilities.apply` scales each by its ability: +6% a point, uncapped (a blow at least +1 a
+point; Guard, healing and Ward a third as fast; cards that reach many half as fast; nested
+effects such as rites too). Fight stats ride on each fighter as `stats`
+(`abilities.stats`): **armor** (1% off every blow per AC over 14, at most 20%), Brawn (STR:
+opening Guard), Evasion (DEX: dodge), Insight (INT: opening hand from +6), Resolve (WIS:
+healing received), Presence (CHA: companions and allies hit harder), and **saves**, which
+give a chance to shake off a foe's status (`engine._afflict`, 4% a point, at most 40%; the
+foe's intent shows it as `resist`). Foes answer a party's armour and Evasion in part
+(`abilities.foe_match`). The hero sheet shows all of it (`in_fights`).
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each

@@ -113,6 +113,40 @@ function CharacterSheet({ worldId, id }: { worldId: string; id: string }) {
           ))}
         </div>
 
+        {!!pc.in_fights?.length && (
+          <section className="in-fights">
+            <h3>Abilities in a fight</h3>
+            <table className="in-fights-table">
+              <thead>
+                <tr>
+                  <th>Ability</th>
+                  <th>Strengthens</th>
+                  <th>Fight stat</th>
+                  <th>Resists statuses</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pc.in_fights.map((r) => (
+                  <tr key={r.ability}>
+                    <td>
+                      {r.label} <span className="num muted">{signed(r.mod)}</span>
+                    </td>
+                    <td>
+                      {r.cards} <span className="num">{r.card_bonus >= 0 ? `+${r.card_bonus}` : r.card_bonus}%</span>
+                    </td>
+                    <td>{r.stat}</td>
+                    <td className="num">{r.resist}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="muted small">
+              Each point of an ability makes its cards 6% stronger (a blow at least 1 more). Armor over 14 takes 1% off every blow, up to
+              20%. Saving throws give a chance to shake off a foe's status; the foe's intent shows yours.
+            </p>
+          </section>
+        )}
+
         <div className="sheet-cols">
           <section>
             <h3>Saving throws</h3>

@@ -857,7 +857,9 @@ def _with_gear_notes(character: dict[str, Any] | None) -> dict[str, Any] | None:
         if item.get("kind") in feats.OPTIONS:
             extra["feats"] = [{"name": f["name"], "text": f["text"]} for f in feats.of_item(item, level)]
         inv.append({**item, **extra} if extra else item)
-    return {**character, "inventory": inv}
+    from app.play.cards import abilities as cab
+
+    return {**character, "inventory": inv, "in_fights": cab.describe(character) if character.get("abilities") else []}
 
 
 def equip(store: WorldStore, item_id: str, on: bool, slot: str | None = None) -> dict[str, Any]:

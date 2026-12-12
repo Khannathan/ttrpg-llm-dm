@@ -275,6 +275,11 @@ function Tile({
       {f.side === "foe" && !down && f.intent_text && (
         <span className={`cb-intent in-${f.intent?.kind ?? "other"}`} title="What it will do when the foes move">
           {f.intent_text}
+          {f.resist && f.resist.chance > 0 && (
+            <span className="cb-resist" title={`Your ${f.resist.save} save: ${f.resist.chance}% to shake it off`}>
+              {" "}({f.resist.chance}% to resist)
+            </span>
+          )}
         </span>
       )}
       {f.side === "foe" && !down && !!f.traits?.length && (

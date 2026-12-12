@@ -885,8 +885,20 @@ export interface CompanionInfo {
   bonds?: Record<string, number>;
 }
 
+/** What one ability does in a card fight (cards.abilities.describe). */
+export interface InFight {
+  ability: string;
+  label: string;
+  mod: number;
+  cards: string;
+  card_bonus: number;
+  stat: string;
+  resist: number;
+}
+
 export interface Character {
   id: string;
+  in_fights?: InFight[];
   /** Sent with the sheet and companion lists: see PlayState.card_power. */
   card_power?: number | null;
   owner: string;
@@ -1102,6 +1114,8 @@ export interface CardFighter {
   threat?: string;
   intent?: CardIntent | null;
   intent_text?: string;
+  /** The viewing hero's chance to shake off the status the foe's next move puts on them. */
+  resist?: { status: string; save: string; chance: number } | null;
   shaken?: boolean;
   traits?: { id: string; name: string; text: string }[];
   art?: string[] | null;

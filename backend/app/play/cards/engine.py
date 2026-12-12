@@ -24,6 +24,7 @@ import uuid
 from typing import Any
 
 from app.play import tactics as tac
+from app.play.cards import abilities as cab
 from app.play.cards import blocks as blk
 from app.play.cards import catalog as cat
 from app.play.cards import foes as foe_
@@ -69,6 +70,7 @@ def hero(
     passives: list[dict[str, Any]] | None = None,
     gimmick: str | None = None,
     growth: dict[str, Any] | None = None,
+    stats: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A party fighter: a player's hero or a companion (``controlled="ai"``). ``passives``
     come from their cape, ring, amulet and unique gear (see ``cards.gear``); ``gimmick``
@@ -111,6 +113,7 @@ def hero(
         "order": "free",  # companions: free / focus / hold
         "focus_id": None,
         "out": "",
+        "stats": copy.deepcopy(stats or {}),  # armour, saves and ability stats (cards.abilities)
     }
 
 
@@ -167,6 +170,7 @@ def start_battle(
         level = max(1, int(foe_level))
         if foe_hp:
             damage_scale = foe_hp / foe_.BASE_HERO_HP
+    damage_scale *= cab.foe_match(party)  # foes come ready for the party's armour and footwork
     foes = [
         foe_.build(spec, f"e{i + 1}", level, damage_scale, difficulty, rng, extra)
         for i, spec in enumerate(specs)
@@ -330,6 +334,10 @@ def _start_turn(battle: dict[str, Any], h: dict[str, Any], rng: random.Random) -
         + st.part_total(h["statuses"], "more_cards", defs)
     )
     if battle["round"] == 1:
+        size += int((h.get("stats") or {}).get("insight", 0))
+        brawn = round(float((h.get("stats") or {}).get("brawn", 0)) * h["max_hp"])
+        if brawn:  # Strength: the first blows land on a braced hero
+            h["guard"] += brawn
         for p in h.get("passives") or []:
             if p["kind"] == "guard_first":
                 h["guard"] += p["n"]
@@ -639,8 +647,7 @@ def _act(
                 break
             _hit(battle, f, target, move["amount"], attack=True, label=f["attack_name"])
         tr.attack_bonus(f)
-        if move.get("status") and alive(target):
-            st.add(target["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
+        if move.get("status") and alive(target) and _afflict(battle, f, target, move["status"], int(move.get("stacks", 1))):
             _log(
                 battle,
                 "status",
@@ -651,7 +658,7 @@ def _act(
         return
     if kind == "afflict":
         for h in targets if move.get("area") else [target]:
-            st.add(h["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
+            _afflict(battle, f, h, move["status"], int(move.get("stacks", 1)))
         _log(
             battle,
             "afflict",
@@ -665,7 +672,7 @@ def _act(
         for _ in range(int(move.get("n", 1))):
             target["discard"].append(cat.junk(move["card"], int(battle.get("level", 1))))
         if move.get("status"):
-            st.add(target["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
+            _afflict(battle, f, target, move["status"], int(move.get("stacks", 1)))
         _log(
             battle,
             "junk",
@@ -705,6 +712,15 @@ def _hit(
         if g:
             amount = g.boost(battle, src, "damage", amount, src.get("_playing"), tgt)
         amount = st.attack_damage(amount, src["statuses"], tgt["statuses"], _defs(battle))
+        if src["side"] == "party" and src.get("controlled") == "ai":  # a leader's Presence
+            amount = round(amount * (1 + _presence(battle)))
+        if src["side"] == "foe" and tgt["side"] == "party":
+            ts = tgt.get("stats") or {}
+            if ts.get("evasion") and cab.luck(battle, "evade") < float(ts["evasion"]):
+                _log(battle, "evade", actor=src["name"], target=tgt["name"])
+                return 0
+            if ts.get("armor"):
+                amount = max(1, round(amount * (1 - float(ts["armor"]))))
     tg = gm.of_fighter(tgt) if tgt["side"] == "party" else None
     if tg and src["side"] == "foe":
         amount = tg.incoming(battle, tgt, src, amount)
@@ -756,6 +772,22 @@ def _hit(
     if attack and src["side"] == "party" and tgt["side"] == "foe" and battle["status"] == "active":
         tr.struck(_this, battle, src, tgt)
     return rest
+
+
+def _presence(battle: dict[str, Any]) -> float:
+    """The best Presence among the players' heroes: how much harder their allies hit."""
+    return max((float((h.get("stats") or {}).get("presence", 0)) for h in player_heroes(battle) if alive(h)), default=0.0)
+
+
+def _afflict(battle: dict[str, Any], src: dict[str, Any], tgt: dict[str, Any], status: str, stacks: int) -> bool:
+    """A foe's status on a hero: their matching save may shake it off. True if it stuck."""
+    defs = _defs(battle)
+    chance = cab.resist_chance(tgt, status, defs) if tgt["side"] == "party" else 0.0
+    if chance and cab.luck(battle, "resist") < chance:
+        _log(battle, "resist", actor=src["name"], target=tgt["name"], status=status,
+             save=cab.save_for(status, defs))  # fmt: skip
+        return False
+    return st.add(tgt["statuses"], status, stacks, defs)
 
 
 def _defs(battle: dict[str, Any]) -> st.Defs:
@@ -1173,7 +1205,8 @@ def _resolve(
                 _log(battle, "ward", actor=h["name"], target=f["name"], amount=amount)
         elif do == "heal":
             for f in aimed if card["target"] in ("self", "ally", "all_allies") else [h]:
-                healed = min(_scaled(battle, h, e, main), f["max_hp"] - f["hp"])
+                more = 1 + float((f.get("stats") or {}).get("resolve", 0))
+                healed = min(round(_scaled(battle, h, e, main) * more), f["max_hp"] - f["hp"])
                 f["hp"] += healed
                 _log(battle, "heal", actor=h["name"], target=f["name"], amount=healed)
         elif do == "status":
@@ -1472,10 +1505,17 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
         }
         v["statuses"] = st.describe(f["statuses"], _defs(battle))
         if f["side"] == "foe":
+            i = f.get("intent") or {}
+            me = next((x for x in battle["fighters"] if x["id"] == hero_id), None)
+            resist = None
+            if me and i.get("status"):
+                resist = {"status": i["status"], "save": cab.save_for(i["status"], _defs(battle)),
+                          "chance": round(cab.resist_chance(me, i["status"], _defs(battle)) * 100)}  # fmt: skip
             v.update(
                 threat=f["threat"],
                 intent=f.get("intent"),
                 intent_text=describe_intent(f, battle),
+                resist=resist,
                 shaken=bool(f.get("shaken")),
                 traits=tr.describe(f),
             )
