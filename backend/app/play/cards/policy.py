@@ -182,11 +182,12 @@ def _score(
         score += g.score(battle, h, card)
     if (
         card.get("spend")
+        and int(card["spend"]["tier"]) >= 3  # Focus fills every fight; limited uses don't
         and eng.can_pay(h, card)
         and not _hard_fight(battle)
         and h["hp"] > h["max_hp"] * 0.4
     ):
-        score *= 0.55  # keep slots and pool points for the hard fights
+        score *= 0.55  # keep limited uses for the hard fights
     return score / cost, target
 
 

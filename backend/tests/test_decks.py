@@ -15,6 +15,7 @@ from tests.test_play import game  # noqa: F401  (fixture)
 
 def test_moving_a_sheet_to_the_card_scale_keeps_its_share_of_health():
     sheet = hero("martial", 3)
+    set_hp_scale(sheet, 1)  # an old sheet on the hit-die scale
     sheet["hp"] = sheet["max_hp"] // 2
     share = sheet["hp"] / sheet["max_hp"]
     assert set_hp_scale(sheet, CARD_HP_SCALE)
@@ -39,8 +40,8 @@ def test_the_fallen_stay_fallen_and_the_living_keep_at_least_one_hp():
 
 
 def test_level_up_gains_count_on_the_card_scale():
-    a, b = hero("martial", 1), hero("martial", 1)
-    decks.convert(b)
+    a, b = hero("martial", 1), hero("martial", 1)  # b is made on the card scale
+    set_hp_scale(a, 1)
     for s in (a, b):
         s["xp"] = lvl.XP_TABLE[1]
     klass = {"data": {"abilities": []}}

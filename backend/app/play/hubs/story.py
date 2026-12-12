@@ -8,7 +8,6 @@ import asyncio
 from typing import Any
 from app.llm.structured import LLMService
 from app.play import clock as clk
-from app.play import companion as comp
 from app.play import quests as qst
 from app.play import renown as ren
 from app.play import reputation as rep_
@@ -17,6 +16,7 @@ from app.play import parties as pty
 from app.play import relics as rel
 from app.play import pets as pet_
 from app.play import board as brd
+from app.play import track as trk
 from app.play.cards import fight as cfight
 from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
 from app.play.cards import statuses as cst
@@ -59,7 +59,7 @@ async def start(
         _core._save_character(store, character)
     store.clear_messages()
     store.set_meta("summary", None)
-    store.set_meta("quests", [])
+    store.save_quests([])
     start_meta = store.get_meta("start") or {}
     if start_meta.get("hex"):
         store.set_meta("party", {"hex": start_meta["hex"]})
@@ -138,10 +138,22 @@ def _apply_turn(
             "hero": roller["id"],
             "name": roller["name"],
         }
+        from app.play import challenge as chl
+
+        play["pending_check"]["stake"] = chl.stake(check_label(skill), roller)  # what failing costs
+        play["pending_check"]["target"] = chl.target(turn.check.dc)
         data["check"] = play["pending_check"]
     store.add_message("dm", turn.narration, data, play["turn"])
     _meet(store, play, character, turn.new_people)
-    _core.discover(store, [], turn.narration, play["turn"])
+    found = _core.discover(store, [], turn.narration, play["turn"])
+    trk.add(store, character, "lore", len(found or []), play["turn"])
+    if found:
+        from app.play.hubs import companions as _cmp
+
+        _cmp.deed(store, play, "lore", f"you learn of {found[0]}")
+    xp = trk.scene(play, character)
+    if xp:
+        store.add_message("quest", f"Story streak: {play['story_streak']} scenes in a row. +{xp} XP.", {"streak": play["story_streak"], "xp": xp}, play["turn"])
     play["suggestions"] = suggest(store, character, turn.suggestions)
     _fights._take_items(store, play, character, turn.items_found, "found")
     _react(store, play, getattr(turn, "companions", None))
@@ -224,7 +236,8 @@ def _meet(
     """People the DM named for the first time join the codex."""
     if people:
         where = (character.get("location") or {}).get("settlement_id")
-        qst.meet_people(store, people, where, play["turn"])
+        met = qst.meet_people(store, people, where, play["turn"])
+        trk.add(store, character, "people", len(met or []), play["turn"])
 
 
 def _quest_progress(
@@ -280,7 +293,7 @@ def _reputation(
     warmer view is a good deed: a little renown in the region (``play.renown``)."""
     if not changes:
         return
-    good = 0
+    good = bad = 0
     day = int((store.get_meta("clock") or {}).get("day", 1))
     for moved in rep_.apply_changes(store, changes, day):
         if not moved["change"]:
@@ -294,13 +307,20 @@ def _reputation(
         store.add_message("reputation", text, moved, play["turn"])
         store.log_event("reputation", moved)
         good += warmer
+        bad = bad + (not warmer)
+    from app.play.hubs import companions as _cmp
+
+    if good:
+        _cmp.deed(store, play, "kindness", "a good word earned")
+    if bad:
+        _cmp.deed(store, play, "cruelty", "someone thinks less of you")
     if good and character is not None and ren.award(store, character, ren.GOOD_WORD * good, "good word spreads", play["turn"]):
         _core._save_character(store, character)
 
 
 def _react(store: WorldStore, play: dict[str, Any], reactions: Any) -> None:
-    """Companions speak and their approval moves; they may warn the player, leave, or fall out
-    with each other."""
+    """Companions speak in the DM's scene. Their approval moves only by deeds the game
+    records (``play/approval.py``, ``hubs/companions.deed``), not by the DM's numbers."""
     party = _core._party(store, play)
     if not reactions or not party:
         return
@@ -315,69 +335,10 @@ def _react(store: WorldStore, play: dict[str, Any], reactions: Any) -> None:
             free = next((c["id"] for c in party if c["id"] not in paired), None)
             if free:
                 paired[free] = r
-    gone: set[str] = set()
     for c in party:
         reaction = paired.get(c["id"])
-        if reaction is None:
-            continue
-        if reaction.says.strip():
-            store.add_message(
-                "companion",
-                reaction.says.strip(),
-                {"name": c["name"], "id": c["id"]},
-                play["turn"],
-            )
-        change = comp.apply_reaction(c, reaction)
-        if change["delta"]:
-            store.log_event(
-                "approval",
-                {"companion": c["id"], "delta": change["delta"], "approval": c["companion"]["approval"]},
-            )
-        if change["leave"]:
-            gone.add(c["id"])
-            store.add_message(
-                "companion_left",
-                f"{c['name']} has had enough and leaves the party.",
-                {"id": c["id"]},
-                play["turn"],
-            )
-        elif change["warn"]:
-            store.add_message(
-                "companion_warn",
-                f"{c['name']} is unhappy with how things are going. Keep crossing them and they'll leave.",
-                {"id": c["id"]},
-                play["turn"],
-            )
-        other = next((o for o in party if o["id"] != c["id"]), None)
-        if other and reaction.toward_other and other["id"] not in gone and c["id"] not in gone:
-            fell = comp.apply_bond(c, other, reaction.toward_other)
-            if fell["split"]:
-                # The one who likes the player less is the one who goes.
-                leaver = min((c, other), key=lambda x: x["companion"]["approval"])
-                leaver["companion"]["status"] = "left"
-                gone.add(leaver["id"])
-                store.add_message(
-                    "companion_left",
-                    f"{leaver['name']} won't travel another day beside "
-                    f"{(other if leaver is c else c)['name']}, and leaves the party.",
-                    {"id": leaver["id"]},
-                    play["turn"],
-                )
-            elif fell["clash"]:
-                store.add_message(
-                    "companion_warn",
-                    f"{c['name']} and {other['name']} are at each other's throats. {c['name']} wants you to choose: "
-                    f"part ways with {other['name']}, or expect one of them to walk.",
-                    {"id": c["id"], "other": other["id"]},
-                    play["turn"],
-                )
-    for c in party:
-        if c["id"] in gone:
-            c["companion"]["status"] = "left"
-            qst.drop_personal(store, c["id"], play["turn"])
-        _core._save_character(store, c)
-    if gone:
-        play["companions"] = [x for x in play.get("companions", []) if x not in gone]
+        if reaction is not None and reaction.says.strip():
+            store.add_message("companion", reaction.says.strip(), {"name": c["name"], "id": c["id"]}, play["turn"])
 
 
 # Journal notes being written right now, one per adventure, so a quick second turn doesn't
@@ -448,6 +409,8 @@ async def act(
     play, character = _core._require(store)
     if play["mode"] == "combat":
         raise _core.PlayError(_core.fight_busy(play))
+    if play.get("challenge"):
+        raise _core.PlayError("Finish the challenge first: play your cards or pass the round")
     await _ensure_powers(llm, store, play, character)
     await ppl.ensure(llm, store, (character.get("location") or {}).get("settlement_id"))
     text = text.strip()
@@ -487,50 +450,86 @@ async def act(
     return await _fights._finish(llm, store, play, character)
 
 
+def _check_bonus(roller: dict[str, Any], skill: str) -> int:
+    return (
+        check_modifier(roller, skill) + cst.check_bonus(roller) + rel.bonus(roller, "check")
+        + pet_.check_bonus(roller, skill)
+    )
+
+
 async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """Take on the DM's check: a skill challenge played with the roller's own deck
+    (``play.challenge``). Starting it calls no model; the DM narrates when it ends."""
     play, character = _core._require(store)
     check = play.get("pending_check")
+    if play.get("challenge"):
+        return _core.view(store)
     if not check:
-        raise _core.PlayError("There's no check to roll")
-    roller = store.get_character(check.get("hero") or "") or character
-    mod = (
-        check_modifier(roller, check["skill"]) + cst.check_bonus(roller) + rel.bonus(roller, "check")
-        + pet_.check_bonus(roller, check["skill"])
-    )
-    roll = dice.d20(
-        mod,
-        advantage=check["mode"] == "advantage",
-        disadvantage=check["mode"] == "disadvantage",
-    )
-    natural = roll.total - mod
-    success = roll.total >= check["dc"]
-    mode = f" with {check['mode']}" if check["mode"] != "normal" else ""
-    verdict = "Success" if success else "Failure"
+        raise _core.PlayError("There's no check to take on")
+    from app.play import challenge as chl
+    from app.play.cards import decks as cdecks
+
+    roller = character if check.get("hero") in (None, "", character["id"]) else (store.get_character(check["hero"]) or character)
+    deck = cdecks.build_deck(roller)
+    seed = dice.rng.randrange(1 << 30)
+    play["challenge"] = chl.start(check, roller, deck, _check_bonus(roller, check["skill"]), seed)
+    store.set_meta("play", play)
+    return _core.view(store)
+
+
+async def play_challenge(llm: LLMService, dice: Dice, store: WorldStore, uids: list[str]) -> dict[str, Any]:
+    """Play a round of the skill challenge; when it ends, pay out or charge the stake, and
+    the DM narrates the outcome."""
+    from app.play import challenge as chl
+
+    play, character = _core._require(store)
+    ch = play.get("challenge")
+    if not ch:
+        raise _core.PlayError("There's no challenge under way")
+    try:
+        chl.play_round(ch, uids)
+    except chl.ChallengeError as e:
+        raise _core.PlayError(str(e)) from e
+    if not ch["done"]:
+        store.set_meta("play", play)
+        return _core.view(store)
+    play["challenge"] = None
+    check = play.get("pending_check") or {}
+    roller = character if ch["hero"] == character["id"] else (store.get_character(ch["hero"]) or character)
+    success = bool(ch["success"])
+    mode = f" with {ch['mode']}" if ch["mode"] != "normal" else ""
     whose = f"{roller['name']}'s " if roller["id"] != character["id"] or _core._fellows(store, character) else ""
-    text = f"{whose}{check['label']} check{mode} (DC {check['dc']}) to {check['reason']}: {roll.detail}. {verdict}."
+    if success:
+        gain = chl.xp(ch)
+        roller["xp"] = int(roller.get("xp", 0)) + rel.boosted(roller, "xp", gain)
+        paid = f" +{gain} XP"
+        sx = chl.skill_xp(ch)
+        if sx:
+            roller.setdefault("skill_xp", {})[sx[0]] = float(roller.get("skill_xp", {}).get(sx[0], 0)) + sx[1]
+            paid += f", +{sx[1]} {sx[0].capitalize()} XP"
+    else:
+        cost = ch["stake"]
+        if cost["kind"] == "hp":
+            roller["hp"] = max(1, int(roller["hp"]) - int(cost["amount"]))
+        elif cost["kind"] == "gold":
+            roller["gold"] = max(0, int(roller.get("gold", 0)) - int(cost["amount"]))
+        else:
+            play["short_rests"] = int(play.get("short_rests", 0)) + 1
+        paid = f" It costs {cost['text']}."
+    from app.play.hubs import delve as _delve
+
+    _delve.after_check(store, play, character, success)
+    _core._save_character(store, roller)
+    verdict = "Success" if success else "Failure"
+    text = (f"{whose}{ch['label']} challenge{mode} (DC {ch['dc']}) to {ch['reason']}: {ch['score']} of {ch['target']} "
+            f"in {ch['round']} round{'s' if ch['round'] > 1 else ''}. {verdict}.{paid}")  # fmt: skip
     play["turn"] += 1
-    store.add_message(
-        "roll",
-        text,
-        {
-            "roll": roll.to_dict(),
-            "check": check,
-            "success": success,
-            "natural": natural,
-        },
-        play["turn"],
-    )
-    store.log_event("check", {"check": check, "total": roll.total, "success": success})
-    flavour = (
-        " (a natural 20!)"
-        if natural == 20
-        else " (a natural 1)"
-        if natural == 1
-        else ""
-    )
+    store.add_message("roll", text, {"challenge": chl.view(ch), "check": check, "success": success}, play["turn"])
+    store.log_event("check", {"check": check, "score": ch["score"], "target": ch["target"], "success": success})
     task = (
-        f"{roller['name'] if whose else 'The player'} attempted to {check['reason']} and rolled {check['label']}: {roll.total} against DC {check['dc']}"
-        f"{flavour}. The attempt is a {'SUCCESS' if success else 'FAILURE'}. Narrate exactly that outcome. "
+        f"{roller['name'] if whose else 'The player'} attempted to {ch['reason']} ({ch['label']}, DC {ch['dc']}). "
+        f"The attempt is a {'SUCCESS' if success else 'FAILURE'}"
+        f"{'' if success else ' and costs ' + ch['stake']['text']}. Narrate exactly that outcome. "
         "Do not ask for another check now."
     )
     turn = await dm_turn(

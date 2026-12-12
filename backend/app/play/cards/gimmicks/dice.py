@@ -10,8 +10,8 @@ from app.play.cards.gimmicks._common import maker, p
 from app.play.cards.recipes import S, dmg, draw, grd
 
 DICE = 3
-EXPECTED_DIE = 4.0  # the highest die left, on average, when a Fate card spends it
-EXPECTED_TOTAL = 8.0
+EXPECTED_DIE = 3.4  # the highest die left, on average, when a Fate card spends it
+EXPECTED_TOTAL = 7.0
 
 
 def _take(h: dict[str, Any]) -> int:

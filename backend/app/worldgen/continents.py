@@ -32,6 +32,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.llm.gate import background
 from app.llm.structured import job as llm_job
 from app.llm.structured import two_machines
 from app.storage.world_store import WorldStore
@@ -583,7 +584,8 @@ class ContinentWorker:
         while True:
             await asyncio.sleep(TICK_S)
             try:
-                await self.tick()
+                with background():  # live play goes first
+                    await self.tick()
             except Exception:
                 log.exception("Building a continent failed")
 

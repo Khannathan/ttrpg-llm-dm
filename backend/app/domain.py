@@ -32,9 +32,10 @@ class Alignment(str, Enum):
 
 
 class Ruleset(str, Enum):
-    FIVE_E = "5e_like"  # d20, six abilities, proficiency, AC, spell slots
-    HOMEBREW = "homebrew"  # d20, fewer numbers, simple resources
-    NARRATIVE = "narrative"  # story first, light dice for big moments
+    """One base ruleset: six abilities, levels and checks, played on cards (the old simplified
+    and story-first rulesets are gone; add-on rulesets sit on top of this one)."""
+
+    FIVE_E = "5e_like"
 
 
 def clamp(lo: int, hi: int):

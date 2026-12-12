@@ -19,13 +19,13 @@ def _store(client, wid):
 def _set(store, entity_id, affinity):
     """Set how someone sees the player; a town's rulers feel the same (a town's standing is
     pulled toward its rulers')."""
-    book = store.get_meta("reputation") or {}
+    book = store.standings() or {}
     book[entity_id] = {"affinity": affinity, "notoriety": 20, "history": []}
     ent = store.get_entity(entity_id)
     ruler = ent and ent["kind"] == "settlement" and ent["data"].get("ruling_faction_id")
     if ruler:
         book[ruler] = {"affinity": affinity, "notoriety": 20, "history": []}
-    store.set_meta("reputation", book)
+    store.save_standings(book)
 
 
 def _start(client, wid, pc):
@@ -184,7 +184,7 @@ def test_disliked_givers_offer_no_quests(game):
                    objectives=["Find eggs"], size="small")
     result = qst.offer(store, o, level=1, turn=1)
     assert result is None
-    assert not [q for q in (store.get_meta("quests") or []) if q.get("status") == "offered"]
+    assert not [q for q in (store.list_quests() or []) if q.get("status") == "offered"]
 
 
 def test_friends_see_the_back_room(game):

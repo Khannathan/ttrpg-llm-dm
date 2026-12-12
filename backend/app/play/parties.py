@@ -20,7 +20,6 @@ from typing import Any
 from app.play.cards.decks import power_of
 from app.storage.world_store import HERO, WorldStore
 
-PARTIES = "parties"  # party id (= leader's hero id = the adventure) -> party
 INVITES = "party_invites"  # invited hero id -> {party, from, at}
 MAX_SIZE = 4  # players' heroes and companions together
 INVITE_TTL_S = 600
@@ -34,7 +33,7 @@ class PartyError(ValueError):
 
 
 def _all(store: WorldStore) -> dict[str, dict[str, Any]]:
-    return dict(store.get_world_meta(PARTIES) or {})
+    return store.list_parties()
 
 
 def party_of(store: WorldStore, hero_id: str) -> dict[str, Any] | None:
@@ -174,7 +173,7 @@ def everyone(store: WorldStore, online: set[str], host_id: str) -> list[dict[str
 
 
 def _save(store: WorldStore, parties: dict[str, Any]) -> None:
-    store.set_world_meta(PARTIES, parties)
+    store.save_parties(parties)
 
 
 def _not_fighting(store: WorldStore, adventure: str, who: str) -> None:

@@ -1,7 +1,7 @@
 // The world map: SVG hexes with pan (drag/arrow keys), zoom (wheel/buttons/+ -),
 // click-to-inspect, fog of war, region borders, coastlines, roads and places.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Hex, PartyHero, WorldMap } from "../api";
+import type { Hex, Journey, PartyHero, WorldMap } from "../api";
 import { HEX_H, HEX_SIZE, HEX_W, hexCenter, hexCorners, hexPoints, key, mapPixelSize, neighborAcrossEdge } from "../hex";
 
 export const TERRAIN_COLORS: Record<string, string> = {
@@ -537,6 +537,18 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus, others,
               </g>
             );
           })}
+          {(map.raids ?? []).map((r) => {
+            const [cx, cy] = hexCenter(...r.hex);
+            return (
+              <g key={`raid-${r.town_id}`} className="raid-mark">
+                <title>{`${r.by} will raid ${r.name} on day ${r.due}. Any hero there can stand against it.`}</title>
+                <polygon points={hexPoints(r.hex[0], r.hex[1], HEX_SIZE - 3)} fill="none" stroke="#c0504d" strokeWidth={2.5} strokeDasharray="5 3" />
+                <text x={cx + HEX_SIZE * 0.42} y={cy - HEX_SIZE * 0.42} textAnchor="middle" dominantBaseline="central" fontSize={HEX_SIZE * 0.5} fill="#e06a5f" fontWeight={700}>
+                  !
+                </text>
+              </g>
+            );
+          })}
           {selected && (
             <polygon points={hexPoints(selected[0], selected[1], HEX_SIZE - 1.5)} fill="none" stroke="#c9a646" strokeWidth={3} />
           )}
@@ -554,6 +566,7 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus, others,
               </g>
             );
           })}
+          {map.journey && <JourneyMark journey={map.journey} />}
           {map.party && (
             <g pointerEvents="none">
               <circle className="party-ring" cx={hexCenter(...map.party.hex)[0]} cy={hexCenter(...map.party.hex)[1]} r={HEX_SIZE * 0.9} />
@@ -571,5 +584,34 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus, others,
         )}
       </div>
     </div>
+  );
+}
+
+
+/** The party on the road: a token that moves along the journey's path in real time. */
+function JourneyMark({ journey }: { journey: Journey }) {
+  const [start] = useState(() => Date.now());
+  const [now, setNow] = useState(start);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(t);
+  }, []);
+  const total = journey.left / Math.max(0.001, 1 - journey.progress);
+  const done = journey.progress >= 1 ? 1 : Math.min(1, journey.progress + (now - start) / 1000 / Math.max(0.1, total));
+  const steps = journey.path.length - 1;
+  const at = done * steps;
+  const i = Math.min(steps, Math.floor(at));
+  const [ax, ay] = hexCenter(...journey.path[i]);
+  const [bx, by] = hexCenter(...journey.path[Math.min(steps, i + 1)]);
+  const f = at - i;
+  const x = ax + (bx - ax) * f;
+  const y = ay + (by - ay) * f;
+  const line = journey.path.map((h) => hexCenter(...h).join(",")).join(" ");
+  return (
+    <g pointerEvents="none" className="journey-mark">
+      <title>On the road</title>
+      <polyline points={line} fill="none" stroke="#c9a646" strokeWidth={2} strokeDasharray="4 4" opacity={0.8} />
+      <circle cx={x} cy={y} r={HEX_SIZE * 0.45} fill="#c9a646" stroke="#22302e" strokeWidth={2} />
+    </g>
   );
 }

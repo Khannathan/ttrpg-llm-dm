@@ -65,11 +65,12 @@ export interface WorldSettings {
   race_count: number | null;
   faction_count: number | null;
   content_rating: "family" | "teen" | "mature";
-  ruleset: "5e_like" | "homebrew" | "narrative";
+  ruleset: "5e_like"; // one base ruleset: the D&D layer played on cards
   npcs_per_settlement: number | null;
   notes: string;
   seed: number | null;
   world_pace?: WorldPace;
+  fog_sharing?: FogSharing;
   offscreen_fall?: boolean;
   skills?: "standard" | "generated";
   skill_pace?: number;
@@ -140,6 +141,17 @@ export interface MapFeature {
   hex: [number, number] | null;
 }
 
+/** A journey under way: travel takes real seconds (20 a day on the road). */
+export interface Journey {
+  dest: [number, number];
+  path: [number, number][];
+  days: number;
+  hex: [number, number];
+  progress: number;
+  left: number;
+  trouble: boolean;
+}
+
 export interface WorldMap {
   size: { cols: number; rows: number };
   hexes: Hex[];
@@ -153,6 +165,8 @@ export interface WorldMap {
   quests?: QuestMarker[];
   grind?: GrindMarker[];
   bosses?: BossMarker[];
+  raids?: RaidMarker[];
+  journey?: Journey | null;
 }
 
 /** A great foe's lair on the map (one the party has seen): a region boss or a world boss. */
@@ -345,11 +359,24 @@ export interface Squire {
   can_promote: boolean;
   wage: number;
 }
+/** A region's chronicle track (app/play/track.py). */
+export interface ChronicleRegion {
+  region_id: string;
+  name: string;
+  lore: number;
+  people: number;
+  delves: number;
+  points: number;
+  next: number | null;
+}
+
 export interface RenownView {
   regions: RenownRegion[];
   daily_cap: number;
   max_rank: number;
   squire: Squire | null;
+  chronicle: ChronicleRegion[];
+  streak: number;
   town: string | null;
   hire_cost: number;
   wage: number;
@@ -801,6 +828,7 @@ export interface FineTerms {
 }
 
 export type WorldPace = "still" | "slow" | "normal" | "fast";
+export type FogSharing = "party_guild" | "everyone";
 
 export interface NewsItem {
   day: number;
@@ -809,9 +837,28 @@ export interface NewsItem {
   about: string[];
 }
 
+export interface RaidMarker {
+  town_id: string;
+  name: string;
+  hex: [number, number];
+  due: number;
+  by: string;
+  here?: boolean;
+}
+
+export interface ChronicleEntry {
+  id: number;
+  kind: string;
+  text: string;
+  day: number | null;
+  hex: [number, number] | null;
+  hero_id: string | null;
+}
+
 export interface WorldOverview {
   day: number;
-  settings: { world_pace: WorldPace; offscreen_fall: boolean };
+  settings: { world_pace: WorldPace; offscreen_fall: boolean; fog_sharing?: FogSharing };
+  raids: RaidMarker[];
   news: NewsItem[];
   wars: { a: string; b: string; a_name: string; b_name: string; since: number }[];
   factions: { id: string; name: string; power: number }[];
@@ -840,7 +887,7 @@ export interface Wanted {
 }
 
 export interface CompanionInfo {
-  status: "candidate" | "active" | "left" | "parted";
+  status: "candidate" | "active" | "benched" | "left" | "parted";
   voice: string;
   goal: string;
   likes: string[];
@@ -851,8 +898,20 @@ export interface CompanionInfo {
   bonds?: Record<string, number>;
 }
 
+/** What one ability does in a card fight (cards.abilities.describe). */
+export interface InFight {
+  ability: string;
+  label: string;
+  mod: number;
+  cards: string;
+  card_bonus: number;
+  stat: string;
+  resist: number;
+}
+
 export interface Character {
   id: string;
+  in_fights?: InFight[];
   /** Sent with the sheet and companion lists: see PlayState.card_power. */
   card_power?: number | null;
   owner: string;
@@ -891,6 +950,9 @@ export interface Character {
   location: { settlement_id: string | null; hex: [number, number] | null };
   inventory: Item[];
   companion?: CompanionInfo;
+  /** In play only: deed kinds the companion likes/dislikes, and the bond card they lend. */
+  deeds?: { likes: string[]; dislikes: string[] };
+  bond_card?: "uncommon" | "rare" | null;
   dead?: boolean;
   leveling?: Leveling;
   powers?: Power[];
@@ -910,15 +972,11 @@ export interface Power {
 }
 
 export interface Resources {
-  ruleset: string;
-  slots?: Record<string, number>;
-  slots_max?: Record<string, number>;
-  points?: number;
-  points_max?: number;
+  /** Focus: full at the start of every fight; tier 1-2 abilities spend one per tier. */
+  focus?: { name: string; points: number; max: number };
+  /** Limited uses left (tier 3+ abilities), back when the hero makes camp. */
   uses?: Record<string, number>;
-  /** The class's technique pool (Grit, Ki...): techniques spend one point per tier. */
-  pool?: { name: string; points: number; max: number };
-  fight_used?: string[];
+  uses_max?: Record<string, number>;
 }
 
 export interface Leveling {
@@ -954,6 +1012,14 @@ export interface SubclassOptions {
   subclasses: SubclassForm[];
 }
 
+export interface Knack {
+  id: string;
+  name: string;
+  text: string;
+  picks: number;
+  max: number;
+}
+
 export interface LevelPreview {
   status: Leveling;
   next: {
@@ -966,6 +1032,10 @@ export interface LevelPreview {
     features: { name: string; description: string; source: string }[];
     powers: { name: string; description: string; kind: string }[];
     resources: string;
+    /** What this level brings (every level brings something). */
+    step: { kind: "rank" | "upgrade" | "knack" | "forge"; text: string };
+    /** On a knack level: the knacks to pick from. */
+    knacks: Knack[];
   } | null;
 }
 
@@ -978,6 +1048,55 @@ export interface PendingCheck {
   modifier: number;
   hero?: string;
   name?: string;
+  /** What failing costs (shown before the hero starts) and the score to reach. */
+  stake?: { kind: "hp" | "gold" | "time"; amount: number; text: string };
+  target?: number;
+}
+
+/** A story delve: 3-6 steps at a grind spot, paid out at the end. */
+export interface DelveStep {
+  kind: "check" | "choice" | "fight";
+  state: "ahead" | "open" | "passed" | "failed" | "chose" | "won" | "lost";
+  skill?: string;
+  dc?: number;
+  reason?: string;
+  options?: string[];
+  boss?: boolean;
+  harder?: number;
+}
+
+export interface Delve {
+  spot: string;
+  name: string;
+  region: string;
+  level: number;
+  steps: DelveStep[];
+  at: number;
+  bold: number;
+  cleared: number;
+  over: boolean;
+  current: DelveStep | null;
+}
+
+/** A skill check played with the hero's deck: 3 rounds, draw 4, play up to 2. */
+export interface Challenge {
+  label: string;
+  ability: string;
+  dc: number;
+  reason: string;
+  mode: PendingCheck["mode"];
+  name: string;
+  target: number;
+  score: number;
+  bonus: number;
+  round: number;
+  rounds: number;
+  play: number;
+  extra: number;
+  stake: NonNullable<PendingCheck["stake"]>;
+  hand: { uid: string; name: string; type: string; cost: number; ability: string; points: number }[];
+  log: { round: number; cards: string[]; luck: number; points: number }[];
+  left: number;
 }
 
 export interface PartyHero {
@@ -1014,7 +1133,7 @@ export interface PartyRoster {
   gathering?: Gathering | null;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic" | "pet" | "mount";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "companion_mood" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic" | "pet" | "mount";
 
 export interface PlayMessage {
   id: number;
@@ -1068,6 +1187,8 @@ export interface CardFighter {
   threat?: string;
   intent?: CardIntent | null;
   intent_text?: string;
+  /** The viewing hero's chance to shake off the status the foe's next move puts on them. */
+  resist?: { status: string; save: string; chance: number } | null;
   shaken?: boolean;
   traits?: { id: string; name: string; text: string }[];
   art?: string[] | null;
@@ -1219,6 +1340,8 @@ export interface PlayState {
     turn: number;
     mode: "explore" | "combat";
     pending_check: PendingCheck | null;
+    challenge?: Challenge | null;
+    delve?: Delve | null;
     suggestions: string[];
     difficulty?: Difficulty;
     permadeath?: boolean;
@@ -1230,9 +1353,11 @@ export interface PlayState {
   character: (Character & { class_role?: string }) | null;
   combat: CardFightState | null;
   companions: Character[];
+  benched?: Character[];
   candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: WorldClock;
+  journey?: Journey | null;
   /** Add-on rulesets this world has on (manpower, building...). */
   addons?: string[];
   /** Gold gained or lost per game day, with the breakdown, and rations per travel day. */
@@ -1267,6 +1392,7 @@ export interface RoutePreview {
   days: number;
   regions: string[];
   destination: string | null;
+  secs?: number;
 }
 
 export type Reasoning = "off" | "low" | "medium" | "high" | "on" | "auto";
@@ -1366,6 +1492,8 @@ export interface GameCard {
   x?: boolean;
   /** HP paid to play it. */
   hp_cost?: number;
+  /** Alignment leans: offers favour cards that match the hero's alignment. */
+  align?: ("lawful" | "chaotic" | "good" | "evil")[];
 }
 
 export interface DeckView {
@@ -1391,6 +1519,10 @@ export interface DeckView {
 export interface DeckInfo extends DeckView {
   where: { edit: boolean; camp: boolean; trainer: boolean; town: string | null; why: string };
   camp_upgrade_left: boolean;
+  /** Free upgrades levels gave (two a rank), usable anywhere but a fight. */
+  free_upgrades?: number;
+  /** Knacks taken on level-ups. */
+  knacks?: Knack[];
   prices: { upgrade: number; remove: number };
   gold: number;
   rewards?: CardRewards;
@@ -1409,7 +1541,7 @@ export interface CardRewards {
   trainer_price: number;
 }
 
-export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage" | "gimmick" | "rider" | "pick" | "pass" | "swap" | "train";
+export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage" | "gimmick" | "rider" | "pick" | "pass" | "swap" | "train" | "level_upgrade";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response;
@@ -1505,7 +1637,7 @@ export interface AbilityBook {
   /** The hero's rank: ability "level" fields count in ranks (five hero levels each). */
   hero_rank?: number | null;
   abilities: BookAbility[];
-  /** The technique pool, for weapon-using classes. */
+  /** Focus at ranks 1, 5 and 10 (every class). */
   pool?: { name: string; by_level: Record<string, number> } | null;
   limits: {
     max_tier: Record<string, number>;
@@ -1646,7 +1778,7 @@ export const editor = {
   links: (w: string) => call<LinkIssue[]>(`/api/worlds/${w}/editor/links`),
   fix: (w: string, issueId: string, choice: number) =>
     call<LinkIssue[]>(`/api/worlds/${w}/editor/links/fix`, { method: "POST", ...json({ issue_id: issueId, choice }) }),
-  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) =>
+  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number; fog_sharing?: FogSharing }) =>
     call<WorldSettings>(`/api/worlds/${w}/settings`, { method: "PATCH", ...json(changes) }),
   exportUrl: (w: string) => `/api/worlds/${w}/export`,
   importWorld: (file: File) =>
@@ -1763,6 +1895,10 @@ export const api = {
       body: JSON.stringify({ action }),
     }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
+  delve: (worldId: string, action: "start" | "next" | "choose" | "leave", option?: number) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/delve`, { method: "POST", body: JSON.stringify({ action, option }) }),
+  playChallenge: (worldId: string, cards: string[]) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/challenge`, { method: "POST", body: JSON.stringify({ cards }) }),
   playDeck: (worldId: string) => call<DeckInfo>(`/api/worlds/${worldId}/play/deck`),
   forgeCard: (worldId: string, prompt: string) =>
     call<GameCard>(`/api/worlds/${worldId}/play/deck/forge`, { method: "POST", body: JSON.stringify({ prompt }) }),
@@ -1784,6 +1920,7 @@ export const api = {
     }),
   route: (worldId: string, hex: [number, number]) =>
     call<RoutePreview>(`/api/worlds/${worldId}/play/route?col=${hex[0]}&row=${hex[1]}`),
+  arrive: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/travel/arrive`, { method: "POST" }),
   travel: (worldId: string, hex: [number, number]) =>
     call<PlayState>(`/api/worlds/${worldId}/play/travel`, { method: "POST", body: JSON.stringify({ hex }) }),
   equip: (worldId: string, itemId: string, equip: boolean, slot?: string) =>
@@ -1816,6 +1953,11 @@ export const api = {
   shopSpecials: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop/specials`, { method: "POST" }),
   findCompanion: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/companion/find`, { method: "POST" }),
   recruit: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/companion/recruit`, { method: "POST" }),
+  bench: (worldId: string, companionId: string, on: boolean) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/companion/bench`, {
+      method: "POST",
+      body: JSON.stringify({ companion_id: companionId, on }),
+    }),
   partWays: (worldId: string, companionId?: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/companion/part`, {
       method: "POST",
@@ -1833,7 +1975,7 @@ export const api = {
   chooseSubclass: (worldId: string, pick: { subclass_id: string } | { form: SubclassForm }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/subclass`, { method: "POST", body: JSON.stringify(pick) }),
   levelPreview: (worldId: string) => call<LevelPreview>(`/api/worlds/${worldId}/play/level-up`),
-  levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
+  levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number>; knack?: string }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
   grind: (worldId: string) => call<GrindView>(`/api/worlds/${worldId}/play/grind`),
@@ -1892,6 +2034,8 @@ export const api = {
     call<RelicsView>(`/api/worlds/${worldId}/play/relics/wear`, { method: "POST", body: JSON.stringify({ relic_id: relicId, on }) }),
   relicUse: (worldId: string, power: string, target = "") =>
     call<PlayState>(`/api/worlds/${worldId}/play/relics/use`, { method: "POST", body: JSON.stringify({ power, target }) }),
+  raidDefend: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/raid/defend`, { method: "POST" }),
+  chronicle: (worldId: string, limit = 30) => call<ChronicleEntry[]>(`/api/worlds/${worldId}/play/chronicle?limit=${limit}`),
   bossFight: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/boss/fight`, { method: "POST" }),
   grindWell: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/well`, { method: "POST" }),
   shortRest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/short-rest`, { method: "POST" }),
@@ -2146,6 +2290,8 @@ export interface WorldEvent {
   heroes?: string[];
   minutes?: number;
   account?: string;
+  /** "live": messages the game settled while the DM writes (this adventure only). */
+  messages?: PlayMessage[];
 }
 
 /** Listen to a world's live events. Returns a function that stops listening. */

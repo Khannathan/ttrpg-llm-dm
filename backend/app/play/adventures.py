@@ -3,7 +3,7 @@
 A world is shared by everyone invited to it; the map, codex, NPCs, factions, shops and
 the clock are the world's. What used to be "the adventure" (the story log, where the
 party stands, its fog of war, quests, reputation, companions, the running summary) is
-kept per hero, keyed by the hero's id (see ``SCOPED_META`` in the world store).
+kept per hero, keyed by the hero's id (``adventure_state``, ``quests``, ``standings``).
 
 Every request about a world runs inside one adventure: the account's **active hero** in
 that world, remembered in the world's ``active_heroes`` meta."""
@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 from app.play import parties
-from app.storage.world_store import ADVENTURE, HERO, WorldStore, scoped_key
+from app.storage.world_store import ADVENTURE, HERO, WorldStore
 from app.worldgen.hexmap import REVEAL_RADIUS, reveal_around
 
 ACTIVE = "active_heroes"  # account id -> hero id
@@ -102,7 +102,7 @@ def heroes_of(store: WorldStore, account_id: str, host_id: str) -> list[dict[str
 
 def summary(store: WorldStore, hero_id: str) -> dict[str, Any] | None:
     """Where a hero's adventure stands, for the hero picker; None if it hasn't begun."""
-    play = store.get_world_meta(scoped_key("play", hero_id))
+    play = store.get_adventure_meta(hero_id, "play")
     if not play:
         return None
     return {"turn": play.get("turn", 0), "over": bool(play.get("over")), "mode": play.get("mode", "explore")}

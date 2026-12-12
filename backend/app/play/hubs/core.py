@@ -4,6 +4,8 @@ Part of the play session (see ``app.play.session``, which re-exports every name)
 
 from __future__ import annotations
 
+import copy
+
 import logging
 import re
 from typing import Any
@@ -54,12 +56,19 @@ def get_play(store: WorldStore) -> dict[str, Any] | None:
     return store.get_meta("play")
 
 
-def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
+def _require(store: WorldStore, road: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The adventure's play state and the acting hero. Refused while the party is on the
+    road (a journey runs in real time), unless ``road`` says the caller handles that."""
     play = get_play(store)
     if not play:
         raise PlayError("Start an adventure first")
     if play.get("over"):
         raise PlayError("This story has ended. Begin again with another hero.")
+    if play.get("journey") and not road:
+        import time
+
+        left = max(0, round(float(play["journey"]["arrive_at"]) - time.time()))
+        raise PlayError(f"You're on the road ({left} seconds to go)" if left else "You've reached the end of the road")
     hero_id = pty.acting_hero(store, ADVENTURE.get()) or play["character_id"]
     character = store.get_character(hero_id)
     if not character:
@@ -102,6 +111,25 @@ def _party(store: WorldStore, play: dict[str, Any] | None) -> list[dict[str, Any
     return out
 
 
+def _benched(store: WorldStore, play: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Companions left at camp (rework stage 14)."""
+    out = []
+    for cid in (play or {}).get("companions", []):
+        c = store.get_character(cid)
+        if c and c.get("companion", {}).get("status") == "benched":
+            out.append(c)
+    return out
+
+
+def _companion_view(c: dict[str, Any]) -> dict[str, Any]:
+    from app.play import approval as apv
+    from app.play.cards import bonds
+
+    deeds = apv.deeds(copy.deepcopy(c))
+    return {**c, "card_power": cdecks.power_of(c), "deeds": deeds,
+            "bond_card": bonds.tier(int(c["companion"].get("approval", 0)))}  # fmt: skip
+
+
 def _save_character(store: WorldStore, character: dict[str, Any]) -> None:
     data = {
         k: v
@@ -129,6 +157,18 @@ def _combat_sheet(store: WorldStore, character: dict[str, Any]) -> dict[str, Any
     }
 
 
+def _delve_view(d: dict[str, Any] | None) -> dict[str, Any] | None:
+    from app.play import delves as dlv
+
+    return dlv.view(d)
+
+
+def _challenge_view(ch: dict[str, Any] | None) -> dict[str, Any] | None:
+    from app.play import challenge as chl
+
+    return chl.view(ch)
+
+
 def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
     play = get_play(store)
     adventure = ADVENTURE.get()
@@ -144,15 +184,18 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
             {**{k: h.get(k) for k in ("id", "name", "level", "hp", "max_hp", "armor_class")}, "card_power": cdecks.power_of(h)}
             for h in (_fellows(store, character) if character else [])
         ],
-        "play": play and {k: v for k, v in play.items() if k != "combat"},
+        "play": play and {k: v for k, v in play.items() if k != "combat"}
+        | {"challenge": _challenge_view(play.get("challenge")), "delve": _delve_view(play.get("delve"))},
         "character": _hero._with_gear_notes(character),
         "combat": card_view(combat, character, store) if combat else None,
         "party": store.get_meta("party"),
-        "companions": [{**c, "card_power": cdecks.power_of(c)} for c in _party(store, play)] if play else [],
+        "companions": [_companion_view(c) for c in _party(store, play)] if play else [],
+        "benched": [_companion_view(c) for c in _benched(store, play)] if play else [],
         "candidate": store.get_character(play["candidate_id"])
         if play and play.get("candidate_id")
         else None,
         "clock": clk.read(store),
+        "journey": _road(play),
         "upkeep": upkeep_.daily(store, character) if character else None,
         "addons": [a for a in ((store.get_meta("settings") or {}).get("addons") or []) if addon_on(store, a)],
         "long_rest_ready": _hero.long_rest_ready(store),
@@ -166,6 +209,12 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "news_count": len(wld.news(store)) if play else 0,
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
+
+
+def _road(play: dict[str, Any] | None) -> dict[str, Any] | None:
+    from app.play.hubs import travel as _travel
+
+    return _travel.on_road(play)
 
 
 def fight_busy(play: dict[str, Any]) -> str:

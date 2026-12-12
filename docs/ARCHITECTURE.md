@@ -208,36 +208,14 @@ context. Code steps follow:
   `subclass_pending` and at the next long rest the DM drafts a path from their
   personality and goal (`created_by: "companion"`); a failed draft just tries again at
   the following rest.
-- **Technique pools** (`abilities.POOL_ROLES`): weapon-using classes have a named pool
-  their techniques spend from (class field `resource_name`, written by the model or the
-  player; blank means Grit, Edge or Focus by role). One point per tier; martial and
-  skirmisher pools hold level + 1, hybrids (who also cast) (level + 3) // 2. Kept in
-  `resources.pool` `{name, points, max}`, carried between fights, refilled by a short
-  rest (POST play/short-rest: twice a day, each of the party heals a hit die + CON, no
-  model call; spells wait for a long rest) or a long rest. A level-up adds the gain to
-  what's left. Saves from before pools get a full one on their next action; a technique
-  on a sheet without a pool falls back to once per fight. `tests/test_balance.py` checks
-  that an empty pool still wins ordinary fights and a full one pays off against a boss.
-- Rolled abilities are rolled by the server and stored under a roll id; a character
-  using `method = roll` must use exactly those values, and each roll can be used once.
-- Characters live in the `characters` table with an `owner` (`player` now; `ai` for
-  companions, other players later), their sheet, location (the starting town), empty
-  inventory, and an `image_path` slot for portraits.
-
-## Play
-
-Every action follows one shape: code settles anything with a number in it, then the DM
-(the "dm" model profile) is told what happened and writes the scene. Each reply is a
-`DMTurn` JSON object: narration, then only what applies: a check (skill or ability,
-DC 5-25, advantage/disadvantage), `start_combat` + enemies (name, threat tier, count),
-items found (name and description), reputation changes, people named, a quest offer or
-progress, and 2 suggestions. Everything but the narration may be left out, and lists
-that run long are cut rather than retried (`Lenient`). The game fills in the rest: a
-found item's kind from its name (`items.guess_base`), a foe's attack, range and look from
-the region's own foes when the name matches (`session.foe_specs`), a third action chip
-from its own records (an active quest's place, or someone who lives here), and codex
-discoveries by scanning the narration for known names.
-
+- **Focus and limited uses** (`abilities.resources_for`): every class has one pool,
+  Focus, full at the start of every fight (`abilities.fresh_focus`, called from
+  `decks.fighter`). Tier 1-2 abilities cost their tier in Focus; outside a fight they are
+  free. Tier 3+ abilities are limited uses (2 at tier 3, else 1) kept in
+  `resources.uses`, back when the hero makes camp. Focus holds 2 x rank + 2 for casters,
+  1.5 x rank + 2 for hybrids, rank + 1 for weapon classes and healers. The old spell
+  slots, spell points, per-ability uses and named technique pools are gone (rework
+  stage 8).
 - **Checks.** The check waits in `play.pending_check`. `POST /play/roll` rolls d20 + the
   character's skill bonus, logs the roll, and asks the DM to narrate exactly that success
   or failure (it can't ask for another check in the same reply).
@@ -364,12 +342,37 @@ Routes (host only): `GET /api/worlds/{id}/backups`, `POST .../backups/{id}/resto
 
 ## Storage
 
-`data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
-`image_path` column ready for image generation), `hexes`, `roads`, `lore` (with `source`:
-generated / player / expanded, and `discovered`), `lore_revisions`, `characters`, the play
-`messages`, and an append-only `events` log that
-later stages use for turns, saves and rewind. Each world gets its own folder so save slots
-and generated images can live beside the db.
+`data/worlds/<world-id>/world.db` holds `meta` (the world's own key/value JSON), `entities`
+(JSON per entity, with an empty `image_path` column ready for image generation), `hexes`,
+`roads`, `lore` (with `source`: generated / player / expanded, and `discovered`),
+`lore_revisions`, `characters`, the play `messages`, and per adventure
+`adventure_state` (play state, party position, fog, journal), `quests` (one row per quest)
+and `standings` (one row per person, faction or town met); `parties` (one row per party);
+and the `events` log. Backups live in the world's `saves/` folder beside the db.
+
+**The event log** is the spine of what happened. `store.log_event(kind, payload, *, scope,
+text, hex, day)` records whose adventure and which hero it was about. Events of scope
+"world" are the **chronicle** (`app/play/chronicle.py`): a quest finished, a boss or world
+boss slain, an artifact taken, a hero fallen for good, a level milestone (every 10), a
+village founded, a region taken, and every item of the living world's daily news, each one
+code-written line with its hex and game day. `store.chronicle()` and
+`GET play/chronicle?after=` read it, newest first. The News panel shows it, and the DM's
+context gets "HEARD AROUND HERE": up to three recent deeds by other heroes within 8 hexes
+(`chronicle.heard_near`), so locals talk about what friends have done.
+
+**Shared world, personal story.** Each adventure keeps its own quest log, standings and
+fog, but the map spreads (`app/play/fog.py`): what one hero uncovers is copied into the
+adventures of their guildmates (party members already share one adventure), and with the
+world setting `fog_sharing = "everyone"` it goes to a world-wide map (`fog_shared` meta)
+that every hero reads too; turning that on gathers what everyone has seen so far. Read the
+map with `fog.seen(store)` and reveal with `fog.reveal(store, hexes)`, never the raw
+`revealed` key. **Raids** (`app/play/raids.py`) come from the living world's daily turn:
+a town (most often one a hero stands in) is marked for a raid by a faction at war with its
+ruler or by the region's raiders, announced a game day (one real hour) ahead in the News,
+the chronicle and on the map. A hero in the town can `POST play/raid/defend` (a card fight
+with no DM call); winning ends the raid for everyone and brings gold, renown, the town's
+thanks and a chronicle line. A raid nobody meets lands: prosperity drops and the town
+lives through "the wake of a raid" for four days. Raids never raze a town.
 
 ## History
 
@@ -402,16 +405,16 @@ details; this document describes the game as it is.
 ## One adventure per hero
 
 A world is shared; each hero's adventure is their own (`app/play/adventures.py`).
-`world_store.ADVENTURE` is a context variable holding the hero being played. While it is
-set, the meta keys in `SCOPED_META` (`play`, `party`, `summary`, `quests`, `reputation`,
-`revealed`) read and write `key@<hero id>`, and the message log is filtered by its
-`adventure` column; `party` and `revealed` fall back to the world's own copy (the start
-hex and its fog) for a hero who hasn't moved yet. Everything else (clock, news, shops,
-entities, codex) stays the world's. The access middleware sets `ADVENTURE` from the
-account's active hero (`active_heroes` meta) on every world request, so the play code is
-unchanged. `POST play/start` and `POST play/switch` change the active hero; background jobs
-clear it. Worlds from before this had one unscoped adventure: `split_legacy` gives it to its
-hero the first time the world is opened, and resets the world's start.
+`world_store.ADVENTURE` is a context variable holding the adventure being played (its
+hero's id, or the party leader's). While it is set, the keys in `SCOPED_META` (`play`,
+`party`, `summary`, `revealed`) read and write that adventure's row in `adventure_state`,
+`store.list_quests()` / `save_quests()` and `standings()` / `save_standings()` use its rows,
+and the message log is filtered by its `adventure` column; `party` and `revealed` fall
+back to the world's own copy (the start hex and its fog) for a hero who hasn't moved yet.
+Everything else (clock, news, shops, entities, codex, the chronicle) is the world's. The
+access middleware sets `ADVENTURE` from the account's active hero (`active_heroes` meta)
+on every world request. `POST play/start` and `POST play/switch` change the active hero;
+background jobs clear it.
 
 ## The world clock
 
@@ -423,9 +426,18 @@ minutes, recorded in `AppState.visits`) by the real time since its last tick, ca
 so a sleeping PC doesn't fast-forward. A world whose play lock is held catches up next tick.
 Each new day runs `clock.new_days`: one `world.tick` for every hero at once (towns where any
 hero stands are spared, as are all quest givers), news into every running adventure, and a
-`clock` event. Long rests are once per game day (`play.long_rest_day`), short rests twice
-(`play.short_rest_day/short_rests`); travel no longer moves the clock; `pass-time` skips days
-only when no other player is in the world.
+`clock` event. Making camp (the long rest) is once per game day (`play.long_rest_day`),
+short rests twice (`play.short_rest_day/short_rests`); travel doesn't move the clock;
+`pass-time` skips days only in a one-player world (every hero belongs to the same account).
+
+**Journeys run in real time.** `POST play/travel` rolls the whole journey up front (route,
+mount pace, any ambush, sea trouble, shut gates) and stores it as `play.journey` with
+`started`/`arrive_at`: 20 real seconds per day on the road (`TTRPG_TRAVEL_SECS`; tests set
+0, which arrives at once). An ambush ends the journey early at its hex. While on the road,
+`_require` refuses every other action; `play.journey` in the play view and the map gives the
+path, progress and seconds left, the map moves the party's token along the path, and the
+client calls `POST play/travel/arrive` when time is up, which does the arrival (fog, meals,
+codex, the fight or the first-arrival scene).
 
 
 ## Parties and the group DM
@@ -452,8 +464,124 @@ then sends one DM turn with every action; `CheckRequest.roller` names who rolls
 
 Turn locks are per adventure (`_key` = world:adventure; `world_busy` for saves and the
 ticker). `llm/gate.py` `GpuGate` admits up to `llm.parallel` generations at once on the same
-model, strictly first come first served; another model waits for the card to empty.
+model, first come first served, except that **live play goes first**: a call made inside
+`gate.background()` (the campaign journal, lazy card names, ASCII art, continents built
+during play) waits while any live request is queued. `gate.budget(n)` caps the reply tokens
+of the calls inside it when the model isn't thinking (`dm.BUDGETS`: a turn 1000, a scene
+500, a round line 220, the journal 350...). Calls that only add colour (`dm_scene`,
+`dm_round`, `dm_camp`) step aside with `LLMBusy` when two or more live requests already wait
+for the DM (`LMStudioService.crowded`), and the game's own line stands in.
 `POST /api/llm/bench` (host) times 1, 2 and 4 narrations at once and recommends one.
+
+## Card-native abilities
+
+`app/play/cards/abilities.py` puts the D&D layer on the cards. Every card carries the
+ability it answers to (`card["ability"]`): weapon blows STR or DEX by the weapon (a caster's
+or support's weapon uses their key ability if higher), Guard cards CON, healing and Ward
+WIS, draw and foe-weakening cards INT, cards that lift or command allies CHA, and a class's
+own blows and spells its key ability. `decks.given` builds cards with no flat modifier and
+`abilities.apply` scales each by its ability: +6% a point, uncapped (a blow at least +1 a
+point; Guard, healing and Ward a third as fast; cards that reach many half as fast; nested
+effects such as rites too). Fight stats ride on each fighter as `stats`
+(`abilities.stats`): **armor** (1% off every blow per AC over 14, at most 20%), Brawn (STR:
+opening Guard), Evasion (DEX: dodge), Insight (INT: opening hand from +6), Resolve (WIS:
+healing received), Presence (CHA: companions and allies hit harder), and **saves**, which
+give a chance to shake off a foe's status (`engine._afflict`, 4% a point, at most 40%; the
+foe's intent shows it as `resist`). Foes answer a party's armour and Evasion in part
+(`abilities.foe_match`). The hero sheet shows all of it (`in_fights`).
+
+## One level scale, Focus, one ruleset, alignment tags (rework stage 8)
+
+- Heroes are made on the card HP scale (`rules.character.build_sheet` multiplies by
+  `CARD_HP_SCALE` and records `hp_scale`), so `decks.card_factor` is 1 for every new hero.
+  Ranks stay as the scale class data is written on until stage 9.
+- Resources: see "Focus and limited uses" above. The sim's `pool_left` now spends limited
+  uses; the card policy only holds back limited-use cards for hard fights.
+- One base ruleset (`domain.Ruleset` has one value; older worlds' `homebrew`/`narrative`
+  read as it). Add-on rulesets stay.
+- Alignment is card tags (`play/cards/alignment.py`): each card leans lawful/chaotic and
+  good/evil by what it does (`leans`), deck and offered cards carry `align`, and reward
+  offers pick matching cards twice as often (`weight`).
+
+## Something every level (rework stage 9)
+
+`rules/growth.py`. By a level's place in its rank: 1st the rank step (class features,
+abilities, Focus), 2nd and 4th a free card upgrade (`deck.free_upgrades_used`, deck action
+`level_upgrade`, anywhere but a fight), 3rd a knack (`LevelUpChoice.knack`, six small fight
+bonuses, 5 picks each, added to `cards.abilities.stats`; companions pick by role), 5th a
+forged card (`cards.forge`). Past level 50 code carries the class on: each rank from 11
+masters one ability (its cards +20%, `growth.mastered`, applied in `decks.given`), level 51
+is the subclass's second tier (all `sub-` abilities mastered), and level 96 adds the
+capstone card (the gimmick's strongest recipe at legendary strength). All derived from the
+sheet, no model call. `grind.REF_CP` ranks 11-20 were re-measured with mastery and the
+capstone; free rein class pools are checked up to level 100.
+
+## Skill challenges (rework stage 11)
+
+`play/challenge.py`. A DM check is no longer a d20 roll: `POST play/roll` starts a challenge
+from the pending check with the roller's active deck, and `POST play/challenge {cards}`
+plays a round. Up to 3 rounds; each draws 4 (advantage 5, disadvantage 3) and plays up to 2.
+A card tagged with the check's ability scores 2 + cost (+1 upgraded or mastered), one of
+the same kind (body STR/DEX/CON, mind INT/WIS/CHA) 1, others 0; each round adds 0-3 luck.
+The score starts at the hero's check bonus; training in the skill and the matching trained
+skill (every 25 levels) add cards to the first draw. Target = DC - 2 (calibrated so pass
+rates match a d20 on average). Pass: XP (50 + 5 per DC over 10) and skill XP for the
+matching trained skill. Fail: the stake shown with the check (`pending_check.stake`): 10% HP
+for bodily feats, 3 gold a level with people, else one of today's short rests. The DM then
+narrates the outcome. Talking to the DM waits until the challenge ends. The d20 stays for
+flee, demands and morale in fights.
+
+## Story delves (rework stage 12)
+
+`play/delves.py` (rules) and `play/hubs/delve.py` (glue). Every grind spot is a delve site in
+its level band. `POST play/delve {action: start|next|choose|leave, option}`. A delve is 3-6
+steps from the spot and a seed: skill challenges (skill by terrain, DC 12 + level/12, at
+most 20), choices (the bold way makes the next fight 2 levels harder and adds 25% to the
+purse) and fights (spot foes; the last step is the spot's boss or its toughest foe as an
+elite). A failed check costs its stake and goes on; a lost fight ends the delve at half pay.
+Pay: 120 XP and 2 gold x band level per step cleared, a card offer for a full clear. The DM
+writes each step's scene (`dm_scene`, game words when busy). Notice boards post delve jobs
+(`board._delve`); clearing that spot ticks the job off. Hooks: `story.play_challenge`
+calls `after_check`, `fights._end_combat` calls `after_fight`.
+
+## Story streaks and the chronicle (rework stage 13)
+
+`play/track.py`. Every DM scene (`story._apply_turn`) adds to `play.story_streak`; each 4th
+scene in a row pays 100 XP per 4 scenes (at most 400). A grind fight (`fights.grind_fight`)
+resets it. Each hero keeps `sheet.region_track`: codex entries found (1 point), people met
+(2) and delves cleared (5) in the region the party stands in. At 10/25/50/100 points the
+region pays 10 gold x level x milestone number and 20/40/60/100 renown there, plus a card
+offer at 50 and 100. Shown in the Renown panel (`renown_view` gives `chronicle`, `streak`).
+
+## Companions on cards (rework stage 14)
+
+`play/approval.py`, `play/banter.py`, `play/cards/bonds.py`, `play/hubs/companions.py`.
+A companion's likes and dislikes (free text) are read once into deed kinds (`companion.deeds`:
+quest, boss, delve, bold, careful, kindness, cruelty, lore, wealth; alignment when no word
+matches). Approval moves only when the game records a deed (`companions.deed`): quests
+finished (`quests._complete`), elites and bosses felled (`fights._end_combat`), delves cleared
+and the bold or careful way chosen (`hubs/delve`), good and bad words (`story._reputation`),
+lore found, an evening at camp. At most 15 up and 15 down a day. Weighty deeds (3+) pull two
+companions together or apart (`companion.apply_bond`). The DM still voices them (`_react`),
+but its approval numbers are ignored. Friendly (20+) companions lend the hero an uncommon bond
+card each fight, devoted (60+) a rare one, by their role. Everyday lines after fights, on
+arrival, on a level gained and after a delve come from the `banter` bank by mood. Companions
+can be left at camp (`POST play/companion/bench {companion_id, on}`; at camp today or in a
+settlement): status `benched`, out of fights and rations. When a camp scene reveals a
+companion's goal, `goal_chain` makes each step a delve at a grind spot near the hero's level.
+
+## Seven hubs, the map as home, one live stream (rework stage 15)
+
+`frontend/src/components/Hubs.tsx`. The play screen groups its 22 screens into seven hubs:
+Adventure (story, quests, news), Hero (level up, subclass, deck, pack, abilities, relics,
+artifacts, standing), Fights (grind spots and delves), Skills, Town (shop, companions, renown
+and chronicle, pets, mounts), Holdings (guild, building, manpower: add-ons only) and World
+(ships, plus links to the map, codex and chronicle). Hubs open as the hero reaches them
+(`hubsFor`): Fights after the first fight or level 2, Town in a settlement or level 2,
+Skills at 3, Holdings at 10. Opening a world lands on the map (`App.tsx`); `#/world/<id>/play`
+is the play screen. While the DM writes, the "live" event on the world's event stream
+carries the narration and the messages the game settled meanwhile (`api/play._run_as`,
+at most every 0.25 s), so the play screen no longer polls `GET play/live`.
 
 ## Fighting together
 
@@ -545,7 +673,7 @@ for cards that also spend. Templates: weapon cards by base type (light, versatil
 reach, ranged), Brace cards from armor (heavier armor pays for more Guard via `paid`),
 Shield Bash, one role card, and class abilities (`ability_card`: effect template + tier;
 utility abilities are not cards). Tier 1+ cards spend what the ability costs today through
-`abilities.can_use`/`spend` (slots, points or uses by ruleset; pool for techniques) and play
+`abilities.can_use`/`spend` (Focus, or a limited use for tier 3+) and play
 their tier 0 `fallback` when nothing is left. `upgrade` makes the + version.
 
 `play/cards/statuses.py`: the seven conditions as stacks plus Might and Taunting, the same

@@ -80,6 +80,7 @@ class SettingsBody(BaseModel):
     world_pace: Literal["still", "slow", "normal", "fast"] | None = None
     offscreen_fall: bool | None = None
     skill_pace: float | None = None
+    fog_sharing: Literal["party_guild", "everyone"] | None = None
 
 
 @router.get("/editor/schema")

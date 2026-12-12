@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, listen, type PlayMessage, type PlayState, type Quest } from "../api";
 import { Paragraphs } from "../md";
-import { CompanionCard, Recruit } from "./Companion";
+import { Benched, CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
 import { LevelUpView } from "./LevelUp";
 import { SubclassView } from "./Subclass";
@@ -10,7 +10,7 @@ import { AbilitiesView } from "./Powers";
 import { QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
-import { AwayReport, GrindBar, GrindPanel } from "./Grind";
+import { AwayReport, DelveBar, GrindBar, GrindPanel } from "./Grind";
 import { RelicsPanel } from "./Relics";
 import { PetsPanel } from "./Pets";
 import { RenownPanel } from "./Renown";
@@ -29,7 +29,8 @@ import { TradeWindow, useTrade } from "./Trade";
 import { worse } from "./playUtil";
 import { StoryLog, StoryOver, recapText } from "./StoryLog";
 import { Begin, modeLine } from "./Begin";
-import { CharacterPanel, Composer, LootShares } from "./PlaySide";
+import { CharacterPanel, Composer, LootShares, RoadBar } from "./PlaySide";
+import { HubNav, PANEL_LABEL, hubsFor, type Panel } from "./Hubs";
 
 
 export function Play({ worldId }: { worldId: string }) {
@@ -39,7 +40,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind" | "relics" | "pets" | "mounts" | "renown" | "manpower" | "building" | "guild" | "ships" | "artifacts">("story");
+  const [panel, setPanel] = useState<Panel>("story");
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
   const [settled, setSettled] = useState<PlayMessage[]>([]); // rolls and blows already decided
@@ -90,6 +91,13 @@ export function Play({ worldId }: { worldId: string }) {
     return listen(worldId, (e) => {
       const mine = busyRef.current !== null;
       const same = !!e.hero && e.hero === heroRef.current;
+      if (e.kind === "live" && mine && same) {
+        const done = (e.messages ?? []).filter((m) => m.kind !== "player");
+        setSettled(done);
+        // Once the narration is saved as a message, stop showing the draft of it.
+        setLive(done.some((m) => m.kind === "dm") ? "" : e.text ?? "");
+        return;
+      }
       if (e.kind === "busy" && !mine) setOthers({ who: e.who ?? "Someone", text: "", waiting: e.waiting ?? 0 });
       else if (e.kind === "live" && !mine)
         setOthers((o) => ({ who: e.who ?? o?.who ?? "Someone", text: same ? e.text ?? "" : "", waiting: o?.waiting ?? 0 }));
@@ -132,36 +140,14 @@ export function Play({ worldId }: { worldId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel]);
 
-  // While the DM writes, show the narration as it arrives.
+  // While the DM writes, its narration and the messages the game settled meanwhile arrive on
+  // the world's one live stream (see the "live" event above).
   useEffect(() => {
     if (!busy) {
       setLive("");
       setSettled([]);
-      return;
     }
-    let stop = false;
-    const last = state?.messages.length ? state.messages[state.messages.length - 1].id : 0;
-    const tick = async () => {
-      while (!stop) {
-        try {
-          const r = await api.live(worldId, last);
-          if (!stop) {
-            const done = r.messages.filter((m) => m.kind !== "player");
-            setSettled(done);
-            // Once the narration is saved as a message, stop showing the draft of it.
-            setLive(done.some((m) => m.kind === "dm") ? "" : r.text);
-          }
-        } catch {
-          /* the next tick will try again */
-        }
-        await new Promise((ok) => window.setTimeout(ok, 300));
-      }
-    };
-    tick();
-    return () => {
-      stop = true;
-    };
-  }, [busy, worldId]);
+  }, [busy]);
 
   const run = async (label: string, fn: () => Promise<PlayState>, said?: string) => {
     setBusy(label);
@@ -221,14 +207,14 @@ export function Play({ worldId }: { worldId: string }) {
     ? { ok: false, text: "Two short rests a day; more when a new day comes (every real hour)" }
     : !party.some((c) => worse(c, true))
       ? { ok: false, text: "Nobody needs a breather" }
-      : { ok: true, text: `An hour's breather: heal a little and refill technique pools (${shortLeft} left today)` };
+      : { ok: true, text: `An hour's breather: heal a little and refill Focus (${shortLeft} left today)` };
   const quests = state.quests ?? [];
-  const underWay = quests.filter((q) => q.status === "active").length;
-  const offerWaiting = quests.some((q) => q.status === "offered");
+  const hubs = hubsFor(state, worldId, (roster.roster?.room ?? 4 - state.companions.length - 1) > 0);
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots", relics: "Relics", pets: "Pets", mounts: "Mounts", renown: "Renown", manpower: "Manpower", building: "Building", guild: "Guild", ships: "Ships", artifacts: "Artifacts of Power" }[panel]}>
+      <section className="play-main" aria-label={PANEL_LABEL[panel]}>
+        <HubNav hubs={hubs} panel={panel} onPanel={setPanel} />
         {trading.trade && (
           <TradeWindow
             worldId={worldId}
@@ -373,6 +359,7 @@ export function Play({ worldId }: { worldId: string }) {
               busy={!!busy}
               refresh={state.clock.day}
               onPassTime={(days) => run("Passing time…", () => api.passTime(worldId, days))}
+              onDefend={() => run("The raiders come…", () => api.raidDefend(worldId)).then((ok) => ok && setPanel("story"))}
               onClose={() => setPanel("story")}
             />
           </div>
@@ -405,6 +392,14 @@ export function Play({ worldId }: { worldId: string }) {
                 {others.waiting > 0 && <span className="muted"> {others.waiting} more waiting.</span>}
               </div>
             )}
+            {state.journey && (
+              <RoadBar
+                key={`${state.journey.dest.join(",")}:${state.play.turn}`}
+                journey={state.journey}
+                busy={!!busy}
+                onArrive={() => run("Arriving…", () => api.arrive(worldId))}
+              />
+            )}
             {gathering && !busy && (
               <GatheringBar
                 g={gathering}
@@ -435,7 +430,10 @@ export function Play({ worldId }: { worldId: string }) {
                 </button>
               </p>
             )}
-            {!over && !state.combat && state.play?.grind && (
+            {!over && !state.combat && state.play?.delve && !state.play.challenge && (
+              <DelveBar worldId={worldId} delve={state.play.delve} busy={busy} onRun={run} />
+            )}
+            {!over && !state.combat && state.play?.grind && !state.play?.delve && (
               <GrindBar worldId={worldId} grind={state.play.grind} busy={busy} onRun={run} onOpen={() => setPanel("grind")} />
             )}
             {over ? (
@@ -460,7 +458,8 @@ export function Play({ worldId }: { worldId: string }) {
                       }
                     : undefined
                 }
-                onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
+                onRoll={() => run("Drawing your cards…", () => api.rollCheck(worldId))}
+                onChallenge={(cards) => run("Playing your cards…", () => api.playChallenge(worldId, cards))}
               />
             )}
           </>
@@ -516,100 +515,9 @@ export function Play({ worldId }: { worldId: string }) {
           </button>
         )}
         <div className="side-actions">
-          {!!state.character.powers?.length && !state.combat && !over && (
-            <button className="btn" aria-pressed={panel === "abilities"} onClick={() => setPanel(panel === "abilities" ? "story" : "abilities")}>
-              Spells and abilities
-            </button>
-          )}
-          <button className="btn" aria-pressed={panel === "pack"} onClick={() => setPanel(panel === "pack" ? "story" : "pack")}>
-            Your pack ({(state.character.inventory ?? []).length})
-          </button>
-          <button className="btn" aria-pressed={panel === "skills"} onClick={() => setPanel(panel === "skills" ? "story" : "skills")}>
-            Skills
-          </button>
-          {!state.combat && !over && (
-            <button className="btn" aria-pressed={panel === "deck"} onClick={() => setPanel(panel === "deck" ? "story" : "deck")}>
-              Your deck
-            </button>
-          )}
-          {!over && (
-            <button className="btn" aria-pressed={panel === "grind"} onClick={() => setPanel(panel === "grind" ? "story" : "grind")}>
-              Grind spots
-            </button>
-          )}
-          {!over && state.addons?.includes("artifacts_of_power") && (
-            <button className="btn" aria-pressed={panel === "artifacts"} onClick={() => setPanel(panel === "artifacts" ? "story" : "artifacts")}>
-              Artifacts
-            </button>
-          )}
-          {!over && (
-            <button className="btn" aria-pressed={panel === "ships"} onClick={() => setPanel(panel === "ships" ? "story" : "ships")}>
-              Ships
-            </button>
-          )}
-          {!over && (
-            <button className="btn" aria-pressed={panel === "mounts"} onClick={() => setPanel(panel === "mounts" ? "story" : "mounts")}>
-              Mounts
-            </button>
-          )}
-          {!over && state.addons?.includes("building") && (
-            <button className="btn" aria-pressed={panel === "guild"} onClick={() => setPanel(panel === "guild" ? "story" : "guild")}>
-              Guild
-            </button>
-          )}
-          {!over && state.addons?.includes("building") && (
-            <button className="btn" aria-pressed={panel === "building"} onClick={() => setPanel(panel === "building" ? "story" : "building")}>
-              Building
-            </button>
-          )}
-          {!over && state.addons?.includes("manpower") && (
-            <button className="btn" aria-pressed={panel === "manpower"} onClick={() => setPanel(panel === "manpower" ? "story" : "manpower")}>
-              Manpower
-            </button>
-          )}
-          {!over && (
-            <button className="btn" aria-pressed={panel === "renown"} onClick={() => setPanel(panel === "renown" ? "story" : "renown")}>
-              Renown
-            </button>
-          )}
-          {!over && (
-            <button className="btn" aria-pressed={panel === "pets"} onClick={() => setPanel(panel === "pets" ? "story" : "pets")}>
-              Pets
-            </button>
-          )}
-          {!over && (
-            <button className="btn" aria-pressed={panel === "relics"} onClick={() => setPanel(panel === "relics" ? "story" : "relics")}>
-              Relics
-            </button>
-          )}
-          {(quests.length > 0 || !over) && (
-            <button
-              className={`btn${offerWaiting ? " btn-attention" : ""}`}
-              aria-pressed={panel === "quests"}
-              onClick={() => setPanel(panel === "quests" ? "story" : "quests")}
-            >
-              {`Quests${underWay ? ` (${underWay} under way)` : ""}${offerWaiting ? ", an offer waits" : ""}`}
-            </button>
-          )}
-          <button className="btn" aria-pressed={panel === "standing"} onClick={() => setPanel(panel === "standing" ? "story" : "standing")}>
-            Your standing
-          </button>
           <button className="btn" disabled={!!busy || state.play.mode === "combat"} onClick={() => setChoosing(true)}>
             Play another hero
           </button>
-          <button className="btn" aria-pressed={panel === "news"} onClick={() => setPanel(panel === "news" ? "story" : "news")}>
-            {state.character.location?.settlement_id ? "News and pass time" : "News of the world"}
-          </button>
-          {state.character.location?.settlement_id && !state.combat && !over && (
-            <button className="btn" aria-pressed={panel === "shop"} onClick={() => setPanel(panel === "shop" ? "story" : "shop")}>
-              Visit the shop
-            </button>
-          )}
-          {state.character.location?.settlement_id && !state.combat && !over && (roster.roster?.room ?? 4 - state.companions.length - 1) > 0 && (
-            <button className="btn" aria-pressed={panel === "recruit"} onClick={() => setPanel(panel === "recruit" ? "story" : "recruit")}>
-              {state.candidate ? `Talk to ${state.candidate.name}` : "Look for a companion"}
-            </button>
-          )}
         </div>
         {over ? null : state.combat ? (
           <p className="muted small">A card fight is on: your hand is under the story.</p>
@@ -632,13 +540,13 @@ export function Play({ worldId }: { worldId: string }) {
               onClick={() => run("Resting…", () => api.rest(worldId))}
               title={
                 state.long_rest_ready === false
-                  ? "One long rest a day. A new day comes every hour of real time."
+                  ? "You can make camp once a day. A new day comes every hour of real time."
                   : worn
-                    ? "Sleep: full HP, spells and pools"
+                    ? "Make camp and sleep: full HP, spells and pools (once a day)"
                     : "You're already rested"
               }
             >
-              Take a long rest
+              Make camp
             </button>
           </div>
         )}
@@ -652,6 +560,7 @@ export function Play({ worldId }: { worldId: string }) {
             onState={setState}
           />
         ))}
+        <Benched worldId={worldId} list={state.benched ?? []} disabled={!!state.combat || !!busy} onState={setState} />
       </aside>
     </div>
   );

@@ -1,11 +1,11 @@
 // The notice board: what the world has been doing while you were busy, and Pass time.
 import { useEffect, useState } from "react";
-import { api, type WorldOverview } from "../api";
+import { api, type ChronicleEntry, type WorldOverview } from "../api";
 
 const PACE: Record<string, string> = {
-  still: "This world waits for you: nothing happens while you rest.",
-  slow: "Now and then, something happens while you rest.",
-  normal: "Each rest, the world moves a little.",
+  still: "This world waits for you: nothing happens from day to day.",
+  slow: "Now and then, something happens as the days pass.",
+  normal: "Each day (an hour of real time), the world moves a little.",
   fast: "This world is restless: wars, plagues and feuds come often.",
 };
 
@@ -24,6 +24,7 @@ export function NewsView({
   inTown,
   busy,
   onPassTime,
+  onDefend,
   onClose,
   refresh,
 }: {
@@ -31,14 +32,17 @@ export function NewsView({
   inTown: boolean;
   busy: boolean;
   onPassTime: (days: number) => void;
+  onDefend: () => void;
   onClose: () => void;
   refresh: number;
 }) {
   const [world, setWorld] = useState<WorldOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [days, setDays] = useState(3);
+  const [deeds, setDeeds] = useState<ChronicleEntry[]>([]);
   useEffect(() => {
     api.worldNews(worldId).then(setWorld).catch((e) => setError(e.message));
+    api.chronicle(worldId).then((d) => setDeeds(d.filter((e) => e.kind !== "news"))).catch(() => undefined);
   }, [worldId, refresh]);
 
   return (
@@ -78,6 +82,28 @@ export function NewsView({
       {world && (
         <div className="news-cols">
           <section>
+            {world.raids.length > 0 && (
+              <>
+                <h3>Raids coming</h3>
+                <ul className="news-list raid-list">
+                  {world.raids.map((r) => (
+                    <li key={r.town_id} className="news-raid_warning">
+                      <span className="news-day num">Day {r.due}</span>
+                      <span>
+                        {r.by} will raid {r.name}.{" "}
+                        {r.here ? (
+                          <button className="btn small" disabled={busy} onClick={onDefend}>
+                            Stand against the raid
+                          </button>
+                        ) : (
+                          <span className="muted small">Any hero in {r.name} can stand against it.</span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <h3>The notice board</h3>
             {world.news.length === 0 ? (
               <p className="muted">No news yet. The world moves on each day: one passes every hour of real time while anyone is here.</p>
@@ -93,6 +119,19 @@ export function NewsView({
             )}
           </section>
           <section>
+            {deeds.length > 0 && (
+              <>
+                <h3>The chronicle</h3>
+                <ul className="news-list chronicle-list">
+                  {deeds.slice(0, 12).map((d) => (
+                    <li key={d.id} className={`news-${d.kind}`}>
+                      <span className="news-day num">{d.day ? `Day ${d.day}` : ""}</span>
+                      <span>{d.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {world.wars.length > 0 && (
               <>
                 <h3>At war</h3>

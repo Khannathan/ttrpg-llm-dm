@@ -31,6 +31,7 @@ export function LevelUpView({
   const [split, setSplit] = useState<"two" | "one">("two");
   const [first, setFirst] = useState<string>("");
   const [second, setSecond] = useState<string>("");
+  const [knack, setKnack] = useState<string>("");
 
   useEffect(() => {
     api
@@ -62,10 +63,10 @@ export function LevelUpView({
     }
   }
   const total = Object.values(increases).reduce((a, b) => a + b, 0);
-  const ready = !next.increase || total === 2;
+  const ready = (!next.increase || total === 2) && (!next.knacks.length || !!knack);
 
   const submit = async () => {
-    const ok = await onRun("Leveling up…", () => api.levelUp(worldId, { hp, increases }));
+    const ok = await onRun("Leveling up…", () => api.levelUp(worldId, { hp, increases, ...(knack ? { knack } : {}) }));
     if (ok) onClose();
   };
 
@@ -83,6 +84,26 @@ export function LevelUpView({
           Back to the story
         </button>
       </header>
+
+      <section className="level-step">
+        <h3>This level</h3>
+        <p>{next.step.text}</p>
+        {next.knacks.length > 0 && (
+          <div className="choices" role="radiogroup" aria-label="Knack">
+            {next.knacks.map((k) => (
+              <label key={k.id} className="choice">
+                <input type="radio" name="knack" disabled={k.picks >= k.max} checked={knack === k.id} onChange={() => setKnack(k.id)} />
+                <span>
+                  <strong>{k.name}</strong> {k.text}{" "}
+                  <span className="muted small">
+                    ({k.picks}/{k.max})
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </section>
 
       <section className="level-step">
         <h3>Hit points</h3>

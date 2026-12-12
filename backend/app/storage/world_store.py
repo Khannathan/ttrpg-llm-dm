@@ -11,7 +11,12 @@ Tables
 - ``characters`` player characters (owner "player"); companions later (owner "ai"),
                 and other humans when multiplayer arrives
 - ``messages``  the play log shown to the player: their actions, DM narration, rolls, combat
-- ``events``    append-only game log; later stages use it for turns, saves and rewind
+- ``adventure_state`` each hero's adventure: its play state, party position, fog, journal
+- ``quests``    each adventure's quest log, one row per quest
+- ``standings`` each adventure's standing with people, factions and towns, one row each
+- ``parties``   parties of heroes (and the companions they brought), one row each
+- ``events``    append-only game log: what happened, whose adventure, and whether the whole
+                world hears of it (``scope`` "world": the chronicle)
 - ``edits``     the world editor's history: what each edit changed, so any edit can be undone
 
 The folder per world leaves room for save slots and generated images next to the db.
@@ -39,14 +44,11 @@ ADVENTURE: ContextVar[str] = ContextVar("adventure", default="")
 # The hero acting in this request. Usually the adventure's own hero; in a party of players
 # the adventure is the party leader's, and HERO is whichever member is acting.
 HERO: ContextVar[str] = ContextVar("hero", default="")
-SCOPED_META = frozenset({"play", "party", "summary", "quests", "reputation", "revealed"})
+# The keys kept per adventure (in ``adventure_state``) when one is set; the world keeps its own
+# copy in ``meta`` (the start's position and fog). Quests, standings and parties have tables.
+SCOPED_META = frozenset({"play", "party", "summary", "revealed"})
 # A new adventure starts from the world's own copy of these (the start hex, its fog).
 INHERITED_META = frozenset({"party", "revealed"})
-
-
-def scoped_key(key: str, adventure: str | None = None) -> str:
-    adventure = ADVENTURE.get() if adventure is None else adventure
-    return f"{key}@{adventure}" if adventure and key in SCOPED_META else key
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -134,7 +136,39 @@ CREATE TABLE IF NOT EXISTS events (
     turn       INTEGER NOT NULL,
     kind       TEXT NOT NULL,
     payload    TEXT NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    adventure  TEXT NOT NULL DEFAULT '',
+    hero_id    TEXT NOT NULL DEFAULT '',
+    scope      TEXT NOT NULL DEFAULT 'private',
+    text       TEXT NOT NULL DEFAULT '',
+    hex        TEXT,
+    day        INTEGER
+);
+CREATE INDEX IF NOT EXISTS events_scope ON events(scope, id);
+CREATE INDEX IF NOT EXISTS events_adventure ON events(adventure, id);
+CREATE TABLE IF NOT EXISTS adventure_state (
+    adventure TEXT NOT NULL,
+    key       TEXT NOT NULL,
+    value     TEXT NOT NULL,
+    PRIMARY KEY (adventure, key)
+);
+CREATE TABLE IF NOT EXISTS quests (
+    id        TEXT NOT NULL,
+    adventure TEXT NOT NULL,
+    seq       INTEGER NOT NULL,
+    status    TEXT NOT NULL,
+    data      TEXT NOT NULL,
+    PRIMARY KEY (adventure, id)
+);
+CREATE TABLE IF NOT EXISTS standings (
+    adventure TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    data      TEXT NOT NULL,
+    PRIMARY KEY (adventure, target_id)
+);
+CREATE TABLE IF NOT EXISTS parties (
+    id   TEXT PRIMARY KEY,
+    data TEXT NOT NULL
 );
 """
 
@@ -176,16 +210,88 @@ class WorldStore:
         )
 
     def set_meta(self, key: str, value: Any) -> None:
+        adventure = ADVENTURE.get()
+        if adventure and key in SCOPED_META:
+            self.set_adventure_meta(adventure, key, value)
+            return
         with self._conn() as db:
-            self._set_meta(db, scoped_key(key), value)
+            self._set_meta(db, key, value)
 
     def get_meta(self, key: str, default: Any = None) -> Any:
-        own = scoped_key(key)
+        adventure = ADVENTURE.get()
+        if adventure and key in SCOPED_META:
+            value = self.get_adventure_meta(adventure, key)
+            if value is None and key in INHERITED_META:
+                return self.get_world_meta(key, default)
+            return default if value is None else value
+        return self.get_world_meta(key, default)
+
+    def get_adventure_meta(self, adventure: str, key: str) -> Any:
+        """One adventure's value of a scoped key (None if it has none)."""
         with self._conn() as db:
-            row = db.execute("SELECT value FROM meta WHERE key=?", (own,)).fetchone()
-            if row is None and own != key and key in INHERITED_META:
-                row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-        return json.loads(row["value"]) if row else default
+            row = db.execute("SELECT value FROM adventure_state WHERE adventure=? AND key=?", (adventure, key)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set_adventure_meta(self, adventure: str, key: str, value: Any) -> None:
+        with self._conn() as db:
+            db.execute(
+                "INSERT INTO adventure_state(adventure, key, value) VALUES(?, ?, ?) "
+                "ON CONFLICT(adventure, key) DO UPDATE SET value=excluded.value",
+                (adventure, key, json.dumps(value)),
+            )
+
+    # ---- quests, standings and parties -------------------------------------------
+
+    def adventure_values(self, key: str) -> dict[str, Any]:
+        """Every adventure's value of one scoped key, by adventure."""
+        with self._conn() as db:
+            rows = db.execute("SELECT adventure, value FROM adventure_state WHERE key=?", (key,)).fetchall()
+        return {r["adventure"]: json.loads(r["value"]) for r in rows}
+
+    def list_quests(self, adventure: str | None = None) -> list[dict[str, Any]]:
+        """An adventure's quest log (this request's adventure by default), oldest first."""
+        adventure = ADVENTURE.get() if adventure is None else adventure
+        with self._conn() as db:
+            rows = db.execute("SELECT data FROM quests WHERE adventure=? ORDER BY seq", (adventure,)).fetchall()
+        return [json.loads(r["data"]) for r in rows]
+
+    def save_quests(self, quests: list[dict[str, Any]], adventure: str | None = None) -> None:
+        """Replace an adventure's quest log with this list (in this order)."""
+        adventure = ADVENTURE.get() if adventure is None else adventure
+        with self._conn() as db:
+            db.execute("DELETE FROM quests WHERE adventure=?", (adventure,))
+            db.executemany(
+                "INSERT INTO quests(id, adventure, seq, status, data) VALUES(?, ?, ?, ?, ?)",
+                [(str(q.get("id") or uuid.uuid4().hex[:10]), adventure, i, str(q.get("status", "")), json.dumps(q))
+                 for i, q in enumerate(quests)],
+            )
+
+    def standings(self, adventure: str | None = None) -> dict[str, dict[str, Any]]:
+        """An adventure's standing with everyone it has met: target id -> record."""
+        adventure = ADVENTURE.get() if adventure is None else adventure
+        with self._conn() as db:
+            rows = db.execute("SELECT target_id, data FROM standings WHERE adventure=?", (adventure,)).fetchall()
+        return {r["target_id"]: json.loads(r["data"]) for r in rows}
+
+    def save_standings(self, book: dict[str, dict[str, Any]], adventure: str | None = None) -> None:
+        adventure = ADVENTURE.get() if adventure is None else adventure
+        with self._conn() as db:
+            db.execute("DELETE FROM standings WHERE adventure=?", (adventure,))
+            db.executemany(
+                "INSERT INTO standings(adventure, target_id, data) VALUES(?, ?, ?)",
+                [(adventure, k, json.dumps(v)) for k, v in book.items()],
+            )
+
+    def list_parties(self) -> dict[str, dict[str, Any]]:
+        """Every party in the world: party id (its leader's hero id) -> party."""
+        with self._conn() as db:
+            rows = db.execute("SELECT id, data FROM parties").fetchall()
+        return {r["id"]: json.loads(r["data"]) for r in rows}
+
+    def save_parties(self, parties: dict[str, dict[str, Any]]) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM parties")
+            db.executemany("INSERT INTO parties(id, data) VALUES(?, ?)", [(k, json.dumps(v)) for k, v in parties.items()])
 
     def get_world_meta(self, key: str, default: Any = None) -> Any:
         """The world's own value of a key, whoever's adventure this is."""
@@ -197,19 +303,13 @@ class WorldStore:
         with self._conn() as db:
             self._set_meta(db, key, value)
 
-    def move_meta(self, old: str, new: str) -> None:
-        with self._conn() as db:
-            db.execute("DELETE FROM meta WHERE key=?", (new,))
-            db.execute("UPDATE meta SET key=? WHERE key=?", (new, old))
-
     def forget_adventure(self, adventure: str) -> None:
-        """Remove a hero's adventure: their story log and their copy of every scoped key."""
+        """Remove a hero's adventure: their story log, state, quests and standings."""
         if not adventure:
             return
         with self._conn() as db:
-            for key in SCOPED_META:
-                db.execute("DELETE FROM meta WHERE key=?", (f"{key}@{adventure}",))
-            db.execute("DELETE FROM messages WHERE adventure=?", (adventure,))
+            for table in ("adventure_state", "quests", "standings", "messages"):
+                db.execute(f"DELETE FROM {table} WHERE adventure=?", (adventure,))
 
     def meta_keys(self, prefix: str) -> list[str]:
         """The meta keys that start with ``prefix``."""
@@ -539,13 +639,61 @@ class WorldStore:
 
     # ---- events --------------------------------------------------------------
 
-    def log_event(self, kind: str, payload: dict[str, Any], turn: int = 0) -> int:
+    def log_event(
+        self,
+        kind: str,
+        payload: dict[str, Any],
+        turn: int = 0,
+        *,
+        scope: str = "private",
+        text: str = "",
+        hex: Any = None,
+        day: int | None = None,
+    ) -> int:
+        """Append to the game log. Each event remembers whose adventure and which hero it
+        was about. ``scope`` "world" puts it in the world's chronicle with its ``text`` (one
+        line anyone may read), the ``hex`` it happened at, and the game ``day``."""
+        if day is None and scope == "world":
+            day = int((self.get_world_meta("clock") or {}).get("day", 1))
         with self._conn() as db:
             cur = db.execute(
-                "INSERT INTO events(turn, kind, payload, created_at) VALUES(?, ?, ?, ?)",
-                (turn, kind, json.dumps(payload), time.time()),
+                "INSERT INTO events(turn, kind, payload, created_at, adventure, hero_id, scope, text, hex, day) "
+                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (turn, kind, json.dumps(payload), time.time(), ADVENTURE.get(), HERO.get() or ADVENTURE.get(),
+                 scope, text, json.dumps(list(hex)) if hex else None, day),
             )
             return int(cur.lastrowid)
+
+    def events(
+        self, *, scope: str | None = None, adventure: str | None = None, kinds: tuple[str, ...] = (),
+        after_id: int = 0, limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Events newest first, filtered by scope, adventure and kind."""
+        where, args = ["id > ?"], [after_id]
+        if scope is not None:
+            where.append("scope = ?")
+            args.append(scope)
+        if adventure is not None:
+            where.append("adventure = ?")
+            args.append(adventure)
+        if kinds:
+            where.append(f"kind IN ({','.join('?' * len(kinds))})")
+            args.extend(kinds)
+        with self._conn() as db:
+            rows = db.execute(
+                f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?", (*args, limit)
+            ).fetchall()
+        return [
+            {"id": r["id"], "kind": r["kind"], "payload": json.loads(r["payload"]), "turn": r["turn"],
+             "created_at": r["created_at"], "adventure": r["adventure"], "hero_id": r["hero_id"],
+             "scope": r["scope"], "text": r["text"], "hex": json.loads(r["hex"]) if r["hex"] else None,
+             "day": r["day"]}
+            for r in rows
+        ]
+
+    def chronicle(self, limit: int = 30, after_id: int = 0) -> list[dict[str, Any]]:
+        """What the whole world has heard of, newest first (events of scope "world")."""
+        return self.events(scope="world", after_id=after_id, limit=limit)
 
 
 def _entity(row: sqlite3.Row) -> dict[str, Any]:

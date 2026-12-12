@@ -84,7 +84,9 @@ def test_a_check_goes_to_the_hero_the_dm_names(game):
     state = friend.post(f"/api/worlds/{wid}/play/act", json={"text": "I grab the rope"}).json()
     assert state["play"]["pending_check"]["hero"] == hers["id"]
     dm.turns.append(quiet_turn("It holds."))
-    state = client.post(f"/api/worlds/{wid}/play/roll").json()
+    from tests.test_play import play_out_challenge
+
+    state = play_out_challenge(client, wid)
     roll = next(m for m in reversed(state["messages"]) if m["kind"] == "roll")
     assert roll["text"].startswith("Tamsin's ")
 

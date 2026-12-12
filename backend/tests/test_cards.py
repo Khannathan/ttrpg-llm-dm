@@ -141,7 +141,7 @@ def test_a_sheet_becomes_a_deck_and_a_fighter():
     for role in ROLES:
         sheet = sim_hero(role, 3)
         f = decks.fighter(sheet)
-        assert f["max_hp"] == sheet["max_hp"] * decks.HP_SCALE
+        assert f["max_hp"] == sheet["max_hp"]  # heroes are made on the card scale
         assert 10 <= len(f["deck"]) <= 25
         assert f["row"] == ("back" if role in ("caster", "support") else "front")
         names = {c["name"] for c in f["deck"]}
@@ -214,25 +214,25 @@ def test_melee_cant_reach_the_back_row_while_the_front_holds():
         assert archer["hp"] < archer["max_hp"]
 
 
-def test_spend_cards_use_slots_then_play_weaker():
+def test_spend_cards_use_focus_then_play_weaker():
     c = cat.ability_card(
         {"id": "ray", "name": "Ray", "effect": "attack", "tier": 1, "kind": "spell"}
     )
     b, rng, h = fight(
         deck=[cat.copy_card(c) for _ in range(10)],
-        resources={"ruleset": "5e_like", "slots": {"1": 1}, "slots_max": {"1": 1}},
+        resources={"focus": {"name": "Focus", "points": 1, "max": 1}, "uses": {}},
         specs=[{"name": "Ogre", "threat": "elite"}],
     )
     f = foe(b)
     eng.play_card(b, rng, "pc", h["hand"][0]["uid"], f["id"])
     full = f["max_hp"] - f["hp"]
-    assert h["resources"]["slots"]["1"] == 0
+    assert h["resources"]["focus"]["points"] == 0
     entry = eng.play_card(b, rng, "pc", h["hand"][0]["uid"], f["id"])
     assert "weakened" in entry["spent"]
     assert (f["max_hp"] - f["hp"]) - full < full
 
 
-def test_technique_cards_spend_the_class_pool():
+def test_technique_cards_spend_focus_and_big_ones_limited_uses():
     c = cat.ability_card(
         {
             "id": "cleave",
@@ -244,10 +244,17 @@ def test_technique_cards_spend_the_class_pool():
     )
     b, rng, h = fight(
         deck=[cat.copy_card(c) for _ in range(10)],
-        resources={"pool": {"name": "Grit", "points": 2, "max": 2}},
+        resources={"focus": {"name": "Focus", "points": 2, "max": 2}, "uses": {}},
     )
     eng.play_card(b, rng, "pc", h["hand"][0]["uid"], foe(b)["id"])
-    assert h["resources"]["pool"]["points"] == 1
+    assert h["resources"]["focus"]["points"] == 1
+    big = cat.ability_card({"id": "quake", "name": "Quake", "effect": "strike", "tier": 3, "kind": "technique"})
+    b, rng, h = fight(
+        deck=[cat.copy_card(big) for _ in range(10)],
+        resources={"focus": {"name": "Focus", "points": 9, "max": 9}, "uses": {"quake": 1}},
+    )
+    eng.play_card(b, rng, "pc", h["hand"][0]["uid"], foe(b)["id"])
+    assert h["resources"]["uses"]["quake"] == 0 and h["resources"]["focus"]["points"] == 9
 
 
 def test_fade_and_keep():

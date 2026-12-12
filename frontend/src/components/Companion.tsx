@@ -29,6 +29,20 @@ export function bondWord(value: number): string {
   return "at odds with";
 }
 
+const DEED_WORDS: Record<string, string> = {
+  quest: "finishing quests",
+  boss: "felling great foes",
+  delve: "clearing delves",
+  bold: "the bold way",
+  careful: "the careful way",
+  kindness: "kind words earned",
+  cruelty: "making enemies",
+  lore: "new lore",
+  wealth: "fat purses",
+};
+
+const deedList = (kinds: string[]) => kinds.map((k) => DEED_WORDS[k] ?? k).join(", ");
+
 export function CompanionCard({
   worldId,
   c,
@@ -76,6 +90,26 @@ export function CompanionCard({
         <span className="muted">Wants to </span>
         {info.goal.replace(/^to\s+/i, "")}
       </p>
+      {c.deeds && (
+        <p className="small muted">
+          Likes {deedList(c.deeds.likes) || "little"}
+          {c.deeds.dislikes.length ? `; hates ${deedList(c.deeds.dislikes)}` : ""}.
+        </p>
+      )}
+      <p className="small muted">
+        {c.bond_card
+          ? `Lends you a ${c.bond_card} bond card in fights.`
+          : "Lends a bond card once Friendly (20+)."}
+      </p>
+      {canPart && (
+        <button
+          className="btn btn-quiet small"
+          title="Leave them at camp: needs camp today or a settlement"
+          onClick={() => api.bench(worldId, c.id, true).then(onState).catch((e) => window.alert((e as Error).message))}
+        >
+          Leave at camp
+        </button>
+      )}
       {canPart && (
         <button
           className="btn btn-quiet small"
@@ -171,6 +205,37 @@ export function Recruit({
           </div>
         </article>
       )}
+    </div>
+  );
+}
+
+export function Benched({
+  worldId,
+  list,
+  disabled,
+  onState,
+}: {
+  worldId: string;
+  list: Character[];
+  disabled: boolean;
+  onState: (s: PlayState) => void;
+}) {
+  if (!list.length) return null;
+  return (
+    <div className="companion-card">
+      <div className="kind">Waiting at camp</div>
+      {list.map((c) => (
+        <p key={c.id} className="small">
+          <strong>{c.name}</strong> <span className="muted">· {mood(c.companion!.approval)}</span>{" "}
+          <button
+            className="btn btn-quiet small"
+            disabled={disabled}
+            onClick={() => api.bench(worldId, c.id, false).then(onState).catch((e) => window.alert((e as Error).message))}
+          >
+            Call back
+          </button>
+        </p>
+      ))}
     </div>
   );
 }

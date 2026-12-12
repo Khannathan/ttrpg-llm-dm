@@ -1,6 +1,4 @@
 
-import pytest
-
 from app.rules import abilities as abl
 from app.rules import leveling as lvl
 from app.rules import levels as lv
@@ -63,86 +61,65 @@ def test_numbers_come_from_the_sheet():
     assert abl.numbers(spark, s) == {"ability": "INT", "mod": 3, "dc": 13, "dice": "1d10+3", "bonus": 5}
     n = abl.numbers(burst, s)
     assert n["dc"] == 13 and n["dice"] == "3d6" and n["save"] == "DEX"
-    assert "Uses a 1st-tier slot" in burst["summary"]
+    assert "Costs 1 Focus." in burst["summary"]
 
 
-@pytest.mark.parametrize("ruleset", ["5e_like", "homebrew", "narrative"])
-def test_costs_follow_the_ruleset(ruleset):
-    s = caster(ruleset=ruleset)
+def test_focus_pays_for_low_tiers_in_a_fight():
+    s = caster()
     burst = next(p for p in s["powers"] if p["tier"] == 1)
     spark = next(p for p in s["powers"] if p["tier"] == 0)
-    res = s["resources"]
-    for _ in range(2):
-        abl.spend(burst, res)
-    if ruleset == "homebrew":
-        assert res["points"] == 0
-    elif ruleset == "narrative":
-        assert res["uses"][burst["id"]] == 0
-    else:
-        assert res["slots"]["1"] == 0
-    assert not abl.can_use(burst, res)[0]
-    assert abl.spend(spark, res) == ""  # at will
-    # A long rest brings it all back.
-    abl.refresh_powers(s, abl.default_progression("caster"), ruleset, rest=True)
-    assert abl.can_use(burst, s["resources"])[0]
-
-
-def test_techniques_spend_the_class_pool():
-    s = caster(level=3, role="martial")
-    pool = s["resources"]["pool"]
-    assert pool == {"name": "Grit", "points": 4, "max": 4}
-    blow = next(p for p in s["powers"] if p["kind"] == "technique" and p["tier"] == 1)
-    assert "Costs 1 Grit." in blow["summary"]
+    res = abl.fresh_focus(s["resources"])
+    assert res["focus"] == {"name": "Focus", "points": 4, "max": 4}
     for _ in range(4):
-        assert abl.spend(blow, s["resources"]) == "1 Grit"
-    ok, why = abl.can_use(blow, s["resources"])
-    assert not ok and "Grit" in why
-    # A short rest refills it.
-    assert abl.short_rest(s["resources"]) == 4
-    assert abl.can_use(blow, s["resources"])[0]
+        assert abl.spend(burst, res) == "1 Focus"
+    ok, why = abl.can_use(burst, res)
+    assert not ok and "Focus" in why
+    assert abl.spend(spark, res) == ""  # at will
+    # Outside a fight a Focus ability is free; every new fight starts full.
+    assert abl.can_use(burst, res, in_fight=False)[0] and abl.spend(burst, res, in_fight=False) == ""
+    assert abl.fresh_focus(res)["focus"]["points"] == 4
+    assert abl.short_rest(res) == 4
 
 
-def test_pool_sizes_and_names():
-    assert [abl.pool_max(lv, "full") for lv in (1, 5, 10)] == [2, 6, 11]
-    assert [abl.pool_max(lv, "half") for lv in (1, 4, 10)] == [2, 3, 6]
-    assert abl.pool_max(5, None) == 0
-    assert caster(level=3, role="hybrid")["resources"]["pool"]["name"] == "Focus"
-    assert "pool" not in caster(level=3)["resources"]  # pure casters have slots only
-    s = caster(level=2, role="skirmisher")
-    s["pool_name"] = "Nerve"
-    abl.refresh_powers(s, abl.default_progression("skirmisher"), "5e_like")
-    assert s["resources"]["pool"]["name"] == "Nerve"
-    assert "Costs 1 Nerve." in next(p for p in s["powers"] if p["tier"] == 1)["summary"]
-
-
-def test_pool_grows_on_level_up_and_keeps_spent_points():
+def test_every_class_uses_focus():
     s = caster(level=3, role="martial")
-    s["resources"]["pool"]["points"] = 1
-    s["level"] = lv.first_level(4)
-    abl.refresh_powers(s, abl.default_progression("martial"), "5e_like")
-    assert s["resources"]["pool"] == {"name": "Grit", "points": 2, "max": 5}
-
-
-def test_old_saves_without_a_pool_fall_back_to_once_per_fight():
-    s = caster(level=3, role="martial")
-    del s["resources"]["pool"]
+    assert s["resources"]["focus"] == {"name": "Focus", "points": 4, "max": 4}
     blow = next(p for p in s["powers"] if p["kind"] == "technique" and p["tier"] == 1)
-    abl.spend(blow, s["resources"])
-    assert not abl.can_use(blow, s["resources"])[0]
+    assert "Costs 1 Focus." in blow["summary"]
+    assert [abl.focus_max(r, "caster") for r in (1, 5, 10)] == [4, 12, 22]
+    assert [abl.focus_max(r, "hybrid") for r in (1, 5, 10)] == [4, 10, 17]
+    assert [abl.focus_max(r, "martial") for r in (1, 5, 10)] == [2, 6, 11]
+    assert abl.pool_name(caster(level=3, role="skirmisher")) == "Focus"
 
 
-def test_leveling_adds_slots_and_new_spells():
-    s = caster(level=2)
-    s["level"] = lv.first_level(3) - 1  # the last level of rank 2: the next one opens rank 3
-    s["xp"] = lv.xp_for(lv.first_level(3))
-    s["resources"]["slots"]["1"] = 0
+def test_big_abilities_are_limited_uses_back_at_camp():
+    s = caster(level=5)
+    big = next(p for p in s["powers"] if p["tier"] >= abl.LIMITED_FROM)
+    assert "Limited:" in big["summary"] and "make camp" in big["summary"]
+    res = s["resources"]
+    n = res["uses"][big["id"]]
+    assert n == abl.uses_per_camp(big) >= 1
+    for _ in range(n):
+        assert abl.spend(big, res) == "a use"
+    assert not abl.can_use(big, res)[0] and not abl.can_use(big, res, in_fight=False)[0]
+    assert abl.fresh_focus(res)["uses"][big["id"]] == 0  # a new fight doesn't bring them back
+    abl.refresh_powers(s, abl.default_progression("caster"), "", rest=True)
+    assert abl.can_use(big, s["resources"])[0]
+
+
+def test_level_up_brings_new_abilities_ready_and_keeps_spent_uses():
+    s = caster(level=5)
+    big = next(p for p in s["powers"] if p["tier"] >= abl.LIMITED_FROM)
+    s["resources"]["uses"][big["id"]] = 0
+    s["level"] = lv.first_level(6) - 1
+    s["xp"] = lv.xp_for(lv.first_level(6))
     klass = {"name": "Mage", "data": {"abilities": abl.default_progression("caster"), "features": []}}
     preview = lvl.preview(s, klass)
-    assert preview["resources"] == "+1 1st-tier slot, +2 2nd-tier slot"
-    assert [p["name"] for p in preview["powers"]] == ["Piercing Ray"]
+    assert preview["resources"] == "+2 Focus"
     got = lvl.level_up(s, klass, lvl.LevelUpChoice())
-    assert [p["name"] for p in got["powers"]] == ["Piercing Ray"]
-    assert s["resources"]["slots"] == {"1": 1, "2": 2}  # spent slots stay spent; new ones arrive
+    assert s["resources"]["uses"][big["id"]] == 0
+    assert all(s["resources"]["uses"].get(p["id"]) == abl.uses_per_camp(p) for p in got["powers"] if abl.limited(p))
+    assert s["resources"]["focus"]["max"] == 14
 
 
 # ---- through the API ---------------------------------------------------------------
@@ -150,7 +127,7 @@ def test_leveling_adds_slots_and_new_spells():
 
 def test_heroes_get_their_class_abilities(game):  # noqa: F811
     client, wid, pc, _ = game
-    assert pc["powers"] and pc["resources"]["ruleset"]
+    assert pc["powers"] and pc["resources"]["focus"]["max"] >= 1
     store = client.app.state.app.worlds.open(wid)
     klass = store.get_entity(pc["class"]["id"])
     assert klass["data"]["abilities"]  # generated once and kept with the class

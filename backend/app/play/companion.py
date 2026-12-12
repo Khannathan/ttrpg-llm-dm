@@ -4,7 +4,8 @@ The DM model writes a companion (name, people, calling, personality, a goal of t
 what they approve of and what they can't stand). The code builds their sheet exactly as
 it does for the player, keeps their approval as a number, and decides when they warn
 you or leave. In play the DM voices them and says how each scene sits with them, as a
-small number; the code clamps it and keeps the score.
+small number. Since rework stage 14 that number is ignored: approval moves by deeds the
+game records (``play/approval.py``).
 
 Companions are stored as characters with ``owner = "ai"``. Up to two travel at once.
 With two, each also has a view of the other (a "bond", -100 to 100) that the DM nudges

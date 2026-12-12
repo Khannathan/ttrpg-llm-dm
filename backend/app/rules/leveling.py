@@ -1,8 +1,8 @@
 """Leveling up: the XP table, hit points, proficiency, ability increases and new features.
 
 All of it is code. A level-up never asks the model for anything, so it is instant and
-the numbers can't drift. Levels run 1-50 for now; classes are written for ten *ranks* of
-five levels each (see ``rules.levels``).
+the numbers can't drift. Levels run 1-100; classes are written for ten *ranks* of five
+levels each (see ``rules.levels``), and every level brings something (``rules.growth``).
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.rules import abilities as abl
+from app.rules import growth
 from app.rules import levels as lv
 from app.rules.character import ABILITIES, SKILLS, hp_scale, modifier
 from app.rules.dice import Dice
@@ -70,6 +71,7 @@ class LevelUpChoice(BaseModel):
         default_factory=dict,
         description="At levels 16 and 36: +2 to one ability or +1 to two",
     )
+    knack: str | None = Field(None, description="On a knack level (3, 8, 13 ...): the knack to take; empty = a sensible pick")
 
     @field_validator("increases")
     @classmethod
@@ -106,30 +108,17 @@ def preview(sheet: dict[str, Any], klass: dict[str, Any]) -> dict[str, Any]:
             if lv.first_level(int(p["level"])) == level
         ],
         "resources": _resource_gain(sheet, level),
+        "step": growth.step(level, {**sheet, "level": level}),
+        "knacks": growth.knack_list(sheet) if growth.kind(level) == "knack" else [],
     }
 
 
 def _resource_gain(sheet: dict[str, Any], level: int) -> str:
-    """What the next level adds to slots, points or the technique pool, in words ('' if nothing)."""
-    ruleset = sheet.get("ruleset", "5e_like")
-    now = abl.resources_for(sheet, ruleset)
-    after = abl.resources_for({**sheet, "level": level}, ruleset)
-    gains: list[str] = []
-    if "points_max" in now:
-        gain = after["points_max"] - now["points_max"]
-        if gain:
-            gains.append(f"+{gain} spell points")
-    if "slots_max" in now:
-        gains += [
-            f"+{n - now['slots_max'].get(t, 0)} {abl.TIER_NAMES[int(t)]}-tier slot"
-            for t, n in after["slots_max"].items()
-            if n > now["slots_max"].get(t, 0)
-        ]
-    if "pool" in after:
-        gain = after["pool"]["max"] - (now.get("pool") or {}).get("max", 0)
-        if gain:
-            gains.append(f"+{gain} {after['pool']['name']}")
-    return ", ".join(gains)
+    """What the next level adds to Focus, in words ('' if nothing)."""
+    now = abl.resources_for(sheet)
+    after = abl.resources_for({**sheet, "level": level})
+    gain = after["focus"]["max"] - now["focus"]["max"]
+    return f"+{gain} Focus" if gain else ""
 
 
 def new_features(sheet: dict[str, Any], klass: dict[str, Any], level: int) -> list[dict[str, str]]:
@@ -175,6 +164,11 @@ def level_up(
                 raise LevelUpError(f"{a} can't go above {SCORE_CAP}")
     elif choice.increases:
         raise LevelUpError(f"Ability increases come at levels {' and '.join(map(str, ASI_LEVELS))}")
+    knack = None
+    if growth.kind(level) == "knack":
+        knack = choice.knack or growth.auto_knack(sheet)
+        if knack and not growth.knack_open(sheet, knack):
+            raise LevelUpError("Pick a knack you haven't taken five times")
 
     old_con = sheet["abilities"]["CON"]["mod"]
     for a, n in choice.increases.items():
@@ -197,6 +191,7 @@ def level_up(
     sheet["max_hp"] += gain
     sheet["hp"] = min(sheet["max_hp"], sheet["hp"] + gain)
 
+    took = growth.take_knack(sheet, knack) if knack else None
     feats = new_features(sheet, klass, level)
     sheet.setdefault("features", []).extend(feats)
     progression = klass.get("data", {}).get("abilities")
@@ -214,6 +209,8 @@ def level_up(
         "increases": choice.increases,
         "features": feats,
         "powers": [{"name": p["name"], "kind": p["kind"]} for p in learned],
+        "step": growth.step(level, sheet),
+        "knack": took,
     }
 
 

@@ -121,7 +121,7 @@ def check(role: str, drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not any(int(d["level"]) == 1 and int(d["tier"]) == 0 and d["effect"] in DAMAGING for d in drafts):
         raise BookError("Keep one at-will (tier 0) attack, blast or strike at level 1")
     if abl.caster_kind(role) == "full" and not any(int(d["level"]) == 1 and int(d["tier"]) >= 1 for d in drafts):
-        raise BookError("This class spends spell slots from level 1, so it needs a tier 1 ability at level 1")
+        raise BookError("This class casts from level 1, so it needs a tier 1 ability at level 1")
     return abl.build_progression(role, drafts)
 
 

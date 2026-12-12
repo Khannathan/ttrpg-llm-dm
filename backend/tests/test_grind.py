@@ -109,7 +109,7 @@ def test_danger_sets_the_band_and_the_count():
     bands = grind.spot_bands(1, 20, 4, [5, 6, 7, 5])
     assert bands[0][0] == 1 and bands[-1][1] == 20
     assert all(b[0] <= a[1] + 1 for a, b in zip(bands, bands[1:]))  # no gaps between neighbours
-    assert grind.recommended_cp(1) == 99
+    assert grind.recommended_cp(1) == grind.REF_CP[0]
     assert grind.recommended_cp(lv.first_level(20)) == grind.REF_CP[-1]
     assert grind.recommended_cp(3) > grind.recommended_cp(1)
 
@@ -123,7 +123,7 @@ def test_the_reference_tables_match_real_heroes(rank):
 
     heroes = [hero(r, rank) for r in KEY]
     cp = statistics.median(decks.card_power(h) for h in heroes)
-    hp = sum(h["max_hp"] * 4 for h in heroes) / len(heroes)
+    hp = sum(h["max_hp"] for h in heroes) / len(heroes)
     level = lv.first_level(rank)
     assert abs(cp - grind.recommended_cp(level)) / cp < 0.1
     assert abs(hp - grind.reference_hp(level)) / hp < 0.1
@@ -171,7 +171,8 @@ def test_the_fifth_fight_is_the_boss_and_fills_the_well(game):
     assert [f["name"] for f in foes] == [spot["boss"]["name"]]
     state = _play_out(client, wid, state)
     run = client.get(f"/api/worlds/{wid}/play/grind").json()["run"]
-    assert run["well"] and run["streak"] == grind.BOSS_EVERY
+    ends = [(m["kind"], m["text"][:160]) for m in state["messages"][-6:]]
+    assert run["well"] and run["streak"] == grind.BOSS_EVERY, (run, ends)  # what happened, if it ever fails
     # The well: a short rest that doesn't use one of the day's two.
     sheet = store.get_character(pc["id"])
     sheet["hp"] = 10

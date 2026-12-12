@@ -1700,6 +1700,10 @@ button.combatant[aria-pressed="true"] {
   font-style: italic;
   font-size: 1.1rem;
 }
+.msg-companion_mood {
+  color: var(--muted, #9a9a9a);
+  font-size: 0.9rem;
+}
 .msg-companion_joined {
   color: #8fc79a;
 }
@@ -4178,4 +4182,108 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   border: 1px dashed var(--brass-dim);
   color: var(--brass);
   cursor: help;
+}
+
+/* On the road: travel takes real seconds. */
+.road-bar .road-track {
+  height: 6px;
+  margin-top: 0.4rem;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.road-bar .road-track span {
+  display: block;
+  height: 100%;
+  background: #c9a646;
+  transition: width 0.25s linear;
+}
+.raid-list button {
+  margin-left: 0.4rem;
+}
+
+/* Abilities in a fight (card-native abilities). */
+.in-fights-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  margin-bottom: 0.4rem;
+}
+.in-fights-table th,
+.in-fights-table td {
+  text-align: left;
+  padding: 0.25rem 0.5rem 0.25rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.cb-resist {
+  opacity: 0.8;
+  font-size: 0.85em;
+}
+
+/* Skill challenges: a check played with the hero's deck */
+.challenge-hand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+.challenge-card {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 7.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line, #8884);
+  border-radius: 6px;
+  background: var(--panel, transparent);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.challenge-card[aria-pressed="true"] {
+  outline: 2px solid var(--accent, #c90);
+}
+.challenge-card.strong .num {
+  font-weight: 700;
+}
+.challenge-card.weak {
+  opacity: 0.7;
+}
+
+/* the seven hubs (rework stage 15) */
+.hub-nav {
+  margin-bottom: 0.8rem;
+}
+.hub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.hub-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  padding: 0.35em 0.9em;
+  cursor: pointer;
+}
+.hub-tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--brass);
+}
+.hub-tab.attention {
+  color: var(--brass);
+}
+.hub-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.hub-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.5rem 0 0;
 }

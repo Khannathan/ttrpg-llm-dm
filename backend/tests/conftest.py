@@ -2,6 +2,8 @@ import os
 
 # The world clock's background ticker stays off in tests; they move clocks themselves.
 os.environ.setdefault("TTRPG_CLOCK_TICK", "0")
+# Journeys take real seconds in play; tests arrive at once unless they set this themselves.
+os.environ.setdefault("TTRPG_TRAVEL_SECS", "0")
 
 import pytest
 
@@ -18,11 +20,13 @@ def isolated_data_dir(tmp_path, monkeypatch):
 def adventure_scope():
     """Tests that read the world straight from its store set ADVENTURE to the hero they
     play (as the server does per request); this puts it back afterwards."""
-    from app.storage.world_store import ADVENTURE
+    from app.storage.world_store import ADVENTURE, HERO
 
     token = ADVENTURE.set("")
+    hero = HERO.set("")
     yield
     ADVENTURE.reset(token)
+    HERO.reset(hero)
 
 
 def as_hero(hero_id: str) -> None:

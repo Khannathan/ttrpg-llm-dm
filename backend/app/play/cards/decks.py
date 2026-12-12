@@ -13,8 +13,10 @@ on it (``hp_scale`` 4) is used as it is; a classic sheet is scaled for the fight
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
+from app.play.cards import alignment as algn
 from app.play.cards import catalog as cat
 from app.play.cards import engine as eng
 from app.play.cards import feats, gear
@@ -34,12 +36,11 @@ def card_factor(sheet: dict[str, Any]) -> int:
 
 
 def key_mod(sheet: dict[str, Any]) -> int:
-    """The modifier that strengthens a hero's cards: their class's key ability, at most +3."""
-    abil = sheet.get("abilities") or {}
-    ability = abl.cast_ability(sheet)
-    if (sheet.get("class_role") or "martial") in ("martial", "skirmisher", "hybrid"):
-        ability = max(("STR", "DEX"), key=lambda a: abil.get(a, {}).get("mod", 0))
-    return max(0, min(3, int(abil.get(ability, {}).get("mod", 0))))
+    """The modifier of the class's key ability (no cap). Cards no longer add it flat: each
+    card is scaled by its own ability (``cards.abilities``)."""
+    from app.play.cards import abilities as cab
+
+    return cab.mods(sheet)[cab.key_ability(sheet)]
 
 
 def defense_factor(sheet: dict[str, Any]) -> float:
@@ -66,7 +67,7 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
             p for p in sheet.get("powers") or [] if p.get("effect") != "utility"
         ],
         level=level,
-        mod=key_mod(sheet),
+        mod=0,  # each card is scaled by its own ability below
         offhand=offhand(inv),
         trinkets=[t for t in (equipped(inv, k) for k in TRINKETS) if t],
     )
@@ -78,6 +79,14 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     while len(deck) < MIN_DECK and basics:
         deck.append(cat.copy_card(basics[i % len(basics)]))
         i += 1
+    from app.play.cards import abilities as cab
+
+    from app.rules import growth
+
+    cap = growth.capstone(sheet)  # level 96 on
+    if cap:
+        deck.append(cap)
+    mastered = growth.mastered(sheet)  # levels 51 on
     rec = sheet.get("deck") or {}
     upgraded = set(rec.get("upgraded") or [])
     removed = set(rec.get("removed") or [])
@@ -91,9 +100,12 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         if cid in upgraded:
             c = cat.upgrade(c)
+        if mastered and str(c.get("key", "")).startswith("ability:") and c["key"][8:] in mastered:
+            c = growth.master(c)
         c["id"] = cid
+        cab.apply(c, sheet)
         cat.scale_defense(c, factor)
-        out.append(c)
+        out.append(algn.tag(c))
     return out
 
 
@@ -125,6 +137,7 @@ def with_gimmick(sheet: dict[str, Any], deck: list[dict[str, Any]], level: int) 
             if guards > GIMMICK_BASICS:
                 continue
         out.append(c)
+    from app.play.cards import abilities as cab
     from app.play.cards.gimmicks import riders
 
     for c in deck:  # class abilities carry a small piece of the gimmick
@@ -135,10 +148,10 @@ def with_gimmick(sheet: dict[str, Any], deck: list[dict[str, Any]], level: int) 
         c = rcp.build(key, level)
         c["source"] = "gimmick"
         c["name"] = gm.card_name(sheet, key, c["name"])
-        mod = key_mod(sheet)
-        for e in c["effects"]:  # the class's key ability strengthens its blows, as on ability cards
-            if e["do"] in ("damage", "command", "regalia", "sacrifice") and "amount" in e:
-                e["amount"] = int(e["amount"]) + mod
+        c["ability"] = cab.key_ability(sheet)  # the class's key ability strengthens its cards
+        for e in c["effects"]:  # its own rule amounts (command, regalia...) grow with it too
+            if e["do"] in ("command", "regalia", "sacrifice") and isinstance(e.get("amount"), (int, float)):
+                e["amount"] = max(1, round(e["amount"] * cab.factor(cab.mods(sheet)[c["ability"]])))
         out.append(c)
     return out
 
@@ -164,8 +177,10 @@ def collection(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     rec = sheet.get("deck") or {}
     removed = set(rec.get("removed") or [])
     upgraded = set(rec.get("upgraded") or [])
+    from app.play.cards import abilities as cab
+
     earned = [
-        cat.upgrade(dict(c)) if c.get("id") in upgraded else dict(c)
+        algn.tag(cab.apply(cat.upgrade(copy.deepcopy(c)) if c.get("id") in upgraded else copy.deepcopy(c), sheet))
         for c in rec.get("earned") or []
         if c.get("id") not in removed
     ]
@@ -218,19 +233,34 @@ def _cp_value(c: dict[str, Any], level: int, factor: float) -> float:
     return max(0.0, v)
 
 
+CP_WEIGHTS = (1.5, 1.0, 0.5)  # best third, middle third, weakest third of a deck
+
+
+def _weighted(values: list[float]) -> float:
+    """A deck's average card value, leaning toward its best cards: you play your best
+    draws and hold the rest, so the strongest third counts three times the weakest."""
+    if not values:
+        return 0.0
+    ranked = sorted(values, reverse=True)
+    n = len(ranked)
+    weights = [CP_WEIGHTS[min(2, i * 3 // n)] for i in range(n)]
+    return sum(v * w for v, w in zip(ranked, weights)) / sum(weights)
+
+
 def card_power(sheet: dict[str, Any]) -> int:
     deck = build_deck(sheet)
     if not deck:
         return 0
     level = int(sheet.get("level", 1))
     factor = defense_factor(sheet) or 1.0
-    total = 0.0
+    values = []
     for c in deck:
         v = _cp_value(c, level, factor)
         if c.get("spend") and c.get("fallback") is not None:
             dry = {**cat.copy_card(c), "effects": c["fallback"], "spend": None, "tier": 0}
             v = SPEND_SHARE * v + (1 - SPEND_SHARE) * _cp_value(dry, level, factor)
-        total += v
+        values.append(v)
+    total = _weighted(values) * len(deck)
     for p in passives(sheet):
         if p["kind"] == "feat":
             total += feats.value({"kind": "fight", "def": p["def"], "n": p["n"]})
@@ -324,6 +354,7 @@ def fighter(
     sheet: dict[str, Any], uid: str = "pc", controlled: str = "player"
 ) -> dict[str, Any]:
     """A party fighter for a card fight, from a character sheet."""
+    from app.play.cards import abilities as cab
     from app.play.cards import gimmicks as gm
 
     role = sheet.get("class_role") or "martial"
@@ -339,11 +370,12 @@ def fighter(
         character_id=sheet.get("id"),
         role=role,
         level=int(sheet.get("level", 1)),
-        resources=sheet.get("resources") or {},
+        resources=abl.fresh_focus(sheet.get("resources") or {}),  # Focus fills for every fight
         belt=belt(sheet),
         passives=passives(sheet),
         gimmick=gid or None,
         growth=grown,
+        stats=cab.stats(sheet),
     )
     if h.get("gimmick"):
         h["gimmick"]["word"] = gm.word_of(sheet, gid)  # the class's own name for its resource

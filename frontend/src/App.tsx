@@ -25,7 +25,7 @@ export function App() {
   else if (section === "settings" && isHost) page = <Settings />;
   else if (section === "account") page = <AccountPage />;
   else if (section === "world" && id) {
-    const t = (WORLD_TABS as readonly string[]).includes(tab ?? "") ? (tab as (typeof WORLD_TABS)[number]) : "play";
+    const t = (WORLD_TABS as readonly string[]).includes(tab ?? "") ? (tab as (typeof WORLD_TABS)[number]) : tab === "play" ? "play" : "map";
     page = <WorldView key={id} worldId={id} tab={(t === "edit" || t === "players") && !isHost ? "play" : t} sub={sub} />;
   } else page = <WorldList />;
 

@@ -3,6 +3,7 @@ at camp, and orders and tactics in a fight."""
 
 
 from app.play import companion as comp
+from tests.conftest import as_hero
 from tests.test_play import game, quiet_turn, recruit  # noqa: F401  (the fixture)
 
 
@@ -43,8 +44,8 @@ def test_both_companions_react_by_name(game):  # noqa: F811
     )
     state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I let him go"}).json()
     after = {c["id"]: c["companion"]["approval"] for c in state["companions"]}
-    assert after[a["id"]] == a["companion"]["approval"] + 9
-    assert after[b["id"]] == b["companion"]["approval"] - 6
+    # The DM gives them a voice; only recorded deeds move approval (rework stage 14).
+    assert after == {a["id"]: a["companion"]["approval"], b["id"]: b["companion"]["approval"]}
     said = [m for m in state["messages"] if m["kind"] == "companion"][-2:]
     assert {m["data"]["name"] for m in said} == {a["name"], b["name"]}
     # Each sees the other in the brief.
@@ -52,20 +53,25 @@ def test_both_companions_react_by_name(game):  # noqa: F811
 
 
 def test_companions_who_cant_stand_each_other_split_up(game):  # noqa: F811
+    from app.play.hubs import companions as cmp
+    from tests.test_grind import _store
+
     client, wid, pc, dm = game
     a, b = two(client, wid, pc)["companions"]
-    state = None
-    for _ in range(12):
-        dm.turns.append(
-            party_turn(
-                "They bicker.",
-                {"who": a["name"], "says": "", "approval": 1, "toward_other": -3},
-                {"who": b["name"], "says": "", "approval": 0, "toward_other": -3},
-            )
-        )
-        state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I ignore them"}).json()
-        if len(state["companions"]) < 2:
+    store = _store(client, wid)
+    as_hero(pc["id"])
+    for cid, deeds in ((a["id"], {"likes": ["kindness"], "dislikes": []}), (b["id"], {"likes": [], "dislikes": ["kindness"]})):
+        c = store.get_character(cid)
+        c["companion"]["deeds"] = deeds
+        store.put_character(c["name"], {k: v for k, v in c.items() if k not in ("id", "owner", "name", "created_at")},
+                            owner=c["owner"], character_id=cid)  # fmt: skip
+    play = store.get_meta("play")
+    for _ in range(30):
+        cmp.deed(store, play, "kindness", "a good word earned")
+        if len(play["companions"]) < 2:
             break
+    store.set_meta("play", play)
+    state = client.get(f"/api/worlds/{wid}/play").json()
     assert any(m["kind"] == "companion_warn" and "choose" in m["text"] for m in state["messages"])
     assert len(state["companions"]) == 1
     left = b if state["companions"][0]["id"] == a["id"] else a

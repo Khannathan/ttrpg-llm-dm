@@ -359,9 +359,6 @@ const BLANK: ClassForm = {
   features: [{ name: "", description: "" }],
 };
 
-// Roles whose techniques spend from a pool, and the name it gets if left blank.
-const POOL_DEFAULT: Record<string, string> = { martial: "Grit", skirmisher: "Edge", hybrid: "Focus" };
-
 function ClassMaker({
   worldId,
   abilities,
@@ -490,22 +487,6 @@ function ClassMaker({
               </div>
             )}
           </div>
-          {POOL_DEFAULT[form.role] && (
-            <div className="field">
-              <label htmlFor="cm-pool">What its techniques draw on</label>
-              <input
-                id="cm-pool"
-                type="text"
-                maxLength={40}
-                value={form.resource_name ?? ""}
-                placeholder={POOL_DEFAULT[form.role]}
-                onChange={(e) => put("resource_name", e.target.value)}
-              />
-              <span className="hint">
-                A pool like Grit, Ki or Fury. Techniques spend one point per tier; it grows each level{form.role === "hybrid" ? " (half as fast for hybrids, who also cast)" : ""} and a short rest refills it.
-              </span>
-            </div>
-          )}
           {gimmicks.length > 0 && (
             <div className="field">
               <label htmlFor="cm-gimmick">Deck gimmick</label>
@@ -787,6 +768,9 @@ function DetailsStep({
 
       <fieldset className="field plain">
         <legend>Alignment</legend>
+        <span className="hint">
+          Cards lean lawful or chaotic, good or evil by what they do. New card offers favour the ones that match you.
+        </span>
         <div className="align-grid" role="radiogroup" aria-label="Alignment">
           {ALIGN_GRID.flat().map((a) => (
             <label key={a} className="align-cell" data-selected={c.alignment === a || undefined}>

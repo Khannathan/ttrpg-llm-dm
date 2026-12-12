@@ -8,6 +8,7 @@ import random
 import uuid
 from typing import Any
 from app.llm.structured import LLMService
+from app.play import track as trk
 from app.play import clock as clk
 from app.play import companion as comp
 from app.play import quests as qst
@@ -133,6 +134,8 @@ def renown_view(store: WorldStore) -> dict[str, Any]:
     return {
         **ren.view(character, regions, here["id"] if here else None),
         "squire": sq_.view(character),
+        "chronicle": trk.view(character),
+        "streak": int(_core._require(store)[0].get("story_streak", 0)),
         "town": town["name"] if town else None,
         "hire_cost": sq_.HIRE_COST,
         "wage": sq_.WAGE,
@@ -441,10 +444,10 @@ def recruit(store: WorldStore) -> dict[str, Any]:
     play["candidate_id"] = None
     party = pty.party_of(store, character["id"])
     if party and character["id"] != party["id"]:  # they leave with whoever recruited them
-        parties = dict(store.get_world_meta(pty.PARTIES) or {})
+        parties = store.list_parties()
         brought = parties[party["id"]].setdefault("brought", {})
         brought[character["id"]] = [*brought.get(character["id"], []), cid]
-        store.set_world_meta(pty.PARTIES, parties)
+        store.save_parties(parties)
     play["turn"] += 1
     store.add_message(
         "companion_joined",

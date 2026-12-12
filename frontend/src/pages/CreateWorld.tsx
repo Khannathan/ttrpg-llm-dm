@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AddOnInfo, type RebuildOptions, type WorldSettings } from "../api";
+import { api, type AddOnInfo, type FogSharing, type RebuildOptions, type WorldSettings } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
 import { KeepParts, keepAll, settled, type Choices as KeepChoices } from "../components/KeepParts";
 import { go } from "../router";
@@ -19,6 +19,7 @@ const DEFAULTS: WorldSettings = {
   notes: "",
   seed: null,
   world_pace: "normal",
+  fog_sharing: "party_guild",
   offscreen_fall: false,
   skills: "standard",
   skill_pace: 1,
@@ -247,20 +248,6 @@ export function CreateWorld({ rebuildFrom }: { rebuildFrom?: string } = {}) {
               )}
             </fieldset>
 
-            <fieldset className="field">
-              <legend>Base rules</legend>
-              <Choices
-                name="ruleset"
-                value={s.ruleset}
-                onChange={(v) => set("ruleset", v)}
-                options={[
-                  ["5e_like", "Close to 5th edition"],
-                  ["homebrew", "Simplified d20"],
-                  ["narrative", "Story first, light dice"],
-                ]}
-              />
-            </fieldset>
-
             {addons.length > 0 && (
               <fieldset className="field">
                 <legend>Add-on rules</legend>
@@ -381,14 +368,21 @@ export function CreateWorld({ rebuildFrom }: { rebuildFrom?: string } = {}) {
                   </div>
                 </div>
                 <div className="field">
-                  <label htmlFor="pace">How much happens while you rest</label>
+                  <label htmlFor="pace">How much happens in the world each day</label>
                   <select id="pace" value={s.world_pace} onChange={(e) => set("world_pace", e.target.value as WorldSettings["world_pace"])}>
                     <option value="still">Nothing: the world waits for you</option>
                     <option value="slow">A little</option>
                     <option value="normal">A fair amount</option>
                     <option value="fast">A lot: wars, plagues and feuds come often</option>
                   </select>
-                  <span className="hint">Each long rest, factions act, towns prosper or suffer, and news spreads.</span>
+                  <span className="hint">Each game day (an hour of real time), factions act, towns prosper or suffer, raids come, and news spreads.</span>
+                </div>
+                <div className="field">
+                  <label htmlFor="fog">Who shares the map a hero uncovers</label>
+                  <select id="fog" value={s.fog_sharing ?? "party_guild"} onChange={(e) => set("fog_sharing", e.target.value as FogSharing)}>
+                    <option value="party_guild">Their party and guild</option>
+                    <option value="everyone">Every hero in the world</option>
+                  </select>
                 </div>
                 <label className="check-row">
                   <input type="checkbox" checked={!!s.offscreen_fall} onChange={(e) => set("offscreen_fall", e.target.checked)} />

@@ -85,9 +85,9 @@ def test_standing_is_per_hero(game):
     store = client.app.state.app.worlds.open(wid)
     town = store.get_meta("start")["settlement_id"]
     ADVENTURE.set(pc["id"])
-    store.set_meta("reputation", {town: {"affinity": -70, "notoriety": 20}})
+    store.save_standings({town: {"affinity": -70, "notoriety": 20}})
     ADVENTURE.set(hers["id"])
-    assert store.get_meta("reputation") is None
+    assert store.standings() == {}
 
 
 def test_players_cant_take_up_each_others_heroes(game):

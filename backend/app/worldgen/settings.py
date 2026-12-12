@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.domain import Ruleset
 from app.worldgen import scale
@@ -34,7 +34,7 @@ def addon_on(store: object, addon: str) -> bool:
     return addon in (settings.get("addons") or []) and bool(ADDONS.get(addon, {}).get("ready"))
 
 
-CLASS_COUNTS = {Ruleset.FIVE_E: 6, Ruleset.HOMEBREW: 5, Ruleset.NARRATIVE: 4}
+CLASS_COUNTS = {Ruleset.FIVE_E: 6}
 
 
 class WorldSettings(BaseModel):
@@ -59,6 +59,11 @@ class WorldSettings(BaseModel):
     )
     content_rating: Literal["family", "teen", "mature"] = "teen"
     ruleset: Ruleset = Ruleset.FIVE_E
+
+    @field_validator("ruleset", mode="before")
+    @classmethod
+    def _one_ruleset(cls, v: object) -> Ruleset:
+        return Ruleset.FIVE_E  # older worlds named a base ruleset that no longer exists
     addons: list[AddOn] = Field(
         default_factory=list, description="Add-on rulesets on top of the base ruleset"
     )
@@ -93,6 +98,10 @@ class WorldSettings(BaseModel):
     )
     review_steps: bool = Field(
         False, description="Pause after each world-building step so the player can look it over, edit or redo it"
+    )
+    fog_sharing: Literal["party_guild", "everyone"] = Field(
+        "party_guild",
+        description="Who shares the map a hero uncovers: their party and guild, or every hero in the world",
     )
     offscreen_fall: bool = Field(
         False, description="Towns can be destroyed and named people can die while the player is away"

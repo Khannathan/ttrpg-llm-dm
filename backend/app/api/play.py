@@ -60,7 +60,9 @@ def world_busy(world_id: str) -> bool:
 
 async def _run(request: Request, world_id: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
     account = current_account(request)
-    result = await _run_as(_state(request).events, world_id, account["name"] if account else "", coro_fn, store, before)
+    result = await _run_as(
+        _state(request).events, world_id, account["name"] if account else "", coro_fn, store or _ready(request, world_id), before
+    )
     return await _fight_upkeep(_state(request), world_id, _ready(request, world_id), result)
 
 
@@ -87,9 +89,18 @@ async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str
             _live[key] = ""
             hub.publish(world_id, "busy", {"who": who, "hero": hero, "label": before, "waiting": _waiting[key]})
 
+            # One live stream (rework stage 15): the narration as it's written, and the
+            # messages the game settled meanwhile (rolls, blows), a few times a second.
+            start = _last_id(store)
+            seen = {"at": 0.0, "messages": []}
+
             def sink(text: str) -> None:
                 _live[key] = text
-                hub.publish(world_id, "live", {"who": who, "hero": hero, "text": text})
+                now = time.monotonic()
+                if store is not None and start is not None and now - seen["at"] > 0.25:
+                    seen["at"] = now
+                    seen["messages"] = store.list_messages(after_id=start, limit=100)
+                hub.publish(world_id, "live", {"who": who, "hero": hero, "text": text, "messages": seen["messages"]})
 
             token = STREAM_SINK.set(sink)
             try:
@@ -109,6 +120,13 @@ async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str
             _waiting[key] -= 1
         if _waiting.get(key) == 0:
             _waiting.pop(key, None)
+
+
+def _last_id(store) -> int | None:
+    if store is None:
+        return None
+    last = store.list_messages(limit=1)
+    return last[-1]["id"] if last else 0
 
 
 @router.get("/live")
@@ -157,14 +175,14 @@ class SwitchRequest(BaseModel):
 
 
 def _alone(request: Request, world_id: str) -> bool:
-    """Is this player the only one in the world right now? (Only then may they skip time.)"""
+    """Is this a one-player world: are all its heroes this player's? (Only then may they skip
+    time; in a shared world it passes on its own, a day for every real hour.)"""
     app = _state(request)
     me = (current_account(request) or {}).get("id")
-    here = set(app.events.watching(world_id))
-    for account in app.accounts.online(app.events.connected()):
-        if account["role"] == "host" or app.accounts.is_member(account["id"], world_id):
-            here.add(account["id"])
-    return not (here - {me})
+    host = app.accounts.host()["id"]
+    store = _ready(request, world_id)
+    owners = {c.get("account_id") or host for c in store.list_characters(owner="player")}
+    return owners <= {me}
 
 
 @router.post("/switch")
@@ -452,6 +470,14 @@ def chat(world_id: str, body: ChatRequest, request: Request) -> dict[str, Any]:
     return {"message": message}
 
 
+@router.get("/chronicle")
+def chronicle(world_id: str, request: Request, after: int = 0, limit: int = 30) -> list[dict[str, Any]]:
+    """What the whole world has heard of: deeds and news, newest first."""
+    from app.play import chronicle as chron
+
+    return chron.recent(_ready(request, world_id), limit=max(1, min(100, limit)), after_id=after)
+
+
 @router.get("/others")
 def others(world_id: str, request: Request) -> list[dict[str, Any]]:
     """Every hero out in the world, where they stand, for the map."""
@@ -470,6 +496,31 @@ async def roll(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request,
         world_id, lambda: session.roll_check(llm, dice, store), store, "A roll"
     )
+
+
+class DelveMove(BaseModel):
+    action: Literal["start", "next", "choose", "leave"]
+    option: int | None = None  # for "choose": 0 the bold way, 1 the careful one
+
+
+@router.post("/delve")
+async def delve(world_id: str, body: DelveMove, request: Request) -> dict[str, Any]:
+    """Start a story delve at the grind spot here, take its next step, choose a way, or leave."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.delve_action(llm, dice, store, body.action, body.option), store, "A delve")
+
+
+class ChallengeMove(BaseModel):
+    cards: list[str] = Field(default_factory=list, max_length=4)  # the cards' uids, at most 2 count
+
+
+@router.post("/challenge")
+async def challenge(world_id: str, body: ChallengeMove, request: Request) -> dict[str, Any]:
+    """Play a round of a skill challenge (the DM narrates when it ends)."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.play_challenge(llm, dice, store, body.cards), store, "A challenge")
 
 
 class CardMove(BaseModel):
@@ -497,6 +548,14 @@ def route(world_id: str, col: int, row: int, request: Request) -> dict[str, Any]
         return session.route_preview(store, [col, row])
     except session.PlayError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/travel/arrive")
+async def travel_arrive(world_id: str, request: Request) -> dict[str, Any]:
+    """The journey's time is up: reach the end of the road (or the trouble on it)."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.arrive(llm, dice, store), store, "Arriving")
 
 
 @router.post("/travel")

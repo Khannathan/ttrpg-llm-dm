@@ -9,6 +9,7 @@ import time
 from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
+from app.play import chronicle as chron
 from app.play import clock as clk
 from app.play import loot as loot_
 from app.play import quests as qst
@@ -32,6 +33,7 @@ from app.play.dm import dm_camp
 from app.characters import powers as pw
 from app.characters import subclass as sub_
 from app.rules import abilities as abl
+from app.rules import growth
 from app.rules import items as itm
 from app.rules import leveling as lvl
 from app.rules.character import hp_scale
@@ -205,15 +207,23 @@ def level_up(
     feats = "".join(
         f" You gain {f['name']}." for f in gained["features"] + gained["powers"]
     )
+    if gained.get("knack"):
+        feats += f" Knack: {gained['knack']['name']} ({gained['knack']['text']})"
+    elif gained["step"]["kind"] != "knack":
+        feats += " " + gained["step"]["text"]
     store.add_message(
         "level",
         f"{character['name']} reaches level {gained['level']}: {', '.join(parts)}.{feats}",
         gained,
         play["turn"],
     )
+    from app.play.hubs import companions as _cmp
+
+    _cmp.chatter(store, play, "level", hero=character["name"].split()[0])
     _core._save_character(store, character)
     store.set_meta("play", play)
     store.log_event("level_up", {"id": character["id"], "level": gained["level"]})
+    chron.level_reached(store, character, int(gained["level"]))
     return _core.view(store)
 
 
@@ -251,6 +261,8 @@ def deck_info(store: WorldStore) -> dict[str, Any]:
         **deck,
         "where": cbuild.places(town, bool(town and jobs.has_guild(town)), camp, play["mode"] == "combat"),
         "camp_upgrade_left": camp and not cbuild.camp_upgrade_used(character, day),
+        "free_upgrades": growth.upgrades_owed(character),
+        "knacks": [k for k in growth.knack_list(character) if k["picks"]],
         "prices": {"upgrade": cbuild.upgrade_price(level), "remove": cbuild.remove_price(level)},
         "gold": int(character.get("gold", 0)),
         "rewards": crw.view(character),
@@ -312,6 +324,20 @@ def deck_change(
             raise _core.PlayError(str(exc)) from exc
         _core._save_character(store, character)
         store.add_message("power", note, {"deck": action}, play["turn"])
+        return deck_info(store)
+    if action == "level_upgrade":  # a free upgrade a level gave (anywhere but a fight)
+        if play["mode"] == "combat":
+            raise _core.PlayError("Not in the middle of a fight")
+        if not growth.upgrades_owed(character):
+            raise _core.PlayError("You have no free upgrades waiting; levels 2 and 4 of each rank give one")
+        try:
+            c = cbuild.upgrade(character, card_id or "")
+        except cbuild.DeckError as exc:
+            raise _core.PlayError(str(exc)) from exc
+        rec = cdecks.record(character)
+        rec["free_upgrades_used"] = int(rec.get("free_upgrades_used", 0)) + 1
+        _core._save_character(store, character)
+        store.add_message("power", f"What you have learned sharpens {c['name']}.", {"deck": action}, play["turn"])
         return deck_info(store)
     if action in ("pick", "pass", "swap"):  # card rewards: keep one of three (anywhere but a fight)
         if play["mode"] == "combat":
@@ -406,8 +432,8 @@ def long_rest_ready(store: WorldStore) -> bool:
 
 
 def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
-    """An hour's breather: each of the party rolls a hit die (+CON) to heal and refills their
-    technique pool. Spells wait for a long rest. Twice a day; no DM call."""
+    """An hour's breather: each of the party rolls a hit die (+CON) to heal and refills
+    Focus. Limited uses wait for camp. Twice a day; no DM call."""
     play, character = _core._require(store)
     if play["mode"] == "combat":
         raise _core.PlayError("You can't rest during a fight")
@@ -583,7 +609,7 @@ def relic_use(store: WorldStore, power: str, target: str = "") -> dict[str, Any]
         line = f"You drink from {name} and heal {heal} HP."
     elif power == "endless_mana":
         _rest_powers(store, character)
-        line = f"{name} fills you: your spell slots and class pools are full again."
+        line = f"{name} fills you: your limited uses are back."
     elif power == "town_teleport":
         town = store.get_entity(target)
         seen = nar.visited(store, play, character)
@@ -692,7 +718,7 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
         raise _core.PlayError("You can't rest during a fight")
     if not long_rest_ready(store):
         raise _core.PlayError(
-            "You've had your long rest today. The next is possible from tomorrow "
+            "You've made camp today already. You can again from tomorrow "
             f"(day {clk.read(store)['day'] + 1}; a game day is an hour of real time)."
         )
     in_town = bool(shop.settlement_here(store))
@@ -720,7 +746,7 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     fed = " ".join(m for m in meals if m)
     store.add_message(
         "rest",
-        f"You take a long rest{note}. It's {clk.label(store).lower()}." + (f" {fed}" if fed else ""),
+        f"You make camp and sleep{note}. It's {clk.label(store).lower()}." + (f" {fed}" if fed else ""),
         {"healed": healed},
         play["turn"],
     )
@@ -748,7 +774,7 @@ async def pass_time(
     play, character = _core._require(store)
     if not alone:
         raise _core.PlayError(
-            "Other players are in this world, so you can't skip time: it passes on its own, "
+            "Other players have heroes in this world, so you can't skip time: it passes on its own, "
             "a day for every hour of real time."
         )
     if play["mode"] == "combat":
@@ -831,7 +857,11 @@ async def _camp_scene(
         return
     store.add_message("camp", scene.narration, {"id": speaker["id"], "name": speaker["name"]}, play["turn"])
     _story._react(store, play, scene.companions)
+    from app.play.hubs import companions as _cmp
+
+    _cmp.deed(store, play, "camp", "an evening by the fire")
     if quest and quest["status"] == "hidden" and any(c["id"] == speaker["id"] for c in _core._party(store, play)):
+        _cmp.goal_chain(store, speaker["id"], int(character.get("level", 1)))  # their goal, as delves
         qst.reveal(store, speaker["id"], play["turn"])
     play["suggestions"] = [f"Answer {speaker['name']}"]
     store.set_meta("play", play)
@@ -855,7 +885,9 @@ def _with_gear_notes(character: dict[str, Any] | None) -> dict[str, Any] | None:
         if item.get("kind") in feats.OPTIONS:
             extra["feats"] = [{"name": f["name"], "text": f["text"]} for f in feats.of_item(item, level)]
         inv.append({**item, **extra} if extra else item)
-    return {**character, "inventory": inv}
+    from app.play.cards import abilities as cab
+
+    return {**character, "inventory": inv, "in_fights": cab.describe(character) if character.get("abilities") else []}
 
 
 def equip(store: WorldStore, item_id: str, on: bool, slot: str | None = None) -> dict[str, Any]:

@@ -246,7 +246,7 @@ function TravelBox({
   }, [worldId, hex.col, hex.row, isHere]);
 
   if (isHere) return null;
-  const inFight = play.play?.mode === "combat";
+  const inFight = play.play?.mode === "combat" || !!play.journey;
   const travel = async () => {
     setGoing(true);
     setProblem(null);
@@ -265,7 +265,8 @@ function TravelBox({
       {preview && (
         <>
           <p>
-            {preview.days} {preview.days === 1 ? "day" : "days"} on foot to {preview.destination ?? "this spot"}.
+            {preview.days} {preview.days === 1 ? "day" : "days"} on foot to {preview.destination ?? "this spot"}
+            {preview.secs ? ` (about ${preview.secs < 90 ? `${preview.secs} seconds` : `${Math.round(preview.secs / 60)} minutes`} of real time)` : ""}.
             {preview.regions.length > 0 && (
               <span className="muted"> Through {preview.regions.map((r) => map.regions[r]?.name ?? r).join(", ")}.</span>
             )}
@@ -274,7 +275,7 @@ function TravelBox({
           <button className="btn btn-primary" onClick={travel} disabled={going || inFight}>
             {going ? "On the road…" : "Travel here"}
           </button>
-          {inFight && <p className="muted small">Finish the fight first.</p>}
+          {inFight && <p className="muted small">{play.journey ? "You're already on the road." : "Finish the fight first."}</p>}
         </>
       )}
     </div>

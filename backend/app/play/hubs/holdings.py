@@ -9,6 +9,7 @@ from typing import Any
 from app.llm.structured import LLMService
 from app.play import clock as clk
 from app.play import armies as arm
+from app.play import chronicle as chron
 from app.play import ships as ships_
 from app.play import building as bld
 from app.play import guilds as gld
@@ -366,6 +367,8 @@ async def army_attack(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     if result["won"]:
         flag = arm.banner(store, character)
         took = arm.take_region(store, region["id"], flag["id"]) > 0
+        if took:
+            chron.region_taken(store, region["name"], flag["name"])
     rep_.apply_changes(store, [RepChange(who=ruler["name"], change=arm.ANGER, reason=f"attacked {region['name']}")], day)
     text = await arm.report(llm, store, region["name"], ruler["name"], result, dead, took)
     m["battles"] = ([{"day": day, "where": region["name"], "foe": ruler["name"], "won": result["won"], "lost": dead, "report": text}]

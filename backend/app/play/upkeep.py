@@ -29,7 +29,11 @@ def source(fn: Callable[[WorldStore, dict[str, Any]], list[Line]]) -> Callable[[
 def rations_per_day(store: WorldStore, character: dict[str, Any]) -> int:
     """One ration per hero and companion for each day on the road."""
     play = store.get_meta("play") or {}
-    return 1 + len(play.get("companions") or [])
+    out = 1
+    for cid in play.get("companions") or []:  # benched companions eat at camp, not on the road
+        c = store.get_character(cid)
+        out += bool(c and c.get("companion", {}).get("status") == "active")
+    return out
 
 
 def daily(store: WorldStore, character: dict[str, Any]) -> dict[str, Any]:

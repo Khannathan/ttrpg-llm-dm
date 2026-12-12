@@ -182,8 +182,17 @@ def check(card: dict[str, Any], level: int = 1) -> list[str]:
         problems.append("cost must be 0 to 3")
         return problems
     tier = int(card.get("tier", 0)) if card.get("spend") else 0
-    most = budget(cost, level, tier) * (1 + TOLERANCE) + ROUNDING
-    least = budget(cost, level, tier) * (1 - TOLERANCE) - ROUNDING if cost else 0.0
+    room = budget(cost, level, tier)
+    hi = lo = 1.0
+    if card.get("gimmick") and str(card.get("key", "")).startswith(f"{card['gimmick']}."):
+        # a gimmick's own recipes sit on its tuned curve (recipes.GIMMICK_TUNE); cards with
+        # fixed numbers stay on the plain one, so either is fine
+        from app.play.cards import recipes as rcp
+
+        t = rcp.tune(str(card["gimmick"]), level)
+        hi, lo = max(1.0, t), min(1.0, t)
+    most = room * hi * (1 + TOLERANCE) + ROUNDING
+    least = room * lo * (1 - TOLERANCE) - ROUNDING if cost else 0.0
     if card.get("upgraded"):
         most *= UPGRADE_ROOM
     rarity = card.get("rarity")
@@ -834,7 +843,7 @@ def card_text(c: dict[str, Any]) -> str:
         parts.append(". ".join(kws) + ".")
     sp = c.get("spend")
     if sp:
-        what = "class pool points" if sp["kind"] == "technique" else "a spell slot, points or a use"
+        what = "a limited use, back at camp" if int(sp["tier"]) >= 3 else f"{sp['tier']} Focus"
         weak = " ".join(_effect_text(e, c.get("target", "foe")) for e in c.get("fallback") or [])
-        parts.append(f"Also spends {what} (tier {sp['tier']}); with none left: {weak}".strip())
+        parts.append(f"Also spends {what}; with none left: {weak}".strip())
     return " ".join(parts)

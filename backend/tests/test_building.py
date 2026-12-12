@@ -125,11 +125,11 @@ def test_plot_shop_sells_stock_and_reports(game):
     store = _setup(client, wid, pc)
     town = next(t for t in store.list_entities("settlement") if t["data"].get("hex") and t["data"].get("kind") in ("town", "city", "village"))
     store.set_meta("party", {"hex": town["data"]["hex"]})
-    book = store.get_meta("reputation") or {}  # the town and its rulers don't mind the hero
+    book = store.standings() or {}  # the town and its rulers don't mind the hero
     for who in (town["id"], town["data"].get("ruling_faction_id")):
         if who:
             book[who] = {"affinity": 0, "notoriety": 0, "history": []}
-    store.set_meta("reputation", book)
+    store.save_standings(book)
     sheet = store.get_character(pc["id"])
     sheet["gold"] = 3000
     _wood_and_metal(sheet)

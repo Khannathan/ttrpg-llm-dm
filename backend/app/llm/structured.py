@@ -30,7 +30,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import LLMSettings, ModelProfile, data_dir
 from app.llm.client import ChatReply, LLMError, LMStudioClient, ReasoningUnsupported
-from app.llm.gate import GpuGate
+from app.llm.gate import BUDGET, LIVE, GpuGate
 from app.llm.models import ModelManager
 
 log = logging.getLogger(__name__)
@@ -563,6 +563,19 @@ class LMStudioService:
         """The queue a role's requests wait in: one shared queue, or one per machine."""
         return self._gates.get(role, self._gpu)
 
+    def crowded(self, role: Role, limit: int = 2) -> bool:
+        """Are ``limit`` or more live requests already waiting for this role's model? Then
+        a call that only adds colour (a scene, a round's summary) is better left to code."""
+        return self.gate(role).waiting(LIVE) >= limit
+
+    def _room(self, role: Role, profile: ModelProfile) -> int:
+        """Reply tokens for this request: the profile's, or the caller's budget when the
+        model isn't thinking (thinking needs the room)."""
+        cap = BUDGET.get()
+        if cap and (profile.reasoning == "off" or not self._native(role)):
+            return max(64, min(profile.max_tokens, cap))
+        return profile.max_tokens
+
     def busy(self) -> bool:
         """Is any model working or has anything waiting?"""
         return any(g.locked() for g in (self._gpu, *self._gates.values()))
@@ -686,7 +699,7 @@ class LMStudioService:
                 model_id,
                 messages,
                 profile.temperature if temperature is None else temperature,
-                profile.max_tokens,
+                self._room(role, profile),
                 on_delta=_relay(json_mode=False),
             )
         self._log(reply, role=role, model=model_id, schema=None, attempt=1, mode="text")
@@ -770,7 +783,7 @@ class LMStudioService:
         shape = answer_shape(schema)
         convo = list(messages)
         use_format = True
-        max_tokens = profile.max_tokens
+        max_tokens = self._room(role, profile)
         problems: list[str] = []
         answers: list[str] = []  # every non-empty reply, for the last-resort pruning
         think: str | None = None  # "off" once thinking has eaten a whole reply

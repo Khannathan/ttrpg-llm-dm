@@ -26,6 +26,10 @@ class LLMError(RuntimeError):
     """Something went wrong talking to the model server."""
 
 
+class LLMBusy(LLMError):
+    """The model is busy with live play; this optional call was left to the game's own text."""
+
+
 class LLMUnavailable(LLMError):
     """LM Studio isn't running or its server isn't started."""
 

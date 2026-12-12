@@ -40,10 +40,10 @@ def test_running_dry_still_wins_ordinary_fights(role):
     assert r["win"] >= 0.8, f"{role} with nothing left wins only {r['win']:.0%}"
 
 
-@pytest.mark.parametrize("role", ["martial", "caster", "hybrid"])
-def test_saving_slots_and_pool_for_a_boss_pays_off(role):
-    full = fights(role, 7, n=60, encounters=BOSS)
-    empty = fights(role, 7, n=60, encounters=BOSS, pool_left=0)
+@pytest.mark.parametrize("role,level", [("caster", 7), ("support", 7), ("martial", 9)])
+def test_saving_limited_uses_for_a_boss_pays_off(role, level):
+    full = fights(role, level, n=60, encounters=BOSS)
+    empty = fights(role, level, n=60, encounters=BOSS, pool_left=0)
     assert full["win"] >= empty["win"] + 0.15, (
         f"{role}: full {full['win']:.0%} vs empty {empty['win']:.0%}"
     )

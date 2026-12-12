@@ -37,6 +37,7 @@ EFFECTS: dict[str, dict[str, Any]] = {
     "siege": {"price": 1.3, "danger": 1, "days": 6, "label": "a siege", "thin_stock": True},
     "bandits": {"price": 1.0, "danger": 1, "days": 6, "label": "bandits on the roads"},
     "war": {"price": 1.15, "danger": 1, "days": 0, "label": "war"},
+    "raided": {"price": 1.15, "danger": 0, "days": 4, "label": "the wake of a raid", "thin_stock": True},
 }
 NEWS_KEPT = 40
 CODEX_LINES = 4
@@ -230,8 +231,12 @@ class _Tick:
     # -- one day
     def run_day(self) -> None:
         pace = PACE.get(self.cfg["world_pace"], PACE["normal"])
+        from app.play import raids
+
+        raids.land_due(self)  # raids nobody met land even in a still world
         if pace <= 0:
             return
+        raids.maybe_announce(self, pace)
         for war in list(self.w["wars"]):
             if self.rng.random() < BATTLE_ODDS * (0.5 + pace):
                 self.battle(war)
@@ -452,6 +457,9 @@ def tick(
         store.set_meta("news", (store.get_meta("news") or [])[-NEWS_KEPT:] + t.items)
         _to_codex(store, t.items)
         store.log_event("world_tick", {"days": days, "news": len(t.items)})
+        from app.play import chronicle as chron
+
+        chron.news(store, t.items)
     return t.items
 
 
@@ -484,6 +492,13 @@ def brief(store: WorldStore, settlement: dict[str, Any] | None) -> str:
             labels = [EFFECTS[e["kind"]]["label"] for e in town_effects(store, settlement)]
             if labels:
                 lines.append(f"{settlement['name']} is living through {', '.join(labels)}.")
+    if settlement:
+        from app.play import raids
+
+        raid = raids.at(store, settlement["id"])
+        if raid:
+            who = (store.get_entity(raid["by"]) or {}).get("name") if raid.get("by") else "Raiders"
+            lines.append(f"{who} are expected to raid {settlement['name']} on day {raid['due']}; people here are afraid.")
     recent = news(store, 3)
     if recent:
         lines.append("Recent news people talk about: " + " ".join(n["text"] for n in recent))
@@ -492,6 +507,9 @@ def brief(store: WorldStore, settlement: dict[str, Any] | None) -> str:
 
 def overview(store: WorldStore) -> dict[str, Any]:
     """For the News view: the board, wars, and how each town is doing."""
+    from app.play import raids as raids_
+
+    here = (store.get_meta("party") or {}).get("hex")
     w = state(store)
     day = _day(store)
     towns = []
@@ -524,4 +542,5 @@ def overview(store: WorldStore) -> dict[str, Any]:
         "wars": wars(store),
         "factions": sorted(factions, key=lambda f: -f["power"]),
         "towns": towns,
+        "raids": [{**r, "here": r["hex"] == here} for r in raids_.markers(store)],
     }

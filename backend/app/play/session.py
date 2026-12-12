@@ -47,12 +47,17 @@ from app.play.hubs.story import (  # noqa: F401
     quest_action,
     quest_marker,
     roll_check,
+    play_challenge,
     start,
     suggest,
     take_job,
 )
+from app.play.hubs.delve import delve_action  # noqa: F401
+from app.play.hubs.companions import bench  # noqa: F401
 from app.play.hubs.fights import (  # noqa: F401
     CARD_MOVES,
+    raid_defend,
+    _town_here,
     FIND_PRICE_LIMIT,
     LOOT_GOLD,
     LOOT_WINDOW_S,
@@ -102,7 +107,11 @@ from app.play.hubs.travel import (  # noqa: F401
     _place_name,
     _plan,
     _stop_training,
+    _arrive,
+    arrive,
+    on_road,
     route_preview,
+    seconds_per_day,
     travel,
 )
 from app.play.hubs.hero import (  # noqa: F401

@@ -128,11 +128,9 @@ def fights(
         for i, d in enumerate(cards):
             rewards.add_card(sheet, forge.compose(d, sheet, d.get("rarity") or "common", key=f"pool:{i}"), "sim")
     res = sheet["resources"]
-    if res.get("pool"):
-        res["pool"]["points"] = int(res["pool"]["max"] * pool_left)
-    if pool_left < 1:
-        for t in res.get("slots", {}):
-            res["slots"][t] = int(res["slots"][t] * pool_left)
+    if pool_left < 1:  # limited uses already spent earlier in the day (Focus fills every fight)
+        for pid in res.get("uses", {}):
+            res["uses"][pid] = int(res["uses"][pid] * pool_left)
     wins = rounds = left = 0.0
     for i in range(n):
         heroes = [

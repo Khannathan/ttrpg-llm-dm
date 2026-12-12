@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.llm.gate import background
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.llm.structured import job as llm_job
@@ -102,7 +103,7 @@ async def ensure(llm: LLMService, store: WorldStore, class_id: str) -> dict[str,
     cards = _cards(data["gimmick"])
     names: dict[str, str] = {}
     try:
-        with llm_job("drafts"):
+        with llm_job("drafts"), background():
             reply = await llm.generate_json("dm", CardNames, _messages(store, klass, cards))
         names = fit(cards, reply.names)
     except LLMError as exc:

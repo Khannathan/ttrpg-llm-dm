@@ -42,11 +42,11 @@ def reward(size: str, level: int) -> dict[str, int]:
 
 
 def all_quests(store: WorldStore) -> list[dict[str, Any]]:
-    return list(store.get_meta("quests") or [])
+    return store.list_quests()
 
 
 def _save(store: WorldStore, quests: list[dict[str, Any]]) -> None:
-    store.set_meta("quests", quests)
+    store.save_quests(quests)
 
 
 def active(store: WorldStore) -> list[dict[str, Any]]:
@@ -314,6 +314,15 @@ def _complete(
     character["gold"] = int(character.get("gold", 0)) + gold
     for ally in party:  # companions share the experience, not the purse
         ally["xp"] = int(ally.get("xp", 0)) + xp
+    from app.play import approval as apv
+
+    judges = [a for a in party if a.get("companion", {}).get("status") == "active" and a["id"] != q.get("companion_id")]
+    moved = apv.record(judges, "quest", _day(store))  # their own quest pays them below
+    if apv.line(moved, f"{q['title']} is done"):
+        store.add_message("companion_mood", apv.line(moved, f"{q['title']} is done"), {"deed": "quest", "changes": moved}, turn)
+    for m in moved:
+        if m["leave"]:
+            store.add_message("companion_left", f"{m['name']} has had enough and leaves the party.", {"id": m["id"]}, turn)
     gift = ""
     if q.get("companion_id"):
         friend = next((a for a in party if a["id"] == q["companion_id"]), None)
@@ -339,6 +348,9 @@ def _complete(
     from app.play.cards import rewards as crw
 
     crw.offer(character, "quest")  # a 1-of-3 card reward
+    from app.play import chronicle as chron
+
+    chron.quest_done(store, q)
     gift += " Three cards wait on your deck screen: keep one."
     store.add_message(
         "quest",

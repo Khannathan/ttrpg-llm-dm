@@ -1,6 +1,6 @@
 // Beside the story: what you say to the DM, your hero at a glance, spoils to share.
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type WorldClock, type Character, type Leveling, type PlayState, type Title, type Wanted } from "../api";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { api, type WorldClock, type Character, type Journey, type Leveling, type PlayState, type Title, type Wanted } from "../api";
 import { ResourceLine } from "./Powers";
 import { signed } from "./playUtil";
 
@@ -11,6 +11,7 @@ export function Composer({
   onSay,
   onChat,
   onRoll,
+  onChallenge,
 }: {
   state: PlayState;
   busy: string | null;
@@ -18,12 +19,15 @@ export function Composer({
   onSay: (text: string) => Promise<boolean>;
   onChat?: (text: string) => Promise<boolean>;
   onRoll: () => void;
+  onChallenge: (cards: string[]) => void;
 }) {
+  const [picked, setPicked] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [talk, setTalk] = useState(false); // table talk: to the party, not the DM
   const input = useRef<HTMLTextAreaElement>(null);
   const play = state.play!;
   const check = play.pending_check;
+  const ch = play.challenge;
   const inCombat = play.mode === "combat";
 
   const submit = async (e?: FormEvent) => {
@@ -54,6 +58,66 @@ export function Composer({
     );
   }
 
+  if (ch) {
+    const sum = ch.hand.filter((c) => picked.includes(c.uid)).reduce((a, c) => a + c.points, 0);
+    const toggle = (uid: string) =>
+      setPicked((p) => (p.includes(uid) ? p.filter((u) => u !== uid) : p.length < ch.play ? [...p, uid] : p));
+    return (
+      <div className="composer challenge">
+        <div className="check-call">
+          <div>
+            <strong>
+              {ch.label} challenge: {ch.score} of {ch.target}
+            </strong>
+            <span className="muted">
+              {" "}
+              to {ch.reason} · round {ch.round} of {ch.rounds} · failing costs {ch.stake.text}
+              {ch.mode !== "normal" && ` · ${ch.mode}`}
+            </span>
+          </div>
+        </div>
+        <p className="muted small">
+          Play up to {ch.play} cards. {ch.ability} cards count their full value; cards of the same kind count 1. Each round
+          also adds a little luck.
+        </p>
+        <ul className="challenge-hand" aria-label="Your hand">
+          {ch.hand.map((c) => (
+            <li key={c.uid}>
+              <button
+                type="button"
+                className={`challenge-card${c.points >= 2 ? " strong" : c.points === 0 ? " weak" : ""}`}
+                aria-pressed={picked.includes(c.uid)}
+                onClick={() => toggle(c.uid)}
+                disabled={!!busy}
+              >
+                <span className="card-name">{c.name}</span>
+                <span className="num">+{c.points}</span>
+                <span className="muted small">{c.ability || "no ability"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {ch.log.length > 0 && (
+          <p className="muted small">
+            {ch.log.map((l) => `Round ${l.round}: +${l.points}${l.luck ? ` (luck ${l.luck})` : ""}`).join(" · ")}
+          </p>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!!busy}
+          onClick={() => {
+            onChallenge(picked);
+            setPicked([]);
+          }}
+        >
+          {picked.length ? `Play ${picked.length} card${picked.length > 1 ? "s" : ""} (+${sum})` : "Play nothing this round"}
+        </button>
+        {error && <div className="error">{error}</div>}
+      </div>
+    );
+  }
+
   return (
     <form className="composer" onSubmit={submit}>
       {check && (
@@ -67,10 +131,12 @@ export function Composer({
               {" "}
               to {check.reason} · {check.name && check.hero !== state.character?.id ? "their" : "your"} bonus {signed(check.modifier)}
               {check.mode !== "normal" && ` · ${check.mode}`}
+              {check.target !== undefined && ` · reach ${check.target}`}
+              {check.stake && ` · failing costs ${check.stake.text}`}
             </span>
           </div>
           <button type="button" className="btn btn-primary" onClick={onRoll} disabled={!!busy}>
-            Roll the d20
+            Take it on with your deck
           </button>
         </div>
       )}
@@ -242,5 +308,39 @@ export function LootShares({ state, worldId, onState }: { state: PlayState; worl
         ))}
       </ul>
     </section>
+  );
+}
+
+
+/** On the road: where the party is along the way, and the seconds left. Calls onArrive
+ * once when the time is up. */
+export function RoadBar({ journey, busy, onArrive }: { journey: Journey; busy: boolean; onArrive: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [endAt] = useState(() => Date.now() + journey.left * 1000);
+  const total = Math.max(1, journey.left / Math.max(0.001, 1 - journey.progress));
+  const fired = useRef(false);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.max(0, (endAt - now) / 1000);
+  useEffect(() => {
+    if (left <= 0 && !busy && !fired.current) {
+      fired.current = true;
+      onArrive();
+    }
+  }, [left, busy, onArrive]);
+  const done = journey.progress >= 1 ? 1 : Math.min(1, 1 - left / total);
+  return (
+    <div className="notice road-bar" aria-live="polite">
+      <strong>On the road</strong>{" "}
+      <span className="muted">
+        {journey.days} {journey.days === 1 ? "day" : "days"} of travel
+        {left > 0 ? `, ${Math.ceil(left)} seconds to go` : ", arriving…"}
+      </span>
+      <div className="road-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(done * 100)}>
+        <span style={{ width: `${Math.round(done * 100)}%` }} />
+      </div>
+    </div>
   );
 }

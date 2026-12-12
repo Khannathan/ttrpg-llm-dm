@@ -8,6 +8,9 @@ import random
 from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
+from app.play import fog
+from app.play import track as trk
+from app.play import raids as raids_
 from app.play import loot as loot_
 from app.play import quests as qst
 from app.play import artifacts as arts
@@ -21,6 +24,7 @@ from app.play import parties as pty
 from app.play import narrate as nar
 from app.play import grind as grd
 from app.play import bosses
+from app.play import chronicle as chron
 from app.play import relics as rel
 from app.play import pets as pet_
 from app.play import mounts as mnt
@@ -75,6 +79,12 @@ def _new_card_fight(
     heroes = [cdecks.fighter(_core._combat_sheet(store, character), "pc", "player")]
     heroes += [cdecks.fighter(_core._combat_sheet(store, s), f"pc{i + 2}", "player") for i, s in enumerate(fellows)]
     heroes += [cdecks.fighter(_core._combat_sheet(store, s), f"ally{i + 1}", "ai") for i, s in enumerate(companions)]
+    if companions:  # companions who like the hero lend a bond card (rework stage 14)
+        from app.play.cards import bonds
+        from app.play.cards import engine as _eng
+
+        lent = bonds.cards([_core._combat_sheet(store, c) for c in companions], int(character.get("level", 1)))
+        heroes[0]["deck"] += _eng._unique(lent)
     helpers = []
     for n, sheet in enumerate((character, *fellows)):  # each hero's active pet comes along
         mine = pet_.active(sheet)
@@ -333,6 +343,7 @@ def _artifact_spoils(store: WorldStore, play: dict[str, Any], character: dict[st
         found = arts.on_kill(store, lair, rng)
         if found:
             itm.add_item(character, found)
+            chron.artifact_claimed(store, character, found, lair["name"])
             store.add_message(
                 "loot",
                 f"{lair['name']} gives up its artifact: {found['name']}! Only one exists in the world.",
@@ -516,7 +527,7 @@ def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cfight.CardFig
 
 
 def _sync_cards(store: WorldStore, character: dict[str, Any], fight: cfight.CardFight) -> None:
-    """HP (back to the sheet's own scale), spent slots and pool points, and belt items used."""
+    """HP (back to the sheet's own scale), limited uses spent, and belt items used."""
     for f in fight.battle["fighters"]:
         if f["side"] != "party" or not f.get("character_id") or f.get("ship"):
             continue  # (a ship's hull is settled by naval.sync_hulls)
@@ -567,6 +578,17 @@ async def _end_combat(
             ally["hp"] = max(1, ally["hp"])
             _hero._companion_levels(store, play, ally)
             _core._save_character(store, ally)
+        big = [c for c in fight.combatants if c.side == "enemy" and c.threat in ("elite", "boss")]
+        if big:
+            from app.play.hubs import companions as _cmp
+
+            _cmp.deed(store, play, "boss", f"{big[0].name} is felled")
+            _cmp.chatter(store, play, "boss", foe=big[0].name, hero=character["name"].split()[0])
+        else:
+            from app.play.hubs import companions as _cmp
+
+            hurt = character["hp"] * 10 < character["max_hp"] * 3
+            _cmp.chatter(store, play, "hurt" if hurt else "win", hero=character["name"].split()[0])
         for fellow in _core._fellows(store, character):  # every hero in the party earns it
             fellow["xp"] = int(fellow.get("xp", 0)) + rel.boosted(fellow, "xp", xp)
             fellow["hp"] = max(1, fellow["hp"])
@@ -623,6 +645,7 @@ async def _end_combat(
         character["hp"] = 0
         character["dead"] = True
         play["over"] = True
+        chron.fallen(store, character, foes)
         result = f"Defeat. {character['name']} falls, and does not rise again."
         task = (
             f"The player character {character['name']} was killed by {foes}. This is the end of their story. "
@@ -683,9 +706,21 @@ async def _end_combat(
             qst.finish(store, q["id"], character, _core._party(store, play), play["turn"])
     if fight.status == "victory" and addon_on(store, "artifacts_of_power"):
         _artifact_spoils(store, play, character, fight)
+    raid = (getattr(fight, "battle", None) or {}).get("raid")
+    if raid and fight.status == "victory":
+        town = store.get_entity(raid["town_id"])
+        line = raids_.repelled(store, town, character, play["turn"]) if town else ""
+        if line:
+            store.add_message("loot", line, {"raid": raid["town_id"], "repelled": True}, play["turn"])
+    delving = (getattr(fight, "battle", None) or {}).get("delve")
+    if delving:
+        from app.play.hubs import delve as _delve
+
+        _delve.after_fight(store, play, character, fight.status)
     lair = _boss_of(fight)
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
+        chron.boss_slain(store, lair, world_boss=bool(lair["world"]))
         ren.award(store, character, ren.WORLD_BOSS if lair["world"] else ren.LAIR, f"felled {lair['name']}", play["turn"])
         crw.offer(character, "world_boss" if lair["world"] else "region_boss")
         store.add_message("loot", f"Three cards are yours to choose from for felling {lair['name']}: see your deck screen.",
@@ -699,7 +734,7 @@ async def _end_combat(
         )
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
     # A grind spot's fights never call the DM; nor do a lair's.
-    stock = bool(spot) or bool(lair) or bool(guarded) or bool(mythic) or bool(boarded) or not nar.aftermath_needs_dm(
+    stock = bool(spot) or bool(delving) or bool(lair) or bool(raid) or bool(guarded) or bool(mythic) or bool(boarded) or not nar.aftermath_needs_dm(
         fight, bool(play.get("permadeath")), qst.active(store), _core._party_hex(store)
     )
     if fight.status == "victory":
@@ -936,7 +971,7 @@ def grind_view(store: WorldStore) -> dict[str, Any]:
     spot = grd.spot_at(store, here)
     g = play.get("grind") or {}
     party = [character, *_core._fellows(store, character), *_core._party(store, play)]
-    seen = grd.visible(store, store.get_meta("revealed") or [])
+    seen = grd.visible(store, fog.seen(store))
     if here:
         seen.sort(key=lambda s: abs(s["hex"][0] - here[0]) + abs(s["hex"][1] - here[1]))
     run = None
@@ -976,6 +1011,7 @@ async def grind_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[st
     if int(character.get("hp", 0)) <= 0:
         raise _core.PlayError("You're in no state to fight")
     g = _grind_state(play, spot["id"], spot["name"])
+    trk.break_streak(play)  # a grind fight ends a run of story scenes
     number = int(g["streak"]) + 1
     rng = getattr(dice, "rng", None) or random.Random()
     specs = grd.fight_specs(spot, number, rng)
@@ -1029,6 +1065,35 @@ async def boss_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
         {"boss": boss["id"]},
         play["turn"],
     )
+    _open_fight(store, play, character, fight)
+    if fight.status != "active":
+        await _end_combat(llm, store, play, character, fight, dice)
+    return await _finish(llm, store, play, character)
+
+
+def _town_here(store: WorldStore) -> dict[str, Any] | None:
+    here = _core._party_hex(store)
+    return next((e for e in store.list_entities("settlement") if here and e["data"].get("hex") == list(here)), None)
+
+
+async def raid_defend(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """Stand against the raid announced on the town the party is in."""
+    play, character = _core._require(store)
+    if play["mode"] == "combat":
+        raise _core.PlayError(_core.fight_busy(play))
+    town = _town_here(store)
+    raid = raids_.at(store, town["id"]) if town else None
+    if not town or not raid:
+        raise _core.PlayError("No raid is coming to this place")
+    if int(character.get("hp", 0)) <= 0:
+        raise _core.PlayError("You're in no state to fight")
+    rng = getattr(dice, "rng", None) or random.Random()
+    fight = _new_card_fight(store, play, character, raids_.foes(store, town, raid, rng), dice,
+                            foe_level=int(character.get("level", 1)))  # fmt: skip
+    fight.battle["raid"] = {"town_id": town["id"], "name": town["name"]}
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message("combat", f"The raiders come at {town['name']}, and you stand in their way.", {"raid": town["id"]}, play["turn"])
     _open_fight(store, play, character, fight)
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)

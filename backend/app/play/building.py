@@ -183,6 +183,9 @@ def found(store: Any, sheet: dict[str, Any], hex_: Any, name: str) -> dict[str, 
         "store": {},
     }
     _save(store, h)
+    from app.play import chronicle as chron
+
+    chron.town_founded(store, name, list(hex_))
     store.add_lore(
         name,
         "settlement",
