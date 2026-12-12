@@ -644,98 +644,46 @@ def test_companion_fights_beside_you(game):
     assert all(c["hp"] == c["max_hp"] for c in rested["companions"])
 
 
-# ---- saves and rewind -----------------------------------------------------------------
+# ---- no player rewind: host backups only -------------------------------------------------
 
 
-def test_save_and_load_a_game(game):
+def test_actions_take_no_copies_of_the_world(game):
+    client, wid, pc, dm = game
+    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
+    for text in ("I open the door", "I step inside"):
+        dm.turns.append(quiet_turn(f"You do it: {text}."))
+        client.post(f"/api/worlds/{wid}/play/act", json={"text": text})
+    assert client.get(f"/api/worlds/{wid}/backups").json() == []
+    assert client.get(f"/api/worlds/{wid}/saves").status_code == 404
+
+
+def test_restore_rolls_the_world_back_and_can_be_undone(game):
+    from app.play import clock, saves
+
     client, wid, pc, dm = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     dm.turns.append(quiet_turn("You find a quiet inn."))
     client.post(f"/api/worlds/{wid}/play/act", json={"text": "I look for an inn"})
-    made = client.post(f"/api/worlds/{wid}/saves", json={"name": "  At the   inn "})
-    assert made.status_code == 201, made.text
-    slot = made.json()
-    assert slot["name"] == "At the inn" and slot["kind"] == "manual"
-    assert slot["character"]["name"] == "Ysolde" and slot["day"] == 1
-    assert "quiet inn" in slot["scene"]
+    store = client.app.state.app.worlds.open(wid)
+    backup = saves.save(store, "recent")
+    assert backup["heroes"][0]["name"] == "Ysolde" and backup["day"] == 1
 
     dm.turns.append(quiet_turn("You burn the inn down."))
     client.post(f"/api/worlds/{wid}/play/act", json={"text": "I burn it"})
-    from app.play import clock
-
-    clock.advance(client.app.state.app.worlds.open(wid), clock.REAL_SECONDS_PER_DAY)
+    clock.advance(store, clock.REAL_SECONDS_PER_DAY)
     assert client.get(f"/api/worlds/{wid}/play").json()["clock"]["day"] == 2
 
-    done = client.post(f"/api/worlds/{wid}/saves/{slot['id']}/load")
+    done = client.post(f"/api/worlds/{wid}/backups/{backup['id']}/restore")
     assert done.status_code == 200, done.text
-    state = done.json()["state"]
+    state = client.get(f"/api/worlds/{wid}/play").json()
     assert state["clock"]["day"] == 1
     assert state["messages"][-1]["text"] == "You find a quiet inn."
-    # Loading autosaved the present first, so the load itself can be undone.
-    names = [s["name"] for s in done.json()["saves"]]
-    assert names[0] == "Before loading “At the inn”"
-    back = client.post(f"/api/worlds/{wid}/saves/{done.json()['saves'][0]['id']}/load")
-    assert back.json()["state"]["clock"]["day"] == 2
-
-    # Rename and delete.
-    renamed = client.patch(
-        f"/api/worlds/{wid}/saves/{slot['id']}", json={"name": "Inn"}
-    ).json()
-    assert renamed["name"] == "Inn"
-    assert client.delete(f"/api/worlds/{wid}/saves/{slot['id']}").status_code == 204
-    assert slot["id"] not in [
-        s["id"] for s in client.get(f"/api/worlds/{wid}/saves").json()
-    ]
-    assert client.post(f"/api/worlds/{wid}/saves/{slot['id']}/load").status_code == 400
-
-
-def test_rewind_to_before_an_action(game):
-    client, wid, pc, dm = game
-    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    for text in ("I open the door", "I step inside", "I pull the lever"):
-        dm.turns.append(quiet_turn(f"You do it: {text}."))
-        client.post(f"/api/worlds/{wid}/play/act", json={"text": text})
-    autos = [
-        s for s in client.get(f"/api/worlds/{wid}/saves").json() if s["kind"] == "auto"
-    ]
-    assert [s["name"] for s in autos] == [
-        "“I pull the lever”",
-        "“I step inside”",
-        "“I open the door”",
-    ]
-    state = client.post(f"/api/worlds/{wid}/saves/{autos[1]['id']}/load").json()[
-        "state"
-    ]
-    texts = [m["text"] for m in state["messages"]]
-    assert "You do it: I open the door." in texts
-    assert not any("step inside" in t for t in texts)
-    # Each new action adds one autosave; a refused action twice in a row adds just one.
-    before = len(client.get(f"/api/worlds/{wid}/saves").json())
-    dm.turns.append(quiet_turn("Again."))
-    client.post(f"/api/worlds/{wid}/play/act", json={"text": "I try again"})
-    assert len(client.get(f"/api/worlds/{wid}/saves").json()) == before + 1
-    for _ in range(2):  # no check is waiting, so the roll is refused
-        assert client.post(f"/api/worlds/{wid}/play/roll").status_code == 400
-    assert len(client.get(f"/api/worlds/{wid}/saves").json()) == before + 2
-
-
-def test_autosaves_are_capped(game, monkeypatch):
-    from app.play import saves
-
-    monkeypatch.setattr(saves, "MAX_AUTO", 3)
-    client, wid, pc, dm = game
-    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    for i in range(5):
-        dm.turns.append(quiet_turn(f"Step {i}."))
-        client.post(f"/api/worlds/{wid}/play/act", json={"text": f"Step {i}"})
-    listed = client.get(f"/api/worlds/{wid}/saves").json()
-    assert len(listed) == 3
-    folder = app_saves_dir(client, wid)
-    assert len(list(folder.glob("*.db"))) == 3
-
-
-def app_saves_dir(client, wid):
-    return client.app.state.app.worlds.path_for(wid).parent / "saves"
+    # The present was backed up first, so the restore itself can be undone.
+    first = done.json()["backups"][0]
+    assert first["kind"] == "before_restore"
+    client.post(f"/api/worlds/{wid}/backups/{first['id']}/restore")
+    assert client.get(f"/api/worlds/{wid}/play").json()["clock"]["day"] == 2
+    assert client.post(f"/api/worlds/{wid}/backups/nope/restore").status_code == 400
 
 
 # ---- the game takes over the numbers (from the real-run report) ------------------------

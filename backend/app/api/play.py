@@ -15,7 +15,7 @@ from app.api.lore import _ready
 from app.api.worlds import _state
 from app.llm.client import LLMError
 from app.llm.structured import STREAM_SINK
-from app.play import adventures, parties, saves, session
+from app.play import adventures, parties, session
 from app.play import world as wld
 from app.rules.dice import Dice
 from app.rules.leveling import LevelUpChoice
@@ -75,8 +75,8 @@ async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str
     """One DM call per adventure at a time. Anyone else in it who acts meanwhile waits.
 
     Everyone looking at the world hears who the DM is writing for, sees the narration as
-    it arrives, and is told to reload when it's done. With ``before``, the world is
-    autosaved first so the host can rewind to this moment.
+    it arrives, and is told to reload when it's done. ``before`` names the action
+    for the busy notice.
     """
     hero = ADVENTURE.get()
     key = _key(world_id)
@@ -91,8 +91,6 @@ async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str
         async with lock:
             _waiting[key] -= 1
             counted = False
-            if before and store is not None:
-                saves.autosave(store, before)
             _live[key] = ""
             hub.publish(world_id, "busy", {"who": who, "hero": hero, "label": before, "waiting": _waiting[key]})
 
@@ -191,8 +189,6 @@ async def start(world_id: str, body: StartRequest, request: Request) -> dict[str
     character = _take_up(request, store, body.character_id)
     if character.get("owner") != "player":
         raise HTTPException(400, "Pick one of your heroes")
-    if body.restart:
-        saves.autosave(store, "Before starting over")
     return await _run(request,
         world_id, lambda: session.start(
             llm,
@@ -627,7 +623,7 @@ def grind(world_id: str, request: Request) -> dict[str, Any]:
 
 @router.post("/grind/fight")
 async def grind_fight(world_id: str, request: Request) -> dict[str, Any]:
-    """The next fight at this grind spot. No DM call, and no autosave: runs are chained."""
+    """The next fight at this grind spot. No DM call: runs are chained."""
     store = _ready(request, world_id)
     llm = _state(request).llm
     return await _run(request, world_id, lambda: session.grind_fight(llm, dice, store), store)
@@ -1262,7 +1258,7 @@ async def _fight_upkeep(app, world_id: str, store, result: Any) -> Any:
     """After anything that may start or move a fight: play the turns of heroes whose players
     are away, and start the turn timer."""
     adventure = ADVENTURE.get()
-    play = session.get_play(store) or {}  # (a world from before card fights is moved over)
+    play = session.get_play(store) or {}
     if play.get("mode") != "combat" and not play.get("loot"):
         return result
     present = set(_present(app, store, adventure))

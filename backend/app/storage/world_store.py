@@ -116,7 +116,8 @@ CREATE TABLE IF NOT EXISTS messages (
     kind       TEXT NOT NULL,
     text       TEXT NOT NULL,
     data       TEXT NOT NULL DEFAULT '{}',
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    adventure  TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS edits (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -151,9 +152,6 @@ class WorldStore:
             # WAL lets several players read while one writes.
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
-            cols = {r["name"] for r in db.execute("PRAGMA table_info(messages)")}
-            if "adventure" not in cols:  # worlds from before each hero had their own story
-                db.execute("ALTER TABLE messages ADD COLUMN adventure TEXT NOT NULL DEFAULT ''")
             db.execute("CREATE INDEX IF NOT EXISTS messages_adventure ON messages(adventure, id)")
             if self.get_meta("schema_version") is None:
                 self._set_meta(db, "schema_version", SCHEMA_VERSION)
@@ -532,11 +530,6 @@ class WorldStore:
     def clear_messages(self) -> None:
         with self._conn() as db:
             db.execute("DELETE FROM messages WHERE adventure=?", (ADVENTURE.get(),))
-
-    def adopt_messages(self, adventure: str) -> None:
-        """Older worlds had one story log: it becomes this hero's."""
-        with self._conn() as db:
-            db.execute("UPDATE messages SET adventure=? WHERE adventure=''", (adventure,))
 
     def set_lore_discovered(self, entity_id: str) -> bool:
         """Reveal an entity's codex entry. Returns True if it was hidden before."""

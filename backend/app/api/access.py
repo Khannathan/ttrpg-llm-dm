@@ -7,7 +7,7 @@ Three checks run on every request, before any route:
    the server is started on every address.
 2. **Who.** A session cookie names the account. A request from this PC itself is the host
    with no password (``local_is_host``), so solo play needs no login.
-3. **What.** Host-only routes (creating, editing and deleting worlds, settings, saves,
+3. **What.** Host-only routes (creating, editing and deleting worlds, settings, backups,
    invites) are refused to players, and a player only sees worlds they were invited to.
    Finer rules (whose character, whose codex entry) live in the routes.
 """
@@ -90,7 +90,7 @@ def rule_for(method: str, path: str) -> str:
         if rest == "" and method == "DELETE":
             return HOST
         if rest in ("resume", "export", "settings", "invites", "members") or rest.startswith(
-            ("editor/", "saves", "invites/", "members/", "review", "rebuild")
+            ("editor/", "backups", "invites/", "members/", "review", "rebuild")
         ):
             return HOST
         if re.match(r"^classes/[^/]+/abilities", rest) and method != "GET":

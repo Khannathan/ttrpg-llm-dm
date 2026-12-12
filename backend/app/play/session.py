@@ -100,17 +100,7 @@ def _times(sheet: dict[str, Any]) -> str:
 
 
 def get_play(store: WorldStore) -> dict[str, Any] | None:
-    cstyle.settle(store)
-    play = store.get_meta("play")
-    if play and play.get("combat") and not cfight.is_cards(play["combat"]):
-        # A classic dice fight from before card fights took over: it breaks off.
-        play["combat"] = None
-        play["mode"] = "explore"
-        store.set_meta("play", play)
-        store.add_message(
-            "combat", "The old fight breaks off: from now on every fight is played with cards.", {"event": "end"}, play["turn"]
-        )
-    return play
+    return store.get_meta("play")
 
 
 def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -118,7 +108,7 @@ def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
     if not play:
         raise PlayError("Start an adventure first")
     if play.get("over"):
-        raise PlayError("This story has ended. Rewind from Saves, or begin again with another hero.")
+        raise PlayError("This story has ended. Begin again with another hero.")
     hero_id = pty.acting_hero(store, ADVENTURE.get()) or play["character_id"]
     character = store.get_character(hero_id)
     if not character:
@@ -1374,9 +1364,6 @@ async def _ensure_powers(
         if "powers" not in ally:
             await pw.setup_powers(llm, store, ally)
             _save_character(store, ally)
-    for sheet in (character, *_party(store, play)):
-        if pw.upgrade_pool(store, sheet):  # saves from before technique pools
-            _save_character(store, sheet)
 
 
 async def act(
@@ -2357,7 +2344,6 @@ def _breather(store: WorldStore, play: dict[str, Any], character: dict[str, Any]
     pool back. What each recovered, for the story line."""
     parts = []
     for sheet in (character, *_fellows(store, character), *_party(store, play)):
-        pw.upgrade_pool(store, sheet)
         roll = dice.roll(f"1d{int(sheet.get('hit_die') or 8)}")
         con = int(((sheet.get("abilities") or {}).get("CON") or {}).get("mod", 0))
         healed = min(max(1, roll.total + con) * hp_scale(sheet), sheet["max_hp"] - sheet["hp"])

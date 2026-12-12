@@ -58,14 +58,3 @@ def test_player_can_clear_and_closed_quests_drop_off(game):  # noqa: F811
     client.post(url, json={"action": "accept"})
     client.post(url, json={"action": "abandon"})
     assert client.get(f"/api/worlds/{wid}/map").json()["quests"] == []
-
-
-def test_old_quests_point_at_their_giver(game):  # noqa: F811
-    client, wid, pc, dm = game
-    _start(client, wid, pc)
-    quest = _offer(client, wid, dm)
-    store = client.app.state.app.worlds.open(wid)
-    old = [{k: v for k, v in q.items() if k != "marker"} for q in qst.all_quests(store)]
-    store.set_meta("quests", old)
-    marks = qst.markers(store)
-    assert marks and marks[0]["source"] == "giver"  # Old Maren lives in the town where she was met

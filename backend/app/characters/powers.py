@@ -153,11 +153,3 @@ async def setup_powers(llm: LLMService, store: WorldStore, sheet: dict[str, Any]
     card_names.sync(store, sheet)
     progression = progression_of(store, sheet)  # the class's list (or the defaults) plus any subclass
     return abl.refresh_powers(sheet, progression, ruleset_of(store, sheet), rest="resources" not in sheet)
-
-
-def upgrade_pool(store: WorldStore, sheet: dict[str, Any]) -> bool:
-    """Saves from before technique pools: give the class's pool now (full). True if changed."""
-    if "powers" not in sheet or not abl.has_pool(sheet) or (sheet.get("resources") or {}).get("pool"):
-        return False
-    abl.refresh_powers(sheet, progression_of(store, sheet), ruleset_of(store, sheet))
-    return True

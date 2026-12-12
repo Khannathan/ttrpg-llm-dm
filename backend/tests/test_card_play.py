@@ -24,36 +24,6 @@ def test_new_heroes_count_hp_on_the_card_scale(game):
     assert pc["hp_scale"] == 4
 
 
-def test_a_world_from_before_card_fights_is_moved_over(game):
-    client, wid, pc, _ = game
-    _cards_world(client, wid, pc)
-    store = client.app.state.app.worlds.open(wid)
-    from conftest import as_hero
-
-    from app.play.cards import style
-    from app.rules.character import set_hp_scale
-
-    as_hero(pc["id"])
-
-    # Put it back the way an old classic world was: HP x1, the old setting, a dice fight on.
-    hero = store.get_character(pc["id"])
-    set_hp_scale(hero, 1)
-    hero["hp"] = old_hp = hero["max_hp"] // 2
-    style._save(store, hero)
-    store.set_meta("settings", {**(store.get_meta("settings") or {}), "combat": "classic"})
-    store.set_meta(style.SETTLED, None)
-    play = store.get_meta("play")
-    play.update(mode="combat", combat={"id": "old", "round": 2, "status": "active", "combatants": []})
-    store.set_meta("play", play)
-
-    state = client.get(f"/api/worlds/{wid}/play").json()
-    assert state["play"]["mode"] == "explore" and state["combat"] is None
-    assert "every fight is played with cards" in state["messages"][-1]["text"]
-    hero = client.get(f"/api/worlds/{wid}/characters/{pc['id']}").json()
-    assert hero["hp_scale"] == 4 and hero["hp"] == old_hp * 4  # same share of health
-    assert "combat" not in store.get_meta("settings")
-
-
 def test_a_card_fight_from_start_to_finish(game):
     client, wid, pc, dm = game
     _cards_world(client, wid, pc)

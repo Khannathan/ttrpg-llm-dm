@@ -6,9 +6,7 @@ party stands, its fog of war, quests, reputation, companions, the running summar
 kept per hero, keyed by the hero's id (see ``SCOPED_META`` in the world store).
 
 Every request about a world runs inside one adventure: the account's **active hero** in
-that world, remembered in the world's ``active_heroes`` meta. Worlds from before this
-had one adventure; the first time such a world is opened it becomes its hero's own.
-"""
+that world, remembered in the world's ``active_heroes`` meta."""
 
 from __future__ import annotations
 
@@ -16,11 +14,11 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 from app.play import parties
-from app.storage.world_store import ADVENTURE, HERO, SCOPED_META, WorldStore, scoped_key
+from app.storage.world_store import ADVENTURE, HERO, WorldStore, scoped_key
 from app.worldgen.hexmap import REVEAL_RADIUS, reveal_around
 
 ACTIVE = "active_heroes"  # account id -> hero id
-MIGRATED = "adventures_split"
+STARTED = "world_start_set"
 
 
 def active_hero(store: WorldStore, account_id: str) -> str | None:
@@ -44,25 +42,13 @@ def forget_hero(store: WorldStore, character_id: str) -> None:
     store.forget_adventure(character_id)
 
 
-def split_legacy(store: WorldStore, host_id: str) -> None:
-    """Turn an older world's single adventure into its hero's own, once.
-
-    The world keeps a fresh start of its own (the starting hex and the fog around it),
-    which every new hero begins from.
-    """
-    if store.get_world_meta(MIGRATED):
+def ensure_world_start(store: WorldStore) -> None:
+    """Once per world: the world keeps a start of its own (the starting hex and the fog
+    around it), which every new hero begins from."""
+    if store.get_world_meta(STARTED):
         return
-    play = store.get_world_meta("play")
-    if play and play.get("character_id"):
-        hero_id = play["character_id"]
-        hero = store.get_character(hero_id) or {}
-        for key in SCOPED_META:
-            if store.get_world_meta(key) is not None:
-                store.move_meta(key, scoped_key(key, hero_id))
-        store.adopt_messages(hero_id)
-        set_active(store, hero.get("account_id") or host_id, hero_id)
     _reset_world_start(store)
-    store.set_world_meta(MIGRATED, True)
+    store.set_world_meta(STARTED, True)
 
 
 def _reset_world_start(store: WorldStore) -> None:
@@ -79,7 +65,7 @@ def _reset_world_start(store: WorldStore) -> None:
 def enter(store: WorldStore, account_id: str, host_id: str) -> str:
     """Make this request about the account's active hero: their own adventure, or their
     party's. Returns the hero id ("" for none)."""
-    split_legacy(store, host_id)
+    ensure_world_start(store)
     hero = active_hero(store, account_id) or ""
     if hero and not store.get_character(hero):
         set_active(store, account_id, None)

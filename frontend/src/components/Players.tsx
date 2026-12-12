@@ -1,6 +1,6 @@
 // The host's view of who plays in this world: invite codes, who's here, removing someone.
 import { useEffect, useState } from "react";
-import { accounts, api, listen, type Invite, type Member, type SaveSlot } from "../api";
+import { accounts, api, listen, type Invite, type Member, type Backup } from "../api";
 import { useMe } from "../account";
 
 function when(t: number | null) {
@@ -163,25 +163,25 @@ function ago(t: number) {
 
 /** The host's safety nets: a backup every 10 minutes (the last hour) and one a day. */
 function Backups({ worldId }: { worldId: string }) {
-  const [list, setList] = useState<SaveSlot[] | null>(null);
+  const [list, setList] = useState<Backup[] | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () =>
     api
-      .saves(worldId)
+      .backups(worldId)
       .then(setList)
       .catch((e) => setError(e.message));
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId]);
-  const restore = async (s: SaveSlot) => {
+  const restore = async (s: Backup) => {
     setBusy(true);
     setError(null);
     try {
-      await api.loadSave(worldId, s.id);
+      await api.restoreBackup(worldId, s.id);
       setNote(`The world is back to ${ago(s.created_at)}. Everyone online was moved back too.`);
       setConfirm(null);
       load();
@@ -193,7 +193,8 @@ function Backups({ worldId }: { worldId: string }) {
   };
   const recent = list?.filter((s) => s.kind === "recent") ?? [];
   const daily = list?.filter((s) => s.kind === "daily") ?? [];
-  const row = (s: SaveSlot) => (
+  const undo = list?.filter((s) => s.kind === "before_restore") ?? [];
+  const row = (s: Backup) => (
     <li key={s.id}>
       <strong>{ago(s.created_at)}</strong>
       <span className="muted"> · day {s.day}</span>
@@ -218,8 +219,8 @@ function Backups({ worldId }: { worldId: string }) {
       <h2>Backups and undo</h2>
       <p className="muted">
         The game backs the world up every 10 minutes while anyone is in it (the last hour is kept) and once a day (the last 14 days).
-        Going back moves everyone: their screens reload at that moment. The present is saved first, so you can come back to it from
-        the Saves panel in Play.
+        Going back moves everyone: their screens reload at that moment. There is no rewind for players. The present is backed
+        up first, so a restore can be undone from "Before a restore" below.
       </p>
       {error && <div className="error">{error}</div>}
       {note && <p className="notice">{note}</p>}
@@ -227,6 +228,12 @@ function Backups({ worldId }: { worldId: string }) {
       {recent.length === 0 ? <p className="muted small">None yet: the first comes a few seconds after someone opens the world.</p> : <ul className="member-list">{recent.map(row)}</ul>}
       <h3>Daily backups</h3>
       {daily.length === 0 ? <p className="muted small">None yet.</p> : <ul className="member-list">{daily.map(row)}</ul>}
+      {undo.length > 0 && (
+        <>
+          <h3>Before a restore</h3>
+          <ul className="member-list">{undo.map(row)}</ul>
+        </>
+      )}
     </section>
   );
 }

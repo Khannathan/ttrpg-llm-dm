@@ -332,25 +332,18 @@ a list, so version 2's three companions need no new storage; version 1 allows on
 
 `GET /api/worlds/{id}/play/standing` lists every standing you have, for the Standing view.
 
-## Saves and rewind
+## Host backups (no player rewind)
 
-`app/play/saves.py` copies the whole world database (story, characters, codex,
-standings, shops) into `data/worlds/<id>/saves/<save-id>.db` with SQLite's online backup,
-so a copy is consistent even while the game runs. `saves/index.json` lists them with a
-summary: day, place, hero, HP, the last DM text.
+The world is shared, so nobody can go back in time on their own. `app/play/saves.py`
+copies the whole world database into `data/worlds/<id>/saves/<id>.db` with SQLite's online
+backup, so a copy is consistent even while the game runs; `saves/index.json` lists them.
+The ticker takes a daily backup (when the server starts and every 24 hours, the last 14
+kept) and one every 10 minutes (the last 6: "undo the last hour"). The host restores one
+from the world's host tools (`Players.tsx`); a restore first backs up the present
+(`before_restore`, the last 3), then copies the backup over the live database, and every
+player's screen reloads (`rewound` event).
 
-- **Manual saves** are named by the player and kept until deleted (50 at most).
-- **Autosaves** are taken under the play lock just before each action the DM answers:
-  saying something, a roll, a journey, a rest, starting over. They are named after the
-  action ("“I pull the lever”"), and the last 30 are kept. Nothing is saved twice if no
-  message was added since the last autosave.
-- **Loading** (or rewinding) first autosaves the present, then copies the save over the
-  live database and brings its tables up to date, so every load can be undone. Keeping an
-  autosave turns it into a manual save.
-- The story log offers "Rewind to here" on each thing you said that has an autosave.
-
-Routes: `GET/POST /api/worlds/{id}/saves`, `POST .../saves/{save_id}/load`,
-`PATCH .../saves/{save_id}` (rename), `DELETE .../saves/{save_id}`.
+Routes (host only): `GET /api/worlds/{id}/backups`, `POST .../backups/{id}/restore`.
 
 ## Storage
 

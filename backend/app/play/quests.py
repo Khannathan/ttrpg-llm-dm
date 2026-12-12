@@ -581,8 +581,6 @@ def markers(store: WorldStore) -> list[dict[str, Any]]:
         if q["status"] not in ("offered", "active"):
             continue
         m = q.get("marker")
-        if m is None and "marker" not in q:  # quests from before markers: point at the giver
-            m = giver_marker(store, store.get_entity(q.get("giver_id") or "") if q.get("giver_id") else None)
         if m:
             out.append({"quest_id": q["id"], "title": q["title"], "status": q["status"], **m})
     return out

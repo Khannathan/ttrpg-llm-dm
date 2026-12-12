@@ -87,7 +87,7 @@ def test_route_rules():
     assert rule_for("GET", "/api/worlds/w1") == LOGIN
     assert rule_for("POST", "/api/worlds/w1/play/act") == LOGIN
     assert rule_for("PATCH", "/api/worlds/w1/editor/entities/x") == HOST
-    assert rule_for("GET", "/api/worlds/w1/saves") == HOST
+    assert rule_for("GET", "/api/worlds/w1/backups") == HOST
     assert rule_for("POST", "/api/worlds/w1/invites") == HOST
     assert rule_for("PUT", "/api/worlds/w1/classes/c/abilities") == HOST
     assert rule_for("GET", "/api/worlds/w1/classes/c/abilities") == LOGIN
@@ -153,7 +153,7 @@ def test_join_with_an_invite_and_what_players_may_do(server):
     assert friend.post("/api/worlds", json={"prompt": "mine"}).status_code == 403
     assert friend.delete(f"/api/worlds/{wid}").status_code == 403
     assert friend.get("/api/settings").status_code == 403
-    assert friend.get(f"/api/worlds/{wid}/saves").status_code == 403
+    assert friend.get(f"/api/worlds/{wid}/backups").status_code == 403
     assert friend.post(f"/api/worlds/{wid}/invites").status_code == 403
 
     # A world they weren't invited to doesn't exist for them.
