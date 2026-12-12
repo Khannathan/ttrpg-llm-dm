@@ -139,3 +139,57 @@ Solo boss win rates, averaged over every trait:
   add up fast enough at low HP numbers. Worth watching if a party leans on Reckoning.
 - Simulated companions play every gimmick with the game's own card policy. A person playing
   Rituals, Omens or Fortune Dice well will likely do better than the simulator.
+
+## Rework stage 10 (December 2026)
+
+After card-native abilities (stage 7), Focus (stage 8) and per-level growth (stage 9), the
+sweep was run again (`python -m tests.gimmick_balance 10`) and each gimmick tuned against a
+plain hero of its role:
+
+- **Card power leans toward a deck's best cards** (`decks.CP_WEIGHTS`): the strongest third of
+  a deck counts 1.5, the middle 1.0, the weakest 0.5. `grind.REF_CP` was re-measured.
+- **Per-gimmick tunes** (`recipes.GIMMICK_TUNE`): a factor on a gimmick's card budget, as a
+  number or a curve by level. Cards with fixed numbers keep the plain curve, and the curve
+  check (`catalog.check`) accepts either.
+- **Command**: the banner-bearer has 45% of its commander's HP (was 35%).
+- **Fortune Dice**: fate cards are priced for a top die of 3.4 (was 4.0), so they pay more.
+- **Martial heroes vs level-46 bosses** now win about 85-100% (the 13% finding is gone,
+  mostly from armour, Brawn and saves in stage 7).
+
+Solo boss win rate (all traits), gimmick vs plain hero of its role:
+
+| Gimmick | Role | Rank 1 | Rank 5 | Rank 10 |
+|---|---|---|---|---|
+| Blades | skirmisher | 0.81 (+0.07) | 0.73 (+0.08) | 0.97 (+0.09) |
+| Blood Price | martial | 0.89 (+0.09) | 0.61 (+0.13) | 0.91 (+0.05) |
+| Bulwark | martial | 0.82 (+0.02) | 0.43 (-0.06) | 0.81 (-0.04) |
+| Coin | support | 0.61 (-0.05) | 0.46 (+0.05) | 0.84 (+0.09) |
+| Command | support | 0.60 (-0.07) | 0.56 (+0.15) | 0.80 (+0.05) |
+| Constructs | caster | 0.91 (+0.35) | 0.53 (+0.08) | 0.86 (-0.02) |
+| Devotion | support | 0.68 (+0.01) | 0.55 (+0.15) | 0.83 (+0.08) |
+| Fortune Dice | skirmisher | 0.75 (+0.00) | 0.72 (+0.07) | 0.81 (-0.07) |
+| Echoes | caster | 0.76 (+0.20) | 0.53 (+0.08) | 0.81 (-0.07) |
+| Elements | caster | 0.61 (+0.05) | 0.38 (-0.08) | 0.83 (-0.05) |
+| Flow | skirmisher | 0.85 (+0.10) | 0.62 (-0.03) | 0.86 (-0.02) |
+| Fury | martial | 0.85 (+0.05) | 0.51 (+0.02) | 0.93 (+0.07) |
+| Glyphs | caster | 0.71 (+0.15) | 0.48 (+0.02) | 0.82 (-0.06) |
+| Heat | caster | 0.74 (+0.18) | 0.57 (+0.11) | 0.90 (+0.02) |
+| Momentum | martial | 0.81 (+0.01) | 0.42 (-0.07) | 0.90 (+0.04) |
+| Omens | caster | 0.74 (+0.18) | 0.45 (-0.00) | 0.89 (+0.00) |
+| Pact | caster | 0.63 (+0.07) | 0.51 (+0.06) | 0.97 (+0.09) |
+| Quarry | skirmisher | 0.84 (+0.09) | 0.74 (+0.09) | 0.94 (+0.06) |
+| Reckoning | caster | 0.72 (+0.16) | 0.57 (+0.12) | 0.84 (-0.04) |
+| Rituals | caster | 0.73 (+0.17) | 0.46 (+0.01) | 0.81 (-0.07) |
+| Rot | caster | 0.57 (+0.01) | 0.65 (+0.20) | 0.89 (+0.00) |
+| Shadow | skirmisher | 0.79 (+0.04) | 0.79 (+0.13) | 0.90 (+0.02) |
+| Siphon | martial | 0.90 (+0.10) | 0.54 (+0.05) | 0.95 (+0.10) |
+| Stances | martial | 0.81 (+0.01) | 0.60 (+0.12) | 0.93 (+0.08) |
+| Thrall | caster | 0.66 (+0.10) | 0.67 (+0.21) | 0.84 (-0.04) |
+| Tribute | martial | 0.82 (+0.02) | 0.49 (+0.00) | 0.96 (+0.10) |
+| Verses | support | 0.71 (+0.05) | 0.62 (+0.21) | 0.82 (+0.07) |
+| Wild Form | martial | 0.88 (+0.08) | 0.50 (+0.01) | 0.88 (+0.02) |
+
+Still outside 0.1 of plain: Constructs (+0.35) and Echoes (+0.20) at level 1 (their devices
+and copies out-pace a level-1 boss; card tunes can't reach them), Pact at level 1 (-0.12),
+and Thrall, Verses and Rot at level 21 (about +0.2, driven by their minions and stacks).
+Support and casters are the weakest plain heroes at level 21 (about 0.35-0.55).

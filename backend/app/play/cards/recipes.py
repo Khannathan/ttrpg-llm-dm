@@ -258,9 +258,47 @@ def _shape(recipe: dict[str, Any], t: float, level: int, rarity: str) -> dict[st
 EXTRA_KEYS = ("gimmick", "tribute", "lane", "verse", "coin")  # gimmick fields a recipe may carry onto its card
 
 
+# Balance sweep results (docs/gimmick-balance.md): a gimmick whose decks lose too often (or
+# win too easily) next to a plain hero of its role gets its cards' value nudged here.
+# A number, or {level: factor} points with straight lines between them (flat past the ends).
+GIMMICK_TUNE: dict[str, float | dict[int, float]] = {  # rework stage 10 sweep
+    "bulwark": 1.15,
+    "command": {1: 1.15, 21: 0.88, 46: 0.95},
+    "devotion": {1: 1.1, 21: 0.95},
+    "dice": 1.1,
+    "echoes": {1: 0.9, 21: 1.0},
+    "elements": {1: 0.9, 21: 1.08, 46: 1.0},
+    "fury": {1: 1.0, 21: 0.88},
+    "momentum": {1: 1.0, 21: 1.2, 46: 1.05},
+    "omens": {1: 0.9, 21: 1.0},
+    "pact": {1: 1.3, 21: 1.0},
+    "reckoning": {1: 1.0, 21: 1.12, 46: 1.3},
+    "rituals": {1: 1.0, 46: 1.3},
+    "rot": {21: 0.93, 46: 1.0},
+    "stances": {1: 1.0, 21: 0.92},
+    "thrall": {1: 1.0, 21: 0.85},
+    "tribute": {1: 1.6, 21: 1.05},
+    "verses": {1: 1.0, 21: 0.85},
+}
+
+
+def tune(gimmick: str, level: int) -> float:
+    t = GIMMICK_TUNE.get(gimmick or "", 1.0)
+    if not isinstance(t, dict):
+        return float(t)
+    pts = sorted((int(k), float(v)) for k, v in t.items())
+    if level <= pts[0][0]:
+        return pts[0][1]
+    for (a, fa), (b, fb) in zip(pts, pts[1:]):
+        if level <= b:
+            return fa + (fb - fa) * (level - a) / (b - a)
+    return pts[-1][1]
+
+
 def target_value(recipe: dict[str, Any], level: int, rarity: str) -> float:
     cost = 1 if recipe.get("x") else int(recipe["cost"])
-    return cat.budget(cost, level, int(recipe.get("tier", 0)) if recipe.get("spend") else 0) * cat.rarity_factor({"rarity": rarity})
+    tune_ = tune(str(recipe.get("gimmick") or ""), level)
+    return cat.budget(cost, level, int(recipe.get("tier", 0)) if recipe.get("spend") else 0) * cat.rarity_factor({"rarity": rarity}) * tune_
 
 
 def build(recipe: dict[str, Any] | str, level: int = 1, rarity: str | None = None) -> dict[str, Any]:

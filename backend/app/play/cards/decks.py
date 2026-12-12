@@ -233,19 +233,34 @@ def _cp_value(c: dict[str, Any], level: int, factor: float) -> float:
     return max(0.0, v)
 
 
+CP_WEIGHTS = (1.5, 1.0, 0.5)  # best third, middle third, weakest third of a deck
+
+
+def _weighted(values: list[float]) -> float:
+    """A deck's average card value, leaning toward its best cards: you play your best
+    draws and hold the rest, so the strongest third counts three times the weakest."""
+    if not values:
+        return 0.0
+    ranked = sorted(values, reverse=True)
+    n = len(ranked)
+    weights = [CP_WEIGHTS[min(2, i * 3 // n)] for i in range(n)]
+    return sum(v * w for v, w in zip(ranked, weights)) / sum(weights)
+
+
 def card_power(sheet: dict[str, Any]) -> int:
     deck = build_deck(sheet)
     if not deck:
         return 0
     level = int(sheet.get("level", 1))
     factor = defense_factor(sheet) or 1.0
-    total = 0.0
+    values = []
     for c in deck:
         v = _cp_value(c, level, factor)
         if c.get("spend") and c.get("fallback") is not None:
             dry = {**cat.copy_card(c), "effects": c["fallback"], "spend": None, "tier": 0}
             v = SPEND_SHARE * v + (1 - SPEND_SHARE) * _cp_value(dry, level, factor)
-        total += v
+        values.append(v)
+    total = _weighted(values) * len(deck)
     for p in passives(sheet):
         if p["kind"] == "feat":
             total += feats.value({"kind": "fight", "def": p["def"], "n": p["n"]})
