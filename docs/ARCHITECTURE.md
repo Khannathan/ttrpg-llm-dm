@@ -15,7 +15,7 @@ backend/app/
   domain.py            shared vocabulary: abilities, alignments, rulesets, clamped ints
   llm/
     client.py          LM Studio HTTP client (OpenAI-compatible chat + native model REST API)
-    models.py          ModelManager: keeps exactly one of our models loaded (8 GB VRAM)
+    models.py          ModelManager: one model loaded at a time on one GPU, both with two_machines
     structured.py      JSON-schema output, tolerant parsing, validation, retry with feedback
     fake.py            schema-driven fake model for tests and offline demos
   storage/world_store.py   one SQLite file per world + the registry of worlds
@@ -36,7 +36,15 @@ backend/app/
     board.py           each settlement's notice board: code-made bounties, deliveries, errands
     companion.py       AI companions: the DM drafts them, code builds the sheet, approval and leaving
     shop.py            settlement shops: stock by size, weekly restock, buy/sell, AI-written specials
-    session.py         the play loop: act, roll, fight, travel, rest, gear, trade; codex discovery
+    session.py         the play loop's one import: re-exports every name from play/hubs/
+    hubs/              the play loop, split by the screens it serves:
+      core.py            the play state, the acting hero and party, the view, codex discovery
+      story.py           starting an adventure, DM turns, checks, reputation, the journal, quests
+      fights.py          card and naval fights, loot, the end of a fight, grind spots, bosses
+      travel.py          routes, the road, encounters, arriving
+      hero.py            powers, levels, rests, the deck, relics, artifacts, gear, subclasses
+      town.py            pets, renown, squires, mounts, shops, companions, standing
+      holdings.py        manpower, building, guilds, armies, ships
   skills/
     catalog.py         the 12 skill templates, XP curve, tiers, materials, per-world names
     spots.py           where each skill can be trained, computed from the map (nothing stored)
@@ -44,13 +52,22 @@ backend/app/
     bank.py            one vault per player per world
     service.py         settle + story log lines; the ticker's tick_world
   jobs.py              background jobs with per-step progress for the UI
-  api/                 FastAPI routes (system, worlds, lore, characters, play)
+  api/                 FastAPI routes (system, worlds, lore, characters, play, ...)
+    play.py              talking to the DM, group turns, parties, checks, card moves, travel, loot
+    play_hero.py         abilities, rests, the deck, levels, subclasses, gear, relics, artifacts
+    play_fights.py       grind spots, bosses, wells, away grinding, companion orders
+    play_town.py         pets, renown, squires, mounts, shops, companions, standing, quests
+    play_holdings.py     manpower, building, guilds, armies, ships
   cli.py               command-line tools
 frontend/                React + TypeScript (Vite), built into frontend/dist and served at /
   src/api.ts           typed API calls
   src/hex.ts           hex geometry (same odd-r layout as the backend)
   src/components/HexMap.tsx   SVG map: pan/zoom, fog, borders, coast, roads, places
   src/pages/           world list, creation wizard, world view (map/story/codex), settings
+  src/components/Play.tsx       the Play screen and its panels
+  src/components/StoryLog.tsx   the story log: DM text, rolls, fight lines
+  src/components/PlaySide.tsx   what you say to the DM, your hero at a glance, spoils to share
+  src/components/Begin.tsx      starting an adventure: hero, difficulty, permadeath
 ```
 
 ## UI
@@ -354,144 +371,13 @@ generated / player / expanded, and `discovered`), `lore_revisions`, `characters`
 later stages use for turns, saves and rewind. Each world gets its own folder so save slots
 and generated images can live beside the db.
 
-## Roadmap
+## History
 
-Version 1 stages, one pull request each:
-
-1. **Backend + world generation** (done)
-2. **React UI** (done): world creation wizard with live progress, hex map viewer (pan, zoom, fog of war), story and read-only codex, settings
-3. **Lore codex editing** (done): write your own entries, edit any entry with history and restore, AI drafts to expand an entry or write a new one
-4. **Character creation** (done): the world's playable peoples and classes, standard array / point buy / 4d6 rolled server-side, alignment grid, 3 skills, AI backstory draft, computed level 1 sheet
-5. **Play with the AI DM** (done): DM chat with code-rolled skill checks, turn-based
-   combat with initiative and HP, travel on the hex map with encounters and fog, long rests
-6. **Inventory and shops** (done): code-set stats for AI-named gear, equipping, starting kits, loot and gold, potions, shops with weekly stock and special wares
-7. **One AI companion** (done): recruited in town, with goals, alignment and opinions; approval that moves with your choices; warns, then leaves; fights beside you
-8. **Reputation** (done): affinity and notoriety per NPC, faction and town, with
-   word spreading; prices, refused trade, no recruits, and a DM briefed on how you're seen
-9. **Save slots and rewind** (done): named saves, an autosave before every action, rewind from the story log, every load undoable
-
-Version 2 stages (plan approved December 2026), one pull request each:
-
-1. **Leveling up** (done; since spread over levels 1-50, see the card power build below): XP table to level 10 (`app/rules/leveling.py`), average or
-   rolled hit points, proficiency by level, ability increases at 4 and 8 (a higher CON
-   counts for every level), one generated class feature per level; companions level on
-   their own and join at the player's level. All code, no model calls.
-   - Speed and comfort (done): the DM's narration streams as it's written (play
-     requests set `STREAM_SINK`; the model's JSON is read as it arrives and its
-     `narration` field goes to `GET /play/live`, which the UI polls along with the
-     messages the game has already settled, like a roll); the Play page loads the DM
-     model on open (`POST /api/llm/warm`); a "previously" recap from the rolling summary;
-     suggestion chips worded as actions; dice faces and modifiers in rolls and combat.
-2. **Abilities and spells** (done): each class's list (6-12 abilities, levels 1-10) is
-   written by the DM model the first time a hero of that class is made, and kept on the
-   class (`app/characters/powers.py`). The model picks name, flavour, level, an effect
-   template (attack, blast, heal, shield, strike, utility), a tier and area;
-   `app/rules/abilities.py` makes it legal (tiers capped by level, an at-will option,
-   a 1st-tier spell for full casters) and sets every number. Costs by ruleset: slots
-   (5e table; hybrids as half casters), points (slot tiers summed), or uses per rest;
-   techniques spend the class's pool (see Technique pools above). Usable in fights (`use_power`, companions
-   heal the wounded and spend big spells on big fights) and outside them (heals in code,
-   the rest narrated by the DM with the cost paid). Long rests restore everything.
-3. **Deeper combat** (done): seven conditions (poisoned, frightened, blinded,
-   restrained, prone, stunned, burning) with advantage/disadvantage, saves and durations
-   (`app/play/tactics.py`); a front line and a back line (melee must charge, at
-   disadvantage, to reach archers while the front holds); enemy specials chosen from the
-   foe's own words (an active blast, web, roar, flash or daze that recharges on a 5-6, or
-   a venom, knockdown or fire rider on hits); morale (foes flee or surrender when half are
-   gone or their leader falls; fled foes give half XP, the DM handles the surrendered);
-   bosses enrage below half HP; abilities can carry a condition. Weapon roles (martial,
-   skirmisher, hybrid) swing twice from level 5. Foes scale with level (HP, damage,
-   attack, AC) and cost more budget as they do. Difficulty (story 0.7x, normal, hard
-   1.35x budget) and one-life permadeath are chosen when an adventure begins.
-   `tests/balance.py` plays a lone hero of each role through typical fights with the
-   companion AI; `tests/test_balance.py` keeps ordinary fights winnable and a lone boss
-   dangerous.
-4. **Quests and quest log** (done): the DM's turn can carry a `quest_offer` (title,
-   giver, 1-3 steps, size) and `quest_updates` (quest title, step number, step_done /
-   completed / failed); `app/play/quests.py` does the rest. Offers wait in the quest log
-   (meta `quests`) until the player accepts or declines, with no model call; up to 4 run at
-   once and the DM sees them as ACTIVE QUESTS. The reward is code: 75/150/300 XP and
-   15/40/100 gold per level for small/medium/large, shared XP for companions, and the giver
-   warms to you. People the DM names for the first time (`new_people`) become NPC
-   entities with a codex entry (source `play`), so quest givers can be matched and
-   remembered. A new story clears the log; met NPCs stay in the world.
-   **Quest markers**: an offer may name `where` the work is; `quests.locate` matches it to
-   a town, place or region (a region's marker sits on its hex nearest the middle), else
-   the marker falls back to where the giver lives (an NPC's town, a faction's seat).
-   Quests on offer or under way show as flags on the map (`markers`, in GET map as
-   `quests`; pale for offers, brass when under way), on unexplored hexes too, and in the
-   hex details. The quest log says where each is marked, links to the map opened on that
-   hex (`#/world/<id>/map/<col>,<row>`), and lets the player move or remove the marker
-   (POST play/quests/{id}/marker, no model call). The DM's quest brief says where.
-   **Typed steps** (speed-up work): each step has a kind (`go`, `defeat`, `deliver`,
-   `speak`, `other`) and a target. `quests.make_step` pins go/defeat to a place (hex, or a
-   whole region) and deliver/speak to an NPC; whatever can't be pinned becomes `other`.
-   `quests.track` ticks them: "arrive" after travel, "victory" after a won fight at that
-   hex/region, "speak" when the player's words name the person while in their settlement
-   (a delivery also takes the parcel from the pack). The brief marks those "(game
-   tracks)", and the DM reports only the rest. **Notice board** (`play/board.py`, GET
-   play/board, POST play/board/{job_id}): each settlement posts 1-3 code-made jobs a game
-   day, seeded and the same for everyone: bounties on the region's foes at one of its
-   sites (then tell the giver), sealed-parcel deliveries to someone in a nearby town, and
-   errands scouting a rival faction's home region. Taking one makes an active quest
-   (`job_id`) with tracked steps; no model call. They sit beside the skills jobs in the
-   Skills panel, which want goods gathered or made.
-5. **Party of two companions** (done): up to two companions. One DM call still
-   returns a reaction per companion (`companions`, matched by name), and with two each
-   also nudges their view of the other (`toward_other`); bonds start from alignment, an
-   ultimatum comes at -50 and at -80 the one who likes the player less walks. Each
-   companion is drafted with a personal quest and a keepsake item; the quest stays hidden
-   until a camp scene (one DM call at each long rest with companions) brings it up, and
-   finishing it gives +25 approval and the keepsake (rare where the item kind allows).
-   A companion who leaves takes their quest with them. In fights, code-run allies guard a
-   badly hurt friend if they're fighters (attacks on that friend have disadvantage), and
-   the player can order each one: own judgment, focus a foe, or hold back (heal or ward,
-   else dodge); `POST /play/combat/order` doesn't use a turn.
-6. **Reputation-gated content and haggling** (done): all code, no new model calls.
-   Factions at 30/60/85 give the titles Friend of / Sworn ally of / Champion of; at 60+
-   a sworn blade may join a fight on the party's side (25%). Towns at 30+ show an
-   uncommon item from the back room and at 60+ a rare one. Haggling is a Persuasion check
-   (DC 15, plus affinity/20 capped at +-5), once per shop per day: prices x0.9 (x0.85 on a
-   great roll) or x1.05 for the rest of the day. On the hostile side: a faction or town at
-   -60 or worse puts a price on the player's head (bounty hunters on 25% of journeys), a
-   town at -60 shuts its gates (travel stops outside), and at -80 the watch attacks once a
-   day. People at -30 or worse don't offer quests. Fines, from the Standing view, move a
-   faction or town 40 points toward neutral for 2 gold per point of ill will per two
-   levels, once a week. Titles and bounties are added to the DM's STANDING brief.
-7. **Living world** (done): `app/play/world.py`, all code, no model calls. The world
-   ticks once per day the player rests (a long rest, or each day of Pass time). State lives
-   in meta `world`: faction power (1-10) and relations, town prosperity (1-5), ruler,
-   status and timed effects (festival, harvest, plague, siege), region bandits, and wars.
-   Each day, wars may see a battle (power + d6; the loser's town is besieged, then taken)
-   or a truce, and one event may happen (rivalry, which can start a war at -60; a pact;
-   a faction rising or falling; a boom; plague; bandits), more often at a faster
-   `world_pace` (a world-creation setting: still/slow/normal/fast). With `offscreen_fall`
-   on, a starving besieged town can be razed and named NPCs can die, never where the
-   player is and never a quest giver on an active quest. News items come from templates
-   (meta `news`), appear in the story after a rest, go to a "Recent events" section of
-   the codex entries they touch (the old text kept as a revision), and the latest reach
-   the DM as WORLD NEWS. Effects have teeth: prices (festival x0.9, plague x1.2, siege x1.3,
-   war x1.15), half-empty shelves in plague and siege, +1 road danger for bandits and for
-   fighting in a region, no shop or recruits in a ruined town, and a captured town takes
-   its new ruler's view of the player. Pass time costs 1 gold per person per day.
-8. **World editor** (this stage): `app/editor/`, the Edit tab. `fields.py` types every
-   editable field per kind (text, choices from the world builder's enums, links by id,
-   clamped numbers) and recomputes template numbers (a people's bonuses and speed, a
-   class's hit die, armor and saves). `edit.py` saves, creates and removes things, keeps
-   the plain-name copies of links in step on a rename, and re-writes the codex entry
-   (keeping its Recent events and its revisions; entries the player wrote keep their
-   text). Every change goes in the `edits` table with what it replaced, and any edit can
-   be undone (the undo is an edit too). `mapedit.py` paints terrain and regions with a
-   brush, moves and adds towns and places (always on free land), and builds or removes
-   roads (A* over land, as at creation). `regen.py` asks the world-building model for a
-   new version of one thing as a draft that fills the form; nothing is saved until Save.
-   `links.py` finds broken links (missing towns, regions, factions, peoples; places in
-   the sea or on top of each other; codex entries about removed things; a start town or
-   a character's location that's gone; people living in ruins) and offers fixes.
-   `transfer.py` exports a world as one zip (world.db via SQLite backup, plus saves) and
-   imports it as a new world, and lets the world pace settings change after creation.
-
-Later: image generation and multiplayer.
+The game grew in stages, one pull request each: V1 (a solo tabletop session), V2,
+multiplayer, card fights, card power and loot, free rein and the big additions, MMO-scale
+worlds, class deck gimmicks, and now the rework for the MMO deck battler direction (plan:
+https://claude.ai/artifact/GWiCAageenABMS7vqdLoPE). The pull requests and `git log` hold the
+details; this document describes the game as it is.
 
 ## Accounts and playing with friends
 
@@ -571,19 +457,15 @@ model, strictly first come first served; another model waits for the card to emp
 
 ## Fighting together
 
-`combat.start_combat(players=)` adds the other players' heroes, controlled "player"; the
-budget uses the whole party at its average level. `session._my_turn` makes each hero act
-only on their own turn. `Combatant.auto` marks a hero the game plays while their player is
-away (`advance_to_player` runs `_ally_turn` for them and logs an "auto" line);
-`session.combat_auto(away=)` updates who is away and plays on, and with `away=None` makes
-the current hero Dodge when their time is up (a "timeout" log line). `api/play._fight_upkeep` runs
-after every play request (and group flush): it plays away heroes and arms the turn timer
-(`server.turn_timer_s`, copied into `Combat.turn_seconds`; `turn_started` is set as each
-turn begins). With two or more players in the fight, `_round_line` asks the DM for a
-`RoundLine` sentence per round. Victory with fellows: gold split evenly (the odd coins to
-the hero who ended it), items go to `play["loot"]` (60 s); `POST play/loot/{id}`
-need/pass; `settle_loot` rolls d100 among needers once everyone here has answered or time
-is up (also checked on `GET play` and by a timer); nobody needing it gives it to the leader.
+A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each
+player's hero is a `player` fighter, companions are played by the game. Heroes play their
+cards at the same time; foes act once every player who is here has pressed Ready or the
+round timer (`server.turn_timer_s`) runs out (`engine.time_out`). `api/play._fight_upkeep`
+runs after every play request: it plays the hands of heroes whose players are away
+(`session.combat_auto`) and arms the timer. With two or more players in the fight,
+`_round_line` asks the DM for a `RoundLine` sentence per round. Victory with fellows: gold
+is split evenly (the odd coins to the hero who ended it) and loot is personal: each hero
+rolls their own drops.
 
 ## Skills (gathering)
 

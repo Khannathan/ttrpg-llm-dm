@@ -7,6 +7,7 @@ import json
 
 from conftest import as_hero
 
+from app.play.hubs import story as session_story
 from app.llm.structured import answer_shape, llm_schema, with_shape
 from app.play import dm as dm_
 from app.play import session
@@ -208,11 +209,11 @@ def test_the_journal_is_written_after_the_turn_is_answered(game):  # noqa: F811
         await release.wait()
         return await real(llm, store)
 
-    session.maybe_summarize = slow
+    session_story.maybe_summarize = slow
     try:
         state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I wait"})
         assert state.status_code == 200  # answered while the journal is still being written
         assert session._journaling
         client.portal.call(release.set)  # type: ignore[attr-defined]
     finally:
-        session.maybe_summarize = real
+        session_story.maybe_summarize = real

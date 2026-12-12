@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from app.play.hubs import travel as session_travel
 from app.play import session
 from tests.test_parties import FOE, _together
 from tests.test_play import game, quiet_turn  # noqa: F401  (the fixture)
@@ -11,7 +12,7 @@ from tests.test_play import game, quiet_turn  # noqa: F401  (the fixture)
 
 @pytest.fixture(autouse=True)
 def _no_ambushes(monkeypatch):
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
 
 
 def _setup(client, wid, pc, dm):

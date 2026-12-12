@@ -5,10 +5,10 @@ A local, text-first tabletop RPG run entirely by language models on your own PC 
 classes, factions, regions, towns, NPCs, a hex map and a lore codex), then an AI Dungeon
 Master runs your adventure in it.
 
-> **Status:** version 1 is feature complete (stages 1–9): world generation, the browser
-> UI (world creation, hex map, story), an editable lore codex, character creation, play
-> with the AI DM (skill checks, card fights, travel), items with shops, an AI
-> companion, reputation, and host backups.
+> **Status:** a persistent co-op world for up to 4 friends, with card-battler fights,
+> loot, grind spots, RuneScape-style skills and an AI DM for the story. It is being
+> reworked for that direction (plan: https://claude.ai/artifact/GWiCAageenABMS7vqdLoPE);
+> almost everything has only been tested with the built-in stand-in model so far.
 
 ## Requirements
 

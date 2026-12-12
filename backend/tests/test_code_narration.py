@@ -4,6 +4,7 @@ import random
 
 from conftest import as_hero
 
+from app.play.hubs import travel as session_travel
 from app.play import narrate as nar
 from app.play import reputation as rep
 from app.play import session
@@ -87,7 +88,7 @@ def test_first_arrival_gets_a_short_scene_and_return_trips_none(game, monkeypatc
     as_hero(pc["id"])
     store = client.app.state.app.worlds.open(wid)
     home = store.get_meta("party")["hex"]
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
     monkeypatch.setattr(rep, "BOUNTY_ODDS", 0.0)
     for town in store.list_entities("settlement"):
         h = town["data"].get("hex")
