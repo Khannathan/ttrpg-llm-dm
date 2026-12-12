@@ -10,7 +10,7 @@ import { AbilitiesView } from "./Powers";
 import { QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
-import { AwayReport, GrindBar, GrindPanel } from "./Grind";
+import { AwayReport, DelveBar, GrindBar, GrindPanel } from "./Grind";
 import { RelicsPanel } from "./Relics";
 import { PetsPanel } from "./Pets";
 import { RenownPanel } from "./Renown";
@@ -444,7 +444,10 @@ export function Play({ worldId }: { worldId: string }) {
                 </button>
               </p>
             )}
-            {!over && !state.combat && state.play?.grind && (
+            {!over && !state.combat && state.play?.delve && !state.play.challenge && (
+              <DelveBar worldId={worldId} delve={state.play.delve} busy={busy} onRun={run} />
+            )}
+            {!over && !state.combat && state.play?.grind && !state.play?.delve && (
               <GrindBar worldId={worldId} grind={state.play.grind} busy={busy} onRun={run} onOpen={() => setPanel("grind")} />
             )}
             {over ? (

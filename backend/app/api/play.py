@@ -480,6 +480,19 @@ async def roll(world_id: str, request: Request) -> dict[str, Any]:
     )
 
 
+class DelveMove(BaseModel):
+    action: Literal["start", "next", "choose", "leave"]
+    option: int | None = None  # for "choose": 0 the bold way, 1 the careful one
+
+
+@router.post("/delve")
+async def delve(world_id: str, body: DelveMove, request: Request) -> dict[str, Any]:
+    """Start a story delve at the grind spot here, take its next step, choose a way, or leave."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.delve_action(llm, dice, store, body.action, body.option), store, "A delve")
+
+
 class ChallengeMove(BaseModel):
     cards: list[str] = Field(default_factory=list, max_length=4)  # the cards' uids, at most 2 count
 

@@ -559,6 +559,9 @@ async def play_challenge(llm: LLMService, dice: Dice, store: WorldStore, uids: l
         else:
             play["short_rests"] = int(play.get("short_rests", 0)) + 1
         paid = f" It costs {cost['text']}."
+    from app.play.hubs import delve as _delve
+
+    _delve.after_check(store, play, character, success)
     _core._save_character(store, roller)
     verdict = "Success" if success else "Failure"
     text = (f"{whose}{ch['label']} challenge{mode} (DC {ch['dc']}) to {ch['reason']}: {ch['score']} of {ch['target']} "

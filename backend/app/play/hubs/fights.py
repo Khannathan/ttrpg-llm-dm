@@ -694,6 +694,11 @@ async def _end_combat(
         line = raids_.repelled(store, town, character, play["turn"]) if town else ""
         if line:
             store.add_message("loot", line, {"raid": raid["town_id"], "repelled": True}, play["turn"])
+    delving = (getattr(fight, "battle", None) or {}).get("delve")
+    if delving:
+        from app.play.hubs import delve as _delve
+
+        _delve.after_fight(store, play, character, fight.status)
     lair = _boss_of(fight)
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
@@ -711,7 +716,7 @@ async def _end_combat(
         )
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
     # A grind spot's fights never call the DM; nor do a lair's.
-    stock = bool(spot) or bool(lair) or bool(raid) or bool(guarded) or bool(mythic) or bool(boarded) or not nar.aftermath_needs_dm(
+    stock = bool(spot) or bool(delving) or bool(lair) or bool(raid) or bool(guarded) or bool(mythic) or bool(boarded) or not nar.aftermath_needs_dm(
         fight, bool(play.get("permadeath")), qst.active(store), _core._party_hex(store)
     )
     if fight.status == "victory":

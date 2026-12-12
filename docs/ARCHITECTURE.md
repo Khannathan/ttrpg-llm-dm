@@ -531,6 +531,19 @@ for bodily feats, 3 gold a level with people, else one of today's short rests. T
 narrates the outcome. Talking to the DM waits until the challenge ends. The d20 stays for
 flee, demands and morale in fights.
 
+## Story delves (rework stage 12)
+
+`play/delves.py` (rules) and `play/hubs/delve.py` (glue). Every grind spot is a delve site in
+its level band. `POST play/delve {action: start|next|choose|leave, option}`. A delve is 3-6
+steps from the spot and a seed: skill challenges (skill by terrain, DC 12 + level/12, at
+most 20), choices (the bold way makes the next fight 2 levels harder and adds 25% to the
+purse) and fights (spot foes; the last step is the spot's boss or its toughest foe as an
+elite). A failed check costs its stake and goes on; a lost fight ends the delve at half pay.
+Pay: 120 XP and 2 gold x band level per step cleared, a card offer for a full clear. The DM
+writes each step's scene (`dm_scene`, game words when busy). Notice boards post delve jobs
+(`board._delve`); clearing that spot ticks the job off. Hooks: `story.play_challenge`
+calls `after_check`, `fights._end_combat` calls `after_fight`.
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each

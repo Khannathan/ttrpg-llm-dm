@@ -2,7 +2,7 @@
 // card fights there with no DM; every fifth in a row is the spot's boss, and beating it
 // fills the well, a short rest that doesn't count against the day's two.
 import { useEffect, useState } from "react";
-import { api, type AwayRun, type GrindSpot, type GrindView, type Lair, type PlayState, type SpotDrops } from "../api";
+import { api, type Delve, type AwayRun, type GrindSpot, type GrindView, type Lair, type PlayState, type SpotDrops } from "../api";
 
 type Run = (label: string, fn: () => Promise<PlayState>) => Promise<boolean>;
 
@@ -115,6 +115,16 @@ export function GrindPanel({
           <div className="begin-row">
             <button className="btn btn-primary" disabled={!!busy || inFight} onClick={fight}>
               {run?.next_boss ? "Face the boss" : run?.streak ? "Next fight" : "Start fighting"}
+            </button>
+            <button
+              className="btn"
+              disabled={!!busy || inFight}
+              title="A short chain of scenes (checks, choices, fights) ending at this place's heart"
+              onClick={async () => {
+                if (await onRun("Setting out…", () => api.delve(worldId, "start"))) onClose();
+              }}
+            >
+              Delve into it
             </button>
             {run?.well && (
               <button className="btn" disabled={!!busy || inFight} onClick={well}>
@@ -245,6 +255,36 @@ function LairSection({
 }
 
 /** Under the story while a run is on: the next fight and the well, one click away. */
+/** A story delve under way: its steps, and what to do next. */
+export function DelveBar({ worldId, delve, busy, onRun }: { worldId: string; delve: Delve; busy: string | null; onRun: Run }) {
+  const step = delve.current;
+  const mark: Record<string, string> = { passed: "✓", won: "✓", chose: "✓", failed: "✗", lost: "✗", open: "●", ahead: "○" };
+  return (
+    <div className="grind-bar delve-bar" role="group" aria-label="Delve">
+      <span>
+        <strong>Delve: {delve.name}</strong>{" "}
+        <span className="muted" aria-label="Steps">
+          {delve.steps.map((s) => mark[s.state] ?? "○").join(" ")}
+        </span>
+      </span>
+      {step?.kind === "choice" &&
+        step.options?.map((o, i) => (
+          <button key={o} className={`btn${i === 0 ? " btn-primary" : ""}`} disabled={!!busy} title={i === 0 ? "Bolder: a harder next fight, a bigger purse" : "Safer"} onClick={() => onRun("Choosing…", () => api.delve(worldId, "choose", i))}>
+            {o}
+          </button>
+        ))}
+      {step && step.kind !== "choice" && (
+        <button className="btn btn-primary" disabled={!!busy} onClick={() => onRun("Onward…", () => api.delve(worldId, "next"))}>
+          {step.kind === "check" ? `Face it (${step.skill}, DC ${step.dc})` : step.boss ? "Face the heart of it" : "Fight on"}
+        </button>
+      )}
+      <button className="btn" disabled={!!busy} title="Leave with half of what you've earned so far" onClick={() => onRun("Leaving…", () => api.delve(worldId, "leave"))}>
+        Leave
+      </button>
+    </div>
+  );
+}
+
 export function GrindBar({
   worldId,
   grind,

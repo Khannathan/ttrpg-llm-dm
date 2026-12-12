@@ -1037,6 +1037,31 @@ export interface PendingCheck {
   target?: number;
 }
 
+/** A story delve: 3-6 steps at a grind spot, paid out at the end. */
+export interface DelveStep {
+  kind: "check" | "choice" | "fight";
+  state: "ahead" | "open" | "passed" | "failed" | "chose" | "won" | "lost";
+  skill?: string;
+  dc?: number;
+  reason?: string;
+  options?: string[];
+  boss?: boolean;
+  harder?: number;
+}
+
+export interface Delve {
+  spot: string;
+  name: string;
+  region: string;
+  level: number;
+  steps: DelveStep[];
+  at: number;
+  bold: number;
+  cleared: number;
+  over: boolean;
+  current: DelveStep | null;
+}
+
 /** A skill check played with the hero's deck: 3 rounds, draw 4, play up to 2. */
 export interface Challenge {
   label: string;
@@ -1300,6 +1325,7 @@ export interface PlayState {
     mode: "explore" | "combat";
     pending_check: PendingCheck | null;
     challenge?: Challenge | null;
+    delve?: Delve | null;
     suggestions: string[];
     difficulty?: Difficulty;
     permadeath?: boolean;
@@ -1852,6 +1878,8 @@ export const api = {
       body: JSON.stringify({ action }),
     }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
+  delve: (worldId: string, action: "start" | "next" | "choose" | "leave", option?: number) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/delve`, { method: "POST", body: JSON.stringify({ action, option }) }),
   playChallenge: (worldId: string, cards: string[]) =>
     call<PlayState>(`/api/worlds/${worldId}/play/challenge`, { method: "POST", body: JSON.stringify({ cards }) }),
   playDeck: (worldId: string) => call<DeckInfo>(`/api/worlds/${worldId}/play/deck`),

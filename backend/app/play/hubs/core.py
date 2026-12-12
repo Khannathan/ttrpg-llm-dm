@@ -136,6 +136,12 @@ def _combat_sheet(store: WorldStore, character: dict[str, Any]) -> dict[str, Any
     }
 
 
+def _delve_view(d: dict[str, Any] | None) -> dict[str, Any] | None:
+    from app.play import delves as dlv
+
+    return dlv.view(d)
+
+
 def _challenge_view(ch: dict[str, Any] | None) -> dict[str, Any] | None:
     from app.play import challenge as chl
 
@@ -158,7 +164,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
             for h in (_fellows(store, character) if character else [])
         ],
         "play": play and {k: v for k, v in play.items() if k != "combat"}
-        | {"challenge": _challenge_view(play.get("challenge"))},
+        | {"challenge": _challenge_view(play.get("challenge")), "delve": _delve_view(play.get("delve"))},
         "character": _hero._with_gear_notes(character),
         "combat": card_view(combat, character, store) if combat else None,
         "party": store.get_meta("party"),

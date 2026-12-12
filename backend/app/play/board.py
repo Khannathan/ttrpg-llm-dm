@@ -128,7 +128,29 @@ def _errand(store: WorldStore, rng: random.Random, town: dict[str, Any], giver: 
     }
 
 
-MAKERS = {"bounty": _bounty, "delivery": _delivery, "errand": _errand}
+def _delve(store: WorldStore, rng: random.Random, town: dict[str, Any], giver: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A story delve at one of the region's grind spots (``play.delves``)."""
+    from app.play import grind as grd
+
+    region_id = town["data"].get("region_id")
+    spots = [s for s in grd.compute(store) if s["region_id"] == region_id and (s["foes"] or s.get("boss"))]
+    if not spots:
+        return None
+    spot = rng.choice(spots)
+    who = giver["name"] if giver else f"The {town['name']} council"
+    step = {"text": f"Clear a delve at {spot['name']}", "done": False, "kind": "delve", "target": spot["name"],
+            "target_id": spot["id"], "hex": spot["hex"]}  # fmt: skip
+    return {
+        "kind": "delve",
+        "giver": who,
+        "title": f"Delve: the heart of {spot['name']}"[:80],
+        "summary": f"{who} wants someone to go all the way into {spot['name']} (levels {spot['band'][0]}-{spot['band'][1]}).",
+        "steps": [step],
+        "size": "medium",
+    }
+
+
+MAKERS = {"bounty": _bounty, "delivery": _delivery, "errand": _errand, "delve": _delve}
 
 
 def postings(store: WorldStore, town: dict[str, Any], day: int) -> list[dict[str, Any]]:
@@ -136,7 +158,7 @@ def postings(store: WorldStore, town: dict[str, Any], day: int) -> list[dict[str
     rng = random.Random(f"{store.get_world_meta('seed')}:{town['id']}:{day}:board")
     people = _people(store, town["id"])
     out: list[dict[str, Any]] = []
-    order = ["bounty", "delivery", "errand"]
+    order = ["bounty", "delivery", "errand", "delve"]
     rng.shuffle(order)
     for n in range(POSTINGS.get(town["data"].get("kind", "village"), 1)):
         for kind in order[n:] + order[:n]:  # each slot tries a different kind first
