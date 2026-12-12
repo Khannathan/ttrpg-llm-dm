@@ -18,7 +18,9 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest -q -n auto
+      # Test files go in the runner's work drive: on Windows the default temp folder is
+      # on C:, where writing small files is many times slower.
+      - run: python -m pytest -q -n auto --basetemp="${{ runner.temp }}/pytest" --durations=15
   frontend:
     runs-on: ubuntu-latest
     defaults:

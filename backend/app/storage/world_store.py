@@ -36,6 +36,8 @@ from pathlib import Path
 from contextvars import ContextVar
 from typing import Any, Iterator
 
+from app.storage import sqlite_files
+
 log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
@@ -204,24 +206,26 @@ class WorldStore:
     def __init__(self, path: Path):
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._conn() as db:
-            # WAL lets several players read while one writes.
-            db.execute("PRAGMA journal_mode=WAL")
-            _add_missing_columns(db)  # worlds made before a table grew a column
-            db.executescript(_SCHEMA)
-            db.execute("CREATE INDEX IF NOT EXISTS messages_adventure ON messages(adventure, id)")
-            if self.get_meta("schema_version") is None:
-                self._set_meta(db, "schema_version", SCHEMA_VERSION)
+        # WAL lets several players read while one writes. The tables only need making
+        # the first time this process opens the file.
+        if not sqlite_files.keep_open(self.path):
+            return
+        try:
+            with self._conn() as db:
+                _add_missing_columns(db)  # worlds made before a table grew a column
+                db.executescript(_SCHEMA)
+                db.execute("CREATE INDEX IF NOT EXISTS messages_adventure ON messages(adventure, id)")
+                if self.get_meta("schema_version") is None:
+                    self._set_meta(db, "schema_version", SCHEMA_VERSION)
+        except BaseException:
+            # Not ready: the next open must try setting it up again.
+            sqlite_files.release(self.path)
+            raise
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=15)
-        db.row_factory = sqlite3.Row
-        try:
+        with sqlite_files.session(self.path, timeout=15) as db:
             yield db
-            db.commit()
-        finally:
-            db.close()
 
     # ---- meta ----------------------------------------------------------------
 
@@ -802,7 +806,9 @@ class WorldRegistry:
         return store
 
     def delete(self, world_id: str) -> None:
-        shutil.rmtree(self.path_for(world_id).parent)
+        folder = self.path_for(world_id).parent
+        sqlite_files.release_under(folder)
+        shutil.rmtree(folder)
 
     def list(self) -> list[dict[str, Any]]:
         worlds = []
