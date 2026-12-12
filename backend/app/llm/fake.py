@@ -14,7 +14,8 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from app.llm.structured import STREAM_SINK, Role, llm_schema
+from app.llm.activity import TRACKER
+from app.llm.structured import STREAM_SINK, Role, job_of, llm_schema
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -55,18 +56,30 @@ class FakeLLMService:
         return None
 
     async def warm(self, role: Role) -> str:
-        if self.delay:
-            await asyncio.sleep(self.delay)
+        with TRACKER.request(role, "stand-in", job_of(role)) as act:
+            act.what = f"Loading the {'world' if role == 'worldgen' else 'DM'} model"
+            act.start()
+            if self.delay:
+                await asyncio.sleep(self.delay)
         return "ready"
 
     async def generate_text(self, role: Role, messages: list[dict[str, str]], *, temperature: float | None = None) -> str:
         self.calls.append("text")
+        with TRACKER.request(role, "stand-in", job_of(role)) as act:
+            act.start()
+            if self.delay:
+                await asyncio.sleep(self.delay)
         return " ".join(self.rng.choice(_WORDS) for _ in range(24)).capitalize() + "."
 
     async def generate_json(
         self, role: Role, schema: type[T], messages: list[dict[str, str]], *, temperature: float | None = None
     ) -> T:
         self.calls.append(schema.__name__)
+        with TRACKER.request(role, "stand-in", job_of(role), schema.__name__) as act:
+            act.start()
+            return await self._json(schema)
+
+    async def _json(self, schema: type[T]) -> T:
         data = self._fill(llm_schema(schema), "root")
         sink = STREAM_SINK.get()
         if self.delay and sink and isinstance(data.get("narration"), str):

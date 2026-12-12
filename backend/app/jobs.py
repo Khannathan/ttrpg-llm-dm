@@ -9,9 +9,13 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Awaitable, Callable
 
+from app.llm.activity import WHAT, WORLD
 from app.storage.world_store import ADVENTURE
 
 log = logging.getLogger(__name__)
+
+
+KIND_LABEL = {"worldgen": "Building the world", "review": "Redoing a step", "rebuild": "Rebuilding the world"}
 
 
 @dataclass
@@ -41,6 +45,10 @@ class Job:
             if step.key == key:
                 step.status = status
                 step.message = message
+                if status == "running":
+                    # The rest of this step's model calls show under its name in the
+                    # World builder panel (awaited in the job's own task, so it sticks).
+                    WHAT.set(f"{KIND_LABEL.get(self.kind, 'Building')}: {step.label}")
 
 
 class JobManager:
@@ -60,6 +68,7 @@ class JobManager:
 
         async def runner() -> None:
             ADVENTURE.set("")  # world building is the world's, never one hero's
+            WORLD.set(job.world_id)
             job.status = "running"
             try:
                 await work(job)

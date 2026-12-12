@@ -20,6 +20,45 @@ export interface Job {
   finished_at: number | null;
 }
 
+export interface ModelRequest {
+  id: number;
+  what: string;
+  role: "worldgen" | "dm" | string;
+  model: string;
+  job: string;
+  world: string;
+  background: boolean;
+  status: "waiting" | "running" | "done" | "failed";
+  queued_at: number;
+  started_at: number | null;
+  ended_at: number | null;
+  waited_s: number;
+  ran_s: number;
+}
+
+export interface ContinentProgress {
+  index: number;
+  name: string;
+  status: "ready" | "building" | "waiting";
+  done: number;
+  of: number;
+  step: string | null;
+}
+
+/** What the models are doing for this world right now (GET /api/worlds/<id>/builder). */
+export interface BuilderState {
+  model: "stand-in" | "lmstudio";
+  two_machines: boolean;
+  art_model: string;
+  job: Job | null;
+  continents: ContinentProgress[];
+  art_queued: number;
+  running: ModelRequest[];
+  waiting: ModelRequest[];
+  elsewhere: number;
+  recent: ModelRequest[];
+}
+
 export interface WorldSummary {
   id: string;
   name: string;
@@ -1807,6 +1846,7 @@ export const api = {
   job: (id: string) => call<Job>(`/api/jobs/${id}`),
   map: (id: string) => call<WorldMap>(`/api/worlds/${id}/map`),
   census: (id: string) => call<CensusData>(`/api/worlds/${id}/census`),
+  builder: (id: string) => call<BuilderState>(`/api/worlds/${id}/builder`),
   entities: (worldId: string, kind?: string) =>
     call<Entity[]>(`/api/worlds/${worldId}/entities${kind ? `?kind=${kind}` : ""}`),
   entity: (worldId: string, entityId: string) =>

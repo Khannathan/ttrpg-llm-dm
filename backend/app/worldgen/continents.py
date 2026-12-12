@@ -32,6 +32,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.llm.activity import doing, in_world
 from app.llm.gate import background
 from app.llm.structured import job as llm_job
 from app.llm.structured import two_machines
@@ -69,6 +70,35 @@ def offset(index: int, cols: int, rows: int) -> tuple[int, int]:
     stride_r = rows + gap_rows
     stride_r += stride_r % 2
     return (index % GRID_COLS) * (cols + SEA_GAP), (index // GRID_COLS) * stride_r
+
+
+STEP_WORDS = {
+    "land": "the land itself", "peoples": "its peoples", "classes": "its classes", "gods": "its gods",
+    "regions": "its regions", "factions": "its factions", "settlements": "its settlements",
+    "points": "its places of note", "sites": "naming small sites", "plants": "its plants",
+    "animals": "its animals", "foes": "its foes", "statuses": "its statuses", "materials": "its materials",
+    "recipes": "its recipes", "legends": "its legends",
+}  # fmt: skip
+
+
+def shaping(store: WorldStore, k: int) -> str:
+    name = (store.get_meta(f"gen:c{k}:land") or {}).get("name") or f"continent {k + 1}"
+    return f"Shaping {name}"
+
+
+def progress(store: WorldStore, c: dict[str, Any]) -> dict[str, Any]:
+    """How far a continent is along, for the World builder panel."""
+    k = c["index"]
+    if c.get("status") == "ready":
+        return {**c, "done": len(STEPS), "of": len(STEPS), "step": None}
+    done = [s for s in STEPS if store.get_meta(f"gen:c{k}:{s}") is not None]
+    nxt = next((s for s in STEPS if s not in done), None)
+    step = STEP_WORDS.get(nxt, nxt) if nxt else "laying it onto the map"
+    if nxt and c.get("status") == "building":
+        part = store.get_meta(f"part:c{k}:{nxt}")
+        if isinstance(part, list) and part:
+            step += f" ({len(part)} so far)"
+    return {**c, "done": len(done), "of": len(STEPS), "step": step}
 
 
 def plan(store: WorldStore) -> list[dict[str, Any]]:
@@ -280,7 +310,7 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
                 {"role": "system", "content": prompts.system_prompt(settings)},
                 {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_context(store, k)}\n\nTASK:\n{text}"},
             ]
-            with llm_job("worldgen"):
+            with llm_job("worldgen"), doing(f"{shaping(store, k)}: {STEP_WORDS.get(step, step)}"):
                 return (await llm.generate_json("worldgen", schema, messages)).model_dump(mode="json")
 
         if step in ONE_CALL:
@@ -323,8 +353,10 @@ async def build_step(llm: Any, store: WorldStore, settings: WorldSettings) -> bo
         await batches.make_list(store, f"c{k}:{step}", _list_key(step), n[step], text, ask, kind=step, taken=world_names(store), budget=1)
         return True
     lay_out(store, settings, k)
-    await name_new_spots(llm, store, settings)
-    await name_new_bosses(llm, store, settings)
+    with doing(f"{shaping(store, k)}: naming its grind spots"):
+        await name_new_spots(llm, store, settings)
+    with doing(f"{shaping(store, k)}: naming its world bosses"):
+        await name_new_bosses(llm, store, settings)
     _set(store, k, status="ready", finished_at=time.time())
     land = store.get_meta(f"gen:c{k}:land") or {}
     store.add_lore(
@@ -609,7 +641,9 @@ class ContinentWorker:
             if self.app.jobs.active_for(w["id"]) or not self.quiet(now or time.time()):
                 return done
             settings = WorldSettings.model_validate(store.get_meta("settings"))
-            if await build_step(self.app.llm, store, settings):
+            with in_world(w["id"]):
+                built = await build_step(self.app.llm, store, settings)
+            if built:
                 done += 1
                 c = next((x for x in plan(store) if x["status"] == "ready" and x.get("finished_at", 0) >= time.time() - 1), None)
                 if c and c["index"]:

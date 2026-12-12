@@ -223,3 +223,31 @@ def _how_it_plays(store: Any, entry: dict[str, Any]) -> dict[str, Any]:
     if not data.get("gimmick"):
         return entry
     return {**entry, "how_it_plays": gm.how_it_plays(data["gimmick"], data)}
+
+
+@router.get("/worlds/{world_id}/builder")
+def get_builder(world_id: str, request: Request) -> dict[str, Any]:
+    """What the models are doing for this world right now: the in-game World builder panel.
+
+    World building (creation, a redone step), continents still being shaped in the
+    background, pictures waiting to be drawn, and every model request in line or running,
+    with the last few finished (app/llm/activity.py)."""
+    from app.art import gallery
+    from app.llm.activity import TRACKER
+    from app.llm.structured import two_machines
+    from app.worldgen import continents
+
+    state = _state(request)
+    store = _open(request, world_id)
+    job = state.jobs.active_for(world_id)
+    plan = continents.plan(store)
+    llm = state.settings.get().llm
+    return {
+        "model": "stand-in" if llm.fake else "lmstudio",
+        "two_machines": two_machines(state.llm),
+        "art_model": llm.art_model,
+        "job": job.to_dict() if job else None,
+        "continents": [continents.progress(store, c) for c in plan] if len(plan) > 1 else [],
+        "art_queued": len(gallery.queued(store)),
+        **TRACKER.snapshot(world_id),
+    }

@@ -30,6 +30,7 @@ import { worse } from "./playUtil";
 import { StoryLog, StoryOver, recapText } from "./StoryLog";
 import { Begin, modeLine } from "./Begin";
 import { CharacterPanel, Composer, LootShares, RoadBar } from "./PlaySide";
+import { BuilderPanel } from "./Builder";
 import { HubNav, PANEL_LABEL, hubsFor, type Panel } from "./Hubs";
 
 
@@ -298,6 +299,11 @@ export function Play({ worldId }: { worldId: string }) {
         {panel === "artifacts" && (
           <div className="story-log">
             <ArtifactsPanel worldId={worldId} busy={busy} inFight={!!state.combat} onClose={() => setPanel("story")} />
+          </div>
+        )}
+        {panel === "builder" && (
+          <div className="story-log">
+            <BuilderPanel worldId={worldId} onClose={() => setPanel("story")} />
           </div>
         )}
         {panel === "ships" && (

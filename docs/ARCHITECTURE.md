@@ -473,6 +473,18 @@ of the calls inside it when the model isn't thinking (`dm.BUDGETS`: a turn 1000,
 for the DM (`LMStudioService.crowded`), and the game's own line stands in.
 `POST /api/llm/bench` (host) times 1, 2 and 4 narrations at once and recommends one.
 
+**World builder panel** (World hub, `components/Builder.tsx`, polls
+`GET /api/worlds/<id>/builder` every 2 s). `llm/activity.py` `TRACKER` notes every model
+request while it waits for the gate and while it runs (`LMStudioService._use`, and the
+stand-in), plus the last 12 finished. Each carries a label and a world: the label is
+`activity.doing(...)` when a caller set one (a world-building job's current step via
+`Job.progress`, `Shaping <continent>: <step>` in `continents.build_step`, `Drawing <name>`
+in the art worker), else a name from the answer shape (`SHAPES`) or the job. The world comes
+from `activity.in_world` (the access middleware for `/api/worlds/<id>/...`, the ticker, the
+continent and art workers, job runners). The endpoint also returns the active job's steps,
+`continents.progress` per continent (step n of 16, items so far) and the art queue; other
+worlds' requests are only counted, never named.
+
 ## Card-native abilities
 
 `app/play/cards/abilities.py` puts the D&D layer on the cards. Every card carries the
@@ -576,7 +588,7 @@ companion's goal, `goal_chain` makes each step a delve at a grind spot near the 
 Adventure (story, quests, news), Hero (level up, subclass, deck, pack, abilities, relics,
 artifacts, standing), Fights (grind spots and delves), Skills, Town (shop, companions, renown
 and chronicle, pets, mounts), Holdings (guild, building, manpower: add-ons only) and World
-(ships, plus links to the map, codex and chronicle). Hubs open as the hero reaches them
+(ships, the World builder panel, plus links to the map, codex and chronicle). Hubs open as the hero reaches them
 (`hubsFor`): Fights after the first fight or level 2, Town in a settlement or level 2,
 Skills at 3, Holdings at 10. Opening a world lands on the map (`App.tsx`); `#/world/<id>/play`
 is the play screen. While the DM writes, the "live" event on the world's event stream

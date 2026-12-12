@@ -18,6 +18,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.art import frame, gallery, library
+from app.llm.activity import doing, in_world
 from app.llm.gate import background
 from app.llm.client import LLMError
 from app.llm.structured import job, two_machines
@@ -63,7 +64,7 @@ async def draw_one(llm: Any, role: str, subject: dict[str, Any]) -> tuple[list[s
     width, height = frame.size_for(subject["kind"])
     for _ in range(TRIES):
         try:
-            with job("art"), background():
+            with job("art"), background(), doing(f"Drawing {subject['name']}"):
                 out = await llm.generate_json(role, Drawing, messages(subject), temperature=0.7)
         except LLMError as exc:
             log.info("Drawing %s failed: %s", subject["key"], exc)
@@ -142,7 +143,8 @@ class ArtWorker:
             for subject in gallery.queued(store)[:PER_TICK]:
                 if not self.quiet(role, now or time.time()):
                     return drawn
-                rows, by = await draw_one(self.app.llm, role, subject)
+                with in_world(world_id):
+                    rows, by = await draw_one(self.app.llm, role, subject)
                 gallery.put(store, subject["key"], rows, by)
                 drawn += 1
             if drawn:
