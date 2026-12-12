@@ -4215,3 +4215,34 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   opacity: 0.8;
   font-size: 0.85em;
 }
+
+/* Skill challenges: a check played with the hero's deck */
+.challenge-hand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+.challenge-card {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 7.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line, #8884);
+  border-radius: 6px;
+  background: var(--panel, transparent);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.challenge-card[aria-pressed="true"] {
+  outline: 2px solid var(--accent, #c90);
+}
+.challenge-card.strong .num {
+  font-weight: 700;
+}
+.challenge-card.weak {
+  opacity: 0.7;
+}

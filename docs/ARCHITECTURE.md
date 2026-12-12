@@ -516,6 +516,21 @@ capstone card (the gimmick's strongest recipe at legendary strength). All derive
 sheet, no model call. `grind.REF_CP` ranks 11-20 were re-measured with mastery and the
 capstone; free rein class pools are checked up to level 100.
 
+## Skill challenges (rework stage 11)
+
+`play/challenge.py`. A DM check is no longer a d20 roll: `POST play/roll` starts a challenge
+from the pending check with the roller's active deck, and `POST play/challenge {cards}`
+plays a round. Up to 3 rounds; each draws 4 (advantage 5, disadvantage 3) and plays up to 2.
+A card tagged with the check's ability scores 2 + cost (+1 upgraded or mastered), one of
+the same kind (body STR/DEX/CON, mind INT/WIS/CHA) 1, others 0; each round adds 0-3 luck.
+The score starts at the hero's check bonus; training in the skill and the matching trained
+skill (every 25 levels) add cards to the first draw. Target = DC - 2 (calibrated so pass
+rates match a d20 on average). Pass: XP (50 + 5 per DC over 10) and skill XP for the
+matching trained skill. Fail: the stake shown with the check (`pending_check.stake`): 10% HP
+for bodily feats, 3 gold a level with people, else one of today's short rests. The DM then
+narrates the outcome. Talking to the DM waits until the challenge ends. The d20 stays for
+flee, demands and morale in fights.
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each

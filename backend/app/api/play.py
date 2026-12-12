@@ -480,6 +480,18 @@ async def roll(world_id: str, request: Request) -> dict[str, Any]:
     )
 
 
+class ChallengeMove(BaseModel):
+    cards: list[str] = Field(default_factory=list, max_length=4)  # the cards' uids, at most 2 count
+
+
+@router.post("/challenge")
+async def challenge(world_id: str, body: ChallengeMove, request: Request) -> dict[str, Any]:
+    """Play a round of a skill challenge (the DM narrates when it ends)."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.play_challenge(llm, dice, store, body.cards), store, "A challenge")
+
+
 class CardMove(BaseModel):
     move: Literal["play", "end", "flee", "surrender", "belt"]
     uid: str | None = None  # the card, for "play"

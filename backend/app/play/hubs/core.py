@@ -136,6 +136,12 @@ def _combat_sheet(store: WorldStore, character: dict[str, Any]) -> dict[str, Any
     }
 
 
+def _challenge_view(ch: dict[str, Any] | None) -> dict[str, Any] | None:
+    from app.play import challenge as chl
+
+    return chl.view(ch)
+
+
 def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
     play = get_play(store)
     adventure = ADVENTURE.get()
@@ -151,7 +157,8 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
             {**{k: h.get(k) for k in ("id", "name", "level", "hp", "max_hp", "armor_class")}, "card_power": cdecks.power_of(h)}
             for h in (_fellows(store, character) if character else [])
         ],
-        "play": play and {k: v for k, v in play.items() if k != "combat"},
+        "play": play and {k: v for k, v in play.items() if k != "combat"}
+        | {"challenge": _challenge_view(play.get("challenge"))},
         "character": _hero._with_gear_notes(character),
         "combat": card_view(combat, character, store) if combat else None,
         "party": store.get_meta("party"),

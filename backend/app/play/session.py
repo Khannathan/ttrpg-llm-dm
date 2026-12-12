@@ -47,6 +47,7 @@ from app.play.hubs.story import (  # noqa: F401
     quest_action,
     quest_marker,
     roll_check,
+    play_challenge,
     start,
     suggest,
     take_job,

@@ -469,7 +469,8 @@ export function Play({ worldId }: { worldId: string }) {
                       }
                     : undefined
                 }
-                onRoll={() => run("Rolling…", () => api.rollCheck(worldId))}
+                onRoll={() => run("Drawing your cards…", () => api.rollCheck(worldId))}
+                onChallenge={(cards) => run("Playing your cards…", () => api.playChallenge(worldId, cards))}
               />
             )}
           </>

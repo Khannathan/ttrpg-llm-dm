@@ -1032,6 +1032,30 @@ export interface PendingCheck {
   modifier: number;
   hero?: string;
   name?: string;
+  /** What failing costs (shown before the hero starts) and the score to reach. */
+  stake?: { kind: "hp" | "gold" | "time"; amount: number; text: string };
+  target?: number;
+}
+
+/** A skill check played with the hero's deck: 3 rounds, draw 4, play up to 2. */
+export interface Challenge {
+  label: string;
+  ability: string;
+  dc: number;
+  reason: string;
+  mode: PendingCheck["mode"];
+  name: string;
+  target: number;
+  score: number;
+  bonus: number;
+  round: number;
+  rounds: number;
+  play: number;
+  extra: number;
+  stake: NonNullable<PendingCheck["stake"]>;
+  hand: { uid: string; name: string; type: string; cost: number; ability: string; points: number }[];
+  log: { round: number; cards: string[]; luck: number; points: number }[];
+  left: number;
 }
 
 export interface PartyHero {
@@ -1275,6 +1299,7 @@ export interface PlayState {
     turn: number;
     mode: "explore" | "combat";
     pending_check: PendingCheck | null;
+    challenge?: Challenge | null;
     suggestions: string[];
     difficulty?: Difficulty;
     permadeath?: boolean;
@@ -1827,6 +1852,8 @@ export const api = {
       body: JSON.stringify({ action }),
     }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
+  playChallenge: (worldId: string, cards: string[]) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/challenge`, { method: "POST", body: JSON.stringify({ cards }) }),
   playDeck: (worldId: string) => call<DeckInfo>(`/api/worlds/${worldId}/play/deck`),
   forgeCard: (worldId: string, prompt: string) =>
     call<GameCard>(`/api/worlds/${worldId}/play/deck/forge`, { method: "POST", body: JSON.stringify({ prompt }) }),

@@ -167,7 +167,7 @@ def test_start_shows_the_opening(game):
     )
 
 
-def test_checks_are_rolled_by_the_game(game):
+def test_checks_are_played_with_the_deck(game):
     client, wid, pc, dm = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     assert (
@@ -194,12 +194,26 @@ def test_checks_are_rolled_by_the_game(game):
     assert [m["kind"] for m in state["messages"][-2:]] == ["player", "dm"]
 
     dm.turns.append(quiet_turn("The tumblers fall into place, or don't."))
-    state = client.post(f"/api/worlds/{wid}/play/roll").json()
+    state = play_out_challenge(client, wid)
     roll = next(m for m in state["messages"] if m["kind"] == "roll")
-    assert roll["data"]["roll"]["expression"].startswith("2d20kh1")
-    assert roll["data"]["success"] == (roll["data"]["roll"]["total"] >= 13)
+    ch = roll["data"]["challenge"]
+    assert ch["mode"] == "advantage" and ch["target"] == 11
+    assert roll["data"]["success"] == (ch["score"] >= ch["target"])
     assert ("SUCCESS" if roll["data"]["success"] else "FAILURE") in dm.prompts[-1]
-    assert state["play"]["pending_check"] is None
+    assert state["play"]["pending_check"] is None and state["play"]["challenge"] is None
+
+
+def play_out_challenge(client, wid):
+    """Take on the pending check and play the best two cards each round until it ends."""
+    state = client.post(f"/api/worlds/{wid}/play/roll").json()
+    ch = state["play"]["challenge"]
+    assert ch and len(ch["hand"]) >= 4
+    while state["play"].get("challenge"):
+        hand = sorted(state["play"]["challenge"]["hand"], key=lambda c: -c["points"])
+        r = client.post(f"/api/worlds/{wid}/play/challenge", json={"cards": [c["uid"] for c in hand[:2]]})
+        assert r.status_code == 200, r.text
+        state = r.json()
+    return state
 
 
 def test_a_fight_from_start_to_finish(game):

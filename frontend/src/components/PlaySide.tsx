@@ -11,6 +11,7 @@ export function Composer({
   onSay,
   onChat,
   onRoll,
+  onChallenge,
 }: {
   state: PlayState;
   busy: string | null;
@@ -18,12 +19,15 @@ export function Composer({
   onSay: (text: string) => Promise<boolean>;
   onChat?: (text: string) => Promise<boolean>;
   onRoll: () => void;
+  onChallenge: (cards: string[]) => void;
 }) {
+  const [picked, setPicked] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [talk, setTalk] = useState(false); // table talk: to the party, not the DM
   const input = useRef<HTMLTextAreaElement>(null);
   const play = state.play!;
   const check = play.pending_check;
+  const ch = play.challenge;
   const inCombat = play.mode === "combat";
 
   const submit = async (e?: FormEvent) => {
@@ -54,6 +58,66 @@ export function Composer({
     );
   }
 
+  if (ch) {
+    const sum = ch.hand.filter((c) => picked.includes(c.uid)).reduce((a, c) => a + c.points, 0);
+    const toggle = (uid: string) =>
+      setPicked((p) => (p.includes(uid) ? p.filter((u) => u !== uid) : p.length < ch.play ? [...p, uid] : p));
+    return (
+      <div className="composer challenge">
+        <div className="check-call">
+          <div>
+            <strong>
+              {ch.label} challenge: {ch.score} of {ch.target}
+            </strong>
+            <span className="muted">
+              {" "}
+              to {ch.reason} · round {ch.round} of {ch.rounds} · failing costs {ch.stake.text}
+              {ch.mode !== "normal" && ` · ${ch.mode}`}
+            </span>
+          </div>
+        </div>
+        <p className="muted small">
+          Play up to {ch.play} cards. {ch.ability} cards count their full value; cards of the same kind count 1. Each round
+          also adds a little luck.
+        </p>
+        <ul className="challenge-hand" aria-label="Your hand">
+          {ch.hand.map((c) => (
+            <li key={c.uid}>
+              <button
+                type="button"
+                className={`challenge-card${c.points >= 2 ? " strong" : c.points === 0 ? " weak" : ""}`}
+                aria-pressed={picked.includes(c.uid)}
+                onClick={() => toggle(c.uid)}
+                disabled={!!busy}
+              >
+                <span className="card-name">{c.name}</span>
+                <span className="num">+{c.points}</span>
+                <span className="muted small">{c.ability || "no ability"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {ch.log.length > 0 && (
+          <p className="muted small">
+            {ch.log.map((l) => `Round ${l.round}: +${l.points}${l.luck ? ` (luck ${l.luck})` : ""}`).join(" · ")}
+          </p>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!!busy}
+          onClick={() => {
+            onChallenge(picked);
+            setPicked([]);
+          }}
+        >
+          {picked.length ? `Play ${picked.length} card${picked.length > 1 ? "s" : ""} (+${sum})` : "Play nothing this round"}
+        </button>
+        {error && <div className="error">{error}</div>}
+      </div>
+    );
+  }
+
   return (
     <form className="composer" onSubmit={submit}>
       {check && (
@@ -67,10 +131,12 @@ export function Composer({
               {" "}
               to {check.reason} · {check.name && check.hero !== state.character?.id ? "their" : "your"} bonus {signed(check.modifier)}
               {check.mode !== "normal" && ` · ${check.mode}`}
+              {check.target !== undefined && ` · reach ${check.target}`}
+              {check.stake && ` · failing costs ${check.stake.text}`}
             </span>
           </div>
           <button type="button" className="btn btn-primary" onClick={onRoll} disabled={!!busy}>
-            Roll the d20
+            Take it on with your deck
           </button>
         </div>
       )}

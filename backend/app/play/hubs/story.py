@@ -138,6 +138,10 @@ def _apply_turn(
             "hero": roller["id"],
             "name": roller["name"],
         }
+        from app.play import challenge as chl
+
+        play["pending_check"]["stake"] = chl.stake(check_label(skill), roller)  # what failing costs
+        play["pending_check"]["target"] = chl.target(turn.check.dc)
         data["check"] = play["pending_check"]
     store.add_message("dm", turn.narration, data, play["turn"])
     _meet(store, play, character, turn.new_people)
@@ -448,6 +452,8 @@ async def act(
     play, character = _core._require(store)
     if play["mode"] == "combat":
         raise _core.PlayError(_core.fight_busy(play))
+    if play.get("challenge"):
+        raise _core.PlayError("Finish the challenge first: play your cards or pass the round")
     await _ensure_powers(llm, store, play, character)
     await ppl.ensure(llm, store, (character.get("location") or {}).get("settlement_id"))
     text = text.strip()
@@ -487,50 +493,83 @@ async def act(
     return await _fights._finish(llm, store, play, character)
 
 
+def _check_bonus(roller: dict[str, Any], skill: str) -> int:
+    return (
+        check_modifier(roller, skill) + cst.check_bonus(roller) + rel.bonus(roller, "check")
+        + pet_.check_bonus(roller, skill)
+    )
+
+
 async def roll_check(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """Take on the DM's check: a skill challenge played with the roller's own deck
+    (``play.challenge``). Starting it calls no model; the DM narrates when it ends."""
     play, character = _core._require(store)
     check = play.get("pending_check")
+    if play.get("challenge"):
+        return _core.view(store)
     if not check:
-        raise _core.PlayError("There's no check to roll")
-    roller = store.get_character(check.get("hero") or "") or character
-    mod = (
-        check_modifier(roller, check["skill"]) + cst.check_bonus(roller) + rel.bonus(roller, "check")
-        + pet_.check_bonus(roller, check["skill"])
-    )
-    roll = dice.d20(
-        mod,
-        advantage=check["mode"] == "advantage",
-        disadvantage=check["mode"] == "disadvantage",
-    )
-    natural = roll.total - mod
-    success = roll.total >= check["dc"]
-    mode = f" with {check['mode']}" if check["mode"] != "normal" else ""
-    verdict = "Success" if success else "Failure"
+        raise _core.PlayError("There's no check to take on")
+    from app.play import challenge as chl
+    from app.play.cards import decks as cdecks
+
+    roller = character if check.get("hero") in (None, "", character["id"]) else (store.get_character(check["hero"]) or character)
+    deck = cdecks.build_deck(roller)
+    seed = dice.rng.randrange(1 << 30)
+    play["challenge"] = chl.start(check, roller, deck, _check_bonus(roller, check["skill"]), seed)
+    store.set_meta("play", play)
+    return _core.view(store)
+
+
+async def play_challenge(llm: LLMService, dice: Dice, store: WorldStore, uids: list[str]) -> dict[str, Any]:
+    """Play a round of the skill challenge; when it ends, pay out or charge the stake, and
+    the DM narrates the outcome."""
+    from app.play import challenge as chl
+
+    play, character = _core._require(store)
+    ch = play.get("challenge")
+    if not ch:
+        raise _core.PlayError("There's no challenge under way")
+    try:
+        chl.play_round(ch, uids)
+    except chl.ChallengeError as e:
+        raise _core.PlayError(str(e)) from e
+    if not ch["done"]:
+        store.set_meta("play", play)
+        return _core.view(store)
+    play["challenge"] = None
+    check = play.get("pending_check") or {}
+    roller = character if ch["hero"] == character["id"] else (store.get_character(ch["hero"]) or character)
+    success = bool(ch["success"])
+    mode = f" with {ch['mode']}" if ch["mode"] != "normal" else ""
     whose = f"{roller['name']}'s " if roller["id"] != character["id"] or _core._fellows(store, character) else ""
-    text = f"{whose}{check['label']} check{mode} (DC {check['dc']}) to {check['reason']}: {roll.detail}. {verdict}."
+    if success:
+        gain = chl.xp(ch)
+        roller["xp"] = int(roller.get("xp", 0)) + rel.boosted(roller, "xp", gain)
+        paid = f" +{gain} XP"
+        sx = chl.skill_xp(ch)
+        if sx:
+            roller.setdefault("skill_xp", {})[sx[0]] = float(roller.get("skill_xp", {}).get(sx[0], 0)) + sx[1]
+            paid += f", +{sx[1]} {sx[0].capitalize()} XP"
+    else:
+        cost = ch["stake"]
+        if cost["kind"] == "hp":
+            roller["hp"] = max(1, int(roller["hp"]) - int(cost["amount"]))
+        elif cost["kind"] == "gold":
+            roller["gold"] = max(0, int(roller.get("gold", 0)) - int(cost["amount"]))
+        else:
+            play["short_rests"] = int(play.get("short_rests", 0)) + 1
+        paid = f" It costs {cost['text']}."
+    _core._save_character(store, roller)
+    verdict = "Success" if success else "Failure"
+    text = (f"{whose}{ch['label']} challenge{mode} (DC {ch['dc']}) to {ch['reason']}: {ch['score']} of {ch['target']} "
+            f"in {ch['round']} round{'s' if ch['round'] > 1 else ''}. {verdict}.{paid}")  # fmt: skip
     play["turn"] += 1
-    store.add_message(
-        "roll",
-        text,
-        {
-            "roll": roll.to_dict(),
-            "check": check,
-            "success": success,
-            "natural": natural,
-        },
-        play["turn"],
-    )
-    store.log_event("check", {"check": check, "total": roll.total, "success": success})
-    flavour = (
-        " (a natural 20!)"
-        if natural == 20
-        else " (a natural 1)"
-        if natural == 1
-        else ""
-    )
+    store.add_message("roll", text, {"challenge": chl.view(ch), "check": check, "success": success}, play["turn"])
+    store.log_event("check", {"check": check, "score": ch["score"], "target": ch["target"], "success": success})
     task = (
-        f"{roller['name'] if whose else 'The player'} attempted to {check['reason']} and rolled {check['label']}: {roll.total} against DC {check['dc']}"
-        f"{flavour}. The attempt is a {'SUCCESS' if success else 'FAILURE'}. Narrate exactly that outcome. "
+        f"{roller['name'] if whose else 'The player'} attempted to {ch['reason']} ({ch['label']}, DC {ch['dc']}). "
+        f"The attempt is a {'SUCCESS' if success else 'FAILURE'}"
+        f"{'' if success else ' and costs ' + ch['stake']['text']}. Narrate exactly that outcome. "
         "Do not ask for another check now."
     )
     turn = await dm_turn(
