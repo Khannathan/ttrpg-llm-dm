@@ -248,20 +248,6 @@ export function CreateWorld({ rebuildFrom }: { rebuildFrom?: string } = {}) {
               )}
             </fieldset>
 
-            <fieldset className="field">
-              <legend>Base rules</legend>
-              <Choices
-                name="ruleset"
-                value={s.ruleset}
-                onChange={(v) => set("ruleset", v)}
-                options={[
-                  ["5e_like", "Close to 5th edition"],
-                  ["homebrew", "Simplified d20"],
-                  ["narrative", "Story first, light dice"],
-                ]}
-              />
-            </fieldset>
-
             {addons.length > 0 && (
               <fieldset className="field">
                 <legend>Add-on rules</legend>

@@ -834,7 +834,7 @@ def card_text(c: dict[str, Any]) -> str:
         parts.append(". ".join(kws) + ".")
     sp = c.get("spend")
     if sp:
-        what = "class pool points" if sp["kind"] == "technique" else "a spell slot, points or a use"
+        what = "a limited use, back at camp" if int(sp["tier"]) >= 3 else f"{sp['tier']} Focus"
         weak = " ".join(_effect_text(e, c.get("target", "foe")) for e in c.get("fallback") or [])
-        parts.append(f"Also spends {what} (tier {sp['tier']}); with none left: {weak}".strip())
+        parts.append(f"Also spends {what}; with none left: {weak}".strip())
     return " ".join(parts)

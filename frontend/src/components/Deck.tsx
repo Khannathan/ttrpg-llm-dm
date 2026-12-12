@@ -59,6 +59,7 @@ export function Deck({ worldId, characterId }: { worldId: string; characterId: s
             <span className="card-type">
               {TYPE_LABEL[c.type]}
               {c.tier ? ` · tier ${c.tier}` : ""}
+                    {c.align?.length ? ` · ${c.align.join(" ")}` : ""}
             </span>
             <span className="card-text">{c.text}</span>
             {c.flavour && <span className="card-flavour">{c.flavour}</span>}

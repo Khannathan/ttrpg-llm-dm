@@ -123,7 +123,7 @@ def test_the_reference_tables_match_real_heroes(rank):
 
     heroes = [hero(r, rank) for r in KEY]
     cp = statistics.median(decks.card_power(h) for h in heroes)
-    hp = sum(h["max_hp"] * 4 for h in heroes) / len(heroes)
+    hp = sum(h["max_hp"] for h in heroes) / len(heroes)
     level = lv.first_level(rank)
     assert abs(cp - grind.recommended_cp(level)) / cp < 0.1
     assert abs(hp - grind.reference_hp(level)) / hp < 0.1

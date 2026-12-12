@@ -799,7 +799,7 @@ class ClassNumbers(BaseModel):
     armor_training: LooseEnum(ArmorTraining)
     saving_throws: list[Ability] = Field(description="Exactly 2 different abilities it is trained to resist with")
     primary_abilities: list[Ability] = Field(description="1-2 abilities it relies on, its key ability first")
-    pool_scale: float = Field(description="Its technique pool or spell slots compared with the standard: 0.5-1.5")
+    pool_scale: float = Field(description="Its Focus pool compared with the standard: 0.5-1.5")
 
 
 class AbilityBonusDraft(BaseModel):

@@ -28,7 +28,7 @@ SKILLS: dict[str, str] = {
 }  # fmt: skip
 SKILL_CHOICES = 3  # skills a level 1 character is trained in
 PROFICIENCY_BONUS_L1 = 2
-STARTING_GOLD = {"5e_like": 15, "homebrew": 15, "narrative": 15}
+STARTING_GOLD = {"5e_like": 15}
 
 Method = Literal["standard_array", "point_buy", "roll"]
 
@@ -37,8 +37,8 @@ def modifier(score: int) -> int:
     return (score - 10) // 2
 
 
-# Card fights count hit points four times finer (a card's blow is a tenth of a hero's HP).
-# A sheet records its scale; every gain or heal outside a fight is multiplied by it.
+# Hit points are counted four times finer than the d20 hit die (a card's blow is a tenth of
+# a hero's HP). Heroes are made on this scale; every hit-die gain or heal is multiplied by it.
 CARD_HP_SCALE = 4
 
 
@@ -128,7 +128,7 @@ def build_sheet(choices: CharacterChoices, race: dict[str, Any], klass: dict[str
     hit_die = int(klass["data"]["hit_die"])
     saves = list(dict.fromkeys(klass["data"].get("saving_throws", [])))
     prof = PROFICIENCY_BONUS_L1
-    max_hp = max(1, hit_die + mods["CON"])
+    max_hp = max(1, hit_die + mods["CON"]) * CARD_HP_SCALE  # on the card scale from the start
     return {
         "level": 1,
         "xp": 0,
@@ -149,6 +149,7 @@ def build_sheet(choices: CharacterChoices, race: dict[str, Any], klass: dict[str
         "hit_die": hit_die,
         "max_hp": max_hp,
         "hp": max_hp,
+        "hp_scale": CARD_HP_SCALE,
         "temp_hp": 0,
         "armor_class": 10 + mods["DEX"],  # unarmored; armor arrives with items
         "initiative": mods["DEX"],

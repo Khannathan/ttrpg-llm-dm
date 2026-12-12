@@ -221,7 +221,7 @@ export function Play({ worldId }: { worldId: string }) {
     ? { ok: false, text: "Two short rests a day; more when a new day comes (every real hour)" }
     : !party.some((c) => worse(c, true))
       ? { ok: false, text: "Nobody needs a breather" }
-      : { ok: true, text: `An hour's breather: heal a little and refill technique pools (${shortLeft} left today)` };
+      : { ok: true, text: `An hour's breather: heal a little and refill Focus (${shortLeft} left today)` };
   const quests = state.quests ?? [];
   const underWay = quests.filter((q) => q.status === "active").length;
   const offerWaiting = quests.some((q) => q.status === "offered");

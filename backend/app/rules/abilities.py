@@ -13,11 +13,9 @@ Effect templates
     strike  a weapon attack with extra damage (martial techniques)
     utility no numbers: the DM narrates what happens
 
-Spell costs follow the world's ruleset: 5e-like spends spell slots, homebrew spends
-points from one pool, narrative gives each spell a few uses per rest. Techniques spend
-from the class's own pool (Grit, Ki, Fury, whatever the class calls it) in all three:
-one point per tier, sized by level, refilled by a short or long rest. Tier 0 abilities
-cost nothing.
+Costs: every class has one Focus pool that fills at the start of each fight and pays for
+tier 1-2 abilities (one point per tier); tier 3 and up are limited uses that come back
+when the hero makes camp. Tier 0 abilities cost nothing.
 """
 
 from __future__ import annotations
@@ -41,48 +39,17 @@ SHIELD = {0: "1d4", 1: "2d6", 2: "3d6", 3: "4d6", 4: "5d6", 5: "6d6"}
 STRIKE = {0: "1d4", 1: "1d8", 2: "2d8", 3: "3d8", 4: "4d8", 5: "5d8"}
 AREA_TARGETS = 3  # an area ability hits up to this many foes (or every ally)
 
-# Spell slots for a full caster (5e table) by character level, slot tiers 1..5.
-FULL_SLOTS = {
-    1: [2], 2: [3], 3: [4, 2], 4: [4, 3], 5: [4, 3, 2], 6: [4, 3, 3],
-    7: [4, 3, 3, 1], 8: [4, 3, 3, 2], 9: [4, 3, 3, 3, 1], 10: [4, 3, 3, 3, 2],
-}  # fmt: skip
 CASTER_ROLES = {"caster": "full", "support": "full", "hybrid": "half"}
 TIER_NAMES = {0: "at will", 1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th"}
 
-# The technique pool: weapon roles get a full one, hybrids (who also cast) a smaller one.
-POOL_ROLES = {"martial": "full", "skirmisher": "full", "hybrid": "half"}
-POOL_NAMES = {"martial": "Grit", "skirmisher": "Edge", "hybrid": "Focus"}
-
-
-def pool_max(level: int, kind: str | None) -> int:
-    """Points in a technique pool at this level: level + 1 (full), about half that (half)."""
-    level = max(1, min(10, level))
-    if kind == "full":
-        return level + 1
-    if kind == "half":
-        return (level + 3) // 2
-    return 0
-
-
-def pool_info(role: str, name: str = "") -> dict[str, Any] | None:
-    """A class's pool for the ability book: its name and size at levels 1, 5 and 10."""
-    kind = POOL_ROLES.get(role)
-    if not kind:
-        return None
-    return {
-        "name": name.strip() or POOL_NAMES[role],
-        "by_level": {str(lv): pool_max(lv, kind) for lv in (1, 5, 10)},
-    }
-
-
-def has_pool(sheet: dict[str, Any]) -> bool:
-    return bool(POOL_ROLES.get(sheet.get("class_role") or "martial"))
+def pool_info(role: str, name: str = "") -> dict[str, Any]:
+    """A class's Focus for the ability book: how much it starts a fight with at ranks 1, 5, 10."""
+    return {"name": FOCUS, "by_level": {str(r): focus_max(r, role) for r in (1, 5, 10)}}
 
 
 def pool_name(sheet: dict[str, Any]) -> str:
     """What this character's class calls its pool."""
-    role = sheet.get("class_role") or "martial"
-    return (sheet.get("pool_name") or "").strip() or POOL_NAMES.get(role, "Focus")
+    return FOCUS  # every class's pool is Focus now (one resource model)
 
 
 def max_tier(level: int, kind: str = "full") -> int:
@@ -293,55 +260,70 @@ def summary(power: dict[str, Any], sheet: dict[str, Any], ruleset: str) -> str:
     if power.get("condition"):
         how = "on a failed save" if effect == "blast" else f"on a hit (DC {n['dc']} CON save)"
         what += f" Leaves the target {power['condition']} {how}."
-    return f"{what} {cost_text(power, ruleset, pool_name(sheet) if has_pool(sheet) else '')}"
+    return f"{what} {cost_text(power)}"
 
 
-# ---- resources ------------------------------------------------------------------------------
+# ---- resources: Focus and limited uses --------------------------------------------------
+#
+# One resource model for every class (the old slots, spell points and per-ability uses
+# are gone): a Focus pool that fills at the start of every fight and pays for tier 1-2
+# abilities (their tier in Focus), and a few limited-use abilities (tier 3 and up) that
+# come back when the hero makes camp. Outside a fight, Focus abilities are free.
+
+FOCUS = "Focus"
+LIMITED_FROM = 3  # tiers from here on are limited uses
 
 
-def resources_for(sheet: dict[str, Any], ruleset: str) -> dict[str, Any]:
-    """Full resources for this character's level (what a long rest restores)."""
-    level = _rank(sheet)
-    kind = caster_kind(sheet.get("class_role") or "martial")
-    res: dict[str, Any] = {"ruleset": ruleset}
-    scale = float(sheet.get("pool_scale") or 1.0)
-    pool = pool_max(level, POOL_ROLES.get(sheet.get("class_role") or "martial"))
-    if pool:
-        pool = max(1, round(pool * scale))
-        res["pool"] = {"name": pool_name(sheet), "points": pool, "max": pool}
-    if not kind:
-        return res
-    table_level = level if kind == "full" else max(1, level // 2)
-    if ruleset == "homebrew":
-        # As many points as the slots would hold, counting each slot at its tier.
-        pts = max(1, round(sum((i + 1) * n for i, n in enumerate(FULL_SLOTS[table_level])) * scale))
-        res.update(points=pts, points_max=pts)
-    elif ruleset == "narrative":
-        res["uses"] = {}  # filled per ability below
+def focus_max(rank: int, role: str, scale: float = 1.0) -> int:
+    """Focus a hero starts every fight with: grows with level, most for full casters."""
+    rank = max(1, int(rank))
+    kind = caster_kind(role)
+    if kind == "full" and role != "support":  # spells are most of a caster's deck; healers
+        # get the martial-sized pool (a full one made them beat lone bosses nearly every time)
+        n = 2 * rank + 2
+    elif kind == "half":
+        n = round(1.5 * rank) + 2
     else:
-        slots = {str(i + 1): (max(1, round(n * scale)) if n else 0) for i, n in enumerate(FULL_SLOTS[table_level])}
-        res.update(slots=dict(slots), slots_max=dict(slots))
-    return res
+        n = rank + 1
+    return max(1, round(n * scale))
 
 
-def narrative_uses(power: dict[str, Any]) -> int:
-    return 2 if int(power["tier"]) <= 2 else 1
+def limited(power: dict[str, Any]) -> bool:
+    return int(power.get("tier", 0)) >= LIMITED_FROM
 
 
-def cost_text(power: dict[str, Any], ruleset: str, pool: str = "") -> str:
+def uses_per_camp(power: dict[str, Any]) -> int:
+    return 2 if int(power.get("tier", 0)) == LIMITED_FROM else 1
+
+
+def resources_for(sheet: dict[str, Any], ruleset: str = "") -> dict[str, Any]:
+    """Full resources for this hero's level (what making camp restores)."""
+    m = focus_max(_rank(sheet), sheet.get("class_role") or "martial", float(sheet.get("pool_scale") or 1.0))
+    return {"focus": {"name": FOCUS, "points": m, "max": m}, "uses": {}, "uses_max": {}}
+
+
+def fresh_focus(res: dict[str, Any]) -> dict[str, Any]:
+    """A copy of the resources for a new fight: Focus full, limited uses as they stand."""
+    import copy
+
+    out = copy.deepcopy(res or {})
+    if out.get("focus"):
+        out["focus"]["points"] = out["focus"]["max"]
+    return out
+
+
+def narrative_uses(power: dict[str, Any]) -> int:  # kept for older callers
+    return uses_per_camp(power)
+
+
+def cost_text(power: dict[str, Any], ruleset: str = "", pool: str = "") -> str:
     tier = int(power["tier"])
     if tier == 0:
         return "At will."
-    if power.get("kind") == "technique":
-        if not pool:
-            return "Once per fight."
-        return f"Costs {tier} {pool}."
-    if ruleset == "homebrew":
-        return f"Costs {tier} point{'s' if tier > 1 else ''}."
-    if ruleset == "narrative":
-        n = narrative_uses(power)
-        return f"{n} use{'s' if n > 1 else ''} per long rest."
-    return f"Uses a {TIER_NAMES[tier]}-tier slot or higher."
+    if limited(power):
+        n = uses_per_camp(power)
+        return f"Limited: {n} use{'s' if n > 1 else ''}, back when you make camp."
+    return f"Costs {tier} {FOCUS}."
 
 
 def known(sheet: dict[str, Any], progression: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -363,26 +345,11 @@ def refresh_powers(sheet: dict[str, Any], progression: list[dict[str, Any]], rul
     sheet["powers"] = powers
     full = resources_for(sheet, ruleset)
     old = sheet.get("resources") or {}
-    if ruleset == "narrative":
-        full["uses"] = {
-            p["id"]: narrative_uses(p) for p in powers if p["kind"] == "spell" and int(p["tier"]) > 0
-        }
-    if not rest and old.get("ruleset") == ruleset:
-        if "slots" in full:
-            for t, n in full["slots_max"].items():
-                gain = n - int((old.get("slots_max") or {}).get(t, 0))
-                full["slots"][t] = max(0, min(n, int((old.get("slots") or {}).get(t, 0)) + gain))
-        if "points" in full:
-            gain = full["points_max"] - int(old.get("points_max", 0))
-            full["points"] = max(0, min(full["points_max"], int(old.get("points", 0)) + gain))
-        if "uses" in full:
-            for pid, n in full["uses"].items():
-                full["uses"][pid] = min(n, int((old.get("uses") or {}).get(pid, n)))
-    if not rest and "pool" in full and old.get("pool"):
-        was = old["pool"]
-        gain = full["pool"]["max"] - int(was.get("max", 0))
-        full["pool"]["points"] = max(0, min(full["pool"]["max"], int(was.get("points", 0)) + gain))
-    full["fight_used"] = [] if rest else list(old.get("fight_used", []))
+    full["uses_max"] = {p["id"]: uses_per_camp(p) for p in powers if limited(p)}
+    if rest or "focus" not in old:
+        full["uses"] = dict(full["uses_max"])
+    else:  # a level-up: new abilities come ready, spent uses stay spent
+        full["uses"] = {pid: min(n, int((old.get("uses") or {}).get(pid, n))) for pid, n in full["uses_max"].items()}
     sheet["resources"] = full
     return [p for p in powers if p["id"] not in had]
 
@@ -392,22 +359,13 @@ def can_use(power: dict[str, Any], res: dict[str, Any], in_fight: bool = True) -
     tier = int(power["tier"])
     if tier == 0:
         return True, ""
-    if power.get("kind") == "technique":
-        pool = res.get("pool")
-        if pool:
-            return pool["points"] >= tier, f"Needs {tier} {pool['name']}; rest to refill"
-        # A class without a pool (an old save, or a caster's stray technique): once per fight.
-        if in_fight and power["id"] in res.get("fight_used", []):
-            return False, "Already used this fight"
+    if limited(power):
+        left = int((res.get("uses") or {}).get(power["id"], 0))
+        return left > 0, "No uses left until you make camp"
+    if not in_fight:
         return True, ""
-    if "points" in res:
-        return (res["points"] >= tier, f"Needs {tier} points")
-    if "uses" in res:
-        return (res["uses"].get(power["id"], 0) > 0, "No uses left until you rest")
-    if "slots" in res:
-        ok = any(int(t) >= tier and n > 0 for t, n in res["slots"].items())
-        return ok, f"No {TIER_NAMES[tier]}-tier slots left"
-    return False, "You have no way to power this"
+    focus = res.get("focus") or {}
+    return int(focus.get("points", 0)) >= tier, f"Needs {tier} {FOCUS}"
 
 
 def spend(power: dict[str, Any], res: dict[str, Any], in_fight: bool = True) -> str:
@@ -418,29 +376,20 @@ def spend(power: dict[str, Any], res: dict[str, Any], in_fight: bool = True) -> 
     tier = int(power["tier"])
     if tier == 0:
         return ""
-    if power.get("kind") == "technique":
-        if res.get("pool"):
-            res["pool"]["points"] -= tier
-            return f"{tier} {res['pool']['name']}"
-        if in_fight:
-            res.setdefault("fight_used", []).append(power["id"])
-        return ""
-    if "points" in res:
-        res["points"] -= tier
-        return f"{tier} point{'s' if tier > 1 else ''}"
-    if "uses" in res:
-        res["uses"][power["id"]] -= 1
+    if limited(power):
+        res["uses"][power["id"]] = int(res["uses"].get(power["id"], 0)) - 1
         return "a use"
-    slot = min(int(t) for t, n in res["slots"].items() if int(t) >= tier and n > 0)
-    res["slots"][str(slot)] -= 1
-    return f"a {TIER_NAMES[slot]}-tier slot"
+    if not in_fight:
+        return ""
+    res["focus"]["points"] -= tier
+    return f"{tier} {FOCUS}"
 
 
 def short_rest(res: dict[str, Any]) -> int:
-    """Refill the technique pool (spells wait for a long rest). Returns points regained."""
-    pool = res.get("pool")
-    if not pool:
+    """A breather fills Focus (it fills for every fight anyway). Returns points regained."""
+    focus = res.get("focus")
+    if not focus:
         return 0
-    gained = pool["max"] - pool["points"]
-    pool["points"] = pool["max"]
+    gained = focus["max"] - focus["points"]
+    focus["points"] = focus["max"]
     return gained

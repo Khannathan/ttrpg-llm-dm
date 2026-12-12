@@ -520,7 +520,7 @@ def _sync_hp(store: WorldStore, character: dict[str, Any], fight: cfight.CardFig
 
 
 def _sync_cards(store: WorldStore, character: dict[str, Any], fight: cfight.CardFight) -> None:
-    """HP (back to the sheet's own scale), spent slots and pool points, and belt items used."""
+    """HP (back to the sheet's own scale), limited uses spent, and belt items used."""
     for f in fight.battle["fighters"]:
         if f["side"] != "party" or not f.get("character_id") or f.get("ship"):
             continue  # (a ship's hull is settled by naval.sync_hulls)

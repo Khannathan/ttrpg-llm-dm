@@ -20,8 +20,6 @@ RATING_GUIDE = {
 
 RULESET_GUIDE = {
     Ruleset.FIVE_E: "Rules are close to D&D 5th edition (d20, six abilities, levels, hit dice).",
-    Ruleset.HOMEBREW: "Rules are a simplified d20 homebrew: few numbers, simple resources.",
-    Ruleset.NARRATIVE: "Rules are story first with light dice; keep mechanics minimal and flavorful.",
 }
 
 
@@ -334,7 +332,7 @@ def peoples_numbers_task(lines: str) -> str:
         "every class fun and fair: the game simulates each in fights and every class must win most ordinary "
         "fights without one class far ahead of the others. For each CLASS: hit_die (4/6/8/10/12), "
         "armor_training (none/light/medium/heavy), exactly 2 saving_throws, 1-2 primary_abilities, pool_scale "
-        "(0.5-1.5: its technique pool or spell slots). For each PEOPLE: 1-3 ability_bonuses (each -2 to +3, "
+        "(0.5-1.5: its Focus pool). For each PEOPLE: 1-3 ability_bonuses (each -2 to +3, "
         "total +1 to +4; a weakness can pay for a strength) and speed (20-40).\n" + lines
     )
 

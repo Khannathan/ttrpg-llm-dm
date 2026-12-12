@@ -208,36 +208,14 @@ context. Code steps follow:
   `subclass_pending` and at the next long rest the DM drafts a path from their
   personality and goal (`created_by: "companion"`); a failed draft just tries again at
   the following rest.
-- **Technique pools** (`abilities.POOL_ROLES`): weapon-using classes have a named pool
-  their techniques spend from (class field `resource_name`, written by the model or the
-  player; blank means Grit, Edge or Focus by role). One point per tier; martial and
-  skirmisher pools hold level + 1, hybrids (who also cast) (level + 3) // 2. Kept in
-  `resources.pool` `{name, points, max}`, carried between fights, refilled by a short
-  rest (POST play/short-rest: twice a day, each of the party heals a hit die + CON, no
-  model call; spells wait for a long rest) or a long rest. A level-up adds the gain to
-  what's left. Saves from before pools get a full one on their next action; a technique
-  on a sheet without a pool falls back to once per fight. `tests/test_balance.py` checks
-  that an empty pool still wins ordinary fights and a full one pays off against a boss.
-- Rolled abilities are rolled by the server and stored under a roll id; a character
-  using `method = roll` must use exactly those values, and each roll can be used once.
-- Characters live in the `characters` table with an `owner` (`player` now; `ai` for
-  companions, other players later), their sheet, location (the starting town), empty
-  inventory, and an `image_path` slot for portraits.
-
-## Play
-
-Every action follows one shape: code settles anything with a number in it, then the DM
-(the "dm" model profile) is told what happened and writes the scene. Each reply is a
-`DMTurn` JSON object: narration, then only what applies: a check (skill or ability,
-DC 5-25, advantage/disadvantage), `start_combat` + enemies (name, threat tier, count),
-items found (name and description), reputation changes, people named, a quest offer or
-progress, and 2 suggestions. Everything but the narration may be left out, and lists
-that run long are cut rather than retried (`Lenient`). The game fills in the rest: a
-found item's kind from its name (`items.guess_base`), a foe's attack, range and look from
-the region's own foes when the name matches (`session.foe_specs`), a third action chip
-from its own records (an active quest's place, or someone who lives here), and codex
-discoveries by scanning the narration for known names.
-
+- **Focus and limited uses** (`abilities.resources_for`): every class has one pool,
+  Focus, full at the start of every fight (`abilities.fresh_focus`, called from
+  `decks.fighter`). Tier 1-2 abilities cost their tier in Focus; outside a fight they are
+  free. Tier 3+ abilities are limited uses (2 at tier 3, else 1) kept in
+  `resources.uses`, back when the hero makes camp. Focus holds 2 x rank + 2 for casters,
+  1.5 x rank + 2 for hybrids, rank + 1 for weapon classes and healers. The old spell
+  slots, spell points, per-ability uses and named technique pools are gone (rework
+  stage 8).
 - **Checks.** The check waits in `play.pending_check`. `POST /play/roll` rolls d20 + the
   character's skill bonus, logs the roll, and asks the DM to narrate exactly that success
   or failure (it can't ask for another check in the same reply).
@@ -512,6 +490,19 @@ give a chance to shake off a foe's status (`engine._afflict`, 4% a point, at mos
 foe's intent shows it as `resist`). Foes answer a party's armour and Evasion in part
 (`abilities.foe_match`). The hero sheet shows all of it (`in_fights`).
 
+## One level scale, Focus, one ruleset, alignment tags (rework stage 8)
+
+- Heroes are made on the card HP scale (`rules.character.build_sheet` multiplies by
+  `CARD_HP_SCALE` and records `hp_scale`), so `decks.card_factor` is 1 for every new hero.
+  Ranks stay as the scale class data is written on until stage 9.
+- Resources: see "Focus and limited uses" above. The sim's `pool_left` now spends limited
+  uses; the card policy only holds back limited-use cards for hard fights.
+- One base ruleset (`domain.Ruleset` has one value; older worlds' `homebrew`/`narrative`
+  read as it). Add-on rulesets stay.
+- Alignment is card tags (`play/cards/alignment.py`): each card leans lawful/chaotic and
+  good/evil by what it does (`leans`), deck and offered cards carry `align`, and reward
+  offers pick matching cards twice as often (`weight`).
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each
@@ -602,7 +593,7 @@ for cards that also spend. Templates: weapon cards by base type (light, versatil
 reach, ranged), Brace cards from armor (heavier armor pays for more Guard via `paid`),
 Shield Bash, one role card, and class abilities (`ability_card`: effect template + tier;
 utility abilities are not cards). Tier 1+ cards spend what the ability costs today through
-`abilities.can_use`/`spend` (slots, points or uses by ruleset; pool for techniques) and play
+`abilities.can_use`/`spend` (Focus, or a limited use for tier 3+) and play
 their tier 0 `fallback` when nothing is left. `upgrade` makes the + version.
 
 `play/cards/statuses.py`: the seven conditions as stacks plus Might and Taunting, the same

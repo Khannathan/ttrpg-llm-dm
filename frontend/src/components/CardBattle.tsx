@@ -168,6 +168,7 @@ export function CardBattle({
                   <span className="card-type">
                     {TYPE_LABEL[c.type]}
                     {c.tier ? ` · tier ${c.tier}` : ""}
+                    {c.align?.length ? ` · ${c.align.join(" ")}` : ""}
                     {c.upgraded ? " · upgraded" : ""}
                   </span>
                   <span className="card-text">{c.text}</span>

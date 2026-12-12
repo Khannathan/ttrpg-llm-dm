@@ -216,7 +216,7 @@ See the [multiplayer plan](https://claude.ai/artifact/RYryDWpkcuam2b9jUv9CTR).
 | `world_size` | small, medium, large (map size and number of regions, towns and sites) |
 | `race_count`, `faction_count` | 1–10 each |
 | `content_rating` | family, teen, mature |
-| `ruleset` | `5e_like`, `homebrew` (simplified), `narrative` (light dice) |
+| `ruleset` | `5e_like` (the one base ruleset; add-ons sit on top) |
 | `npcs_per_settlement` | 1–4 |
 | `notes` | Anything the world must include or avoid |
 | `seed` | Fixes the map layout |

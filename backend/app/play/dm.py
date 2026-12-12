@@ -406,8 +406,6 @@ class StorySummary(BaseModel):
 
 RULESET_NOTES = {
     "5e_like": "Ask for checks like a fifth-edition DM: whenever success is uncertain and failure matters.",
-    "homebrew": "Ask for checks when success is uncertain and failure matters; keep rules light.",
-    "narrative": "Favour story over rules: ask for a check only at dramatic moments with real stakes.",
 }
 
 

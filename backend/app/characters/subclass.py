@@ -6,7 +6,7 @@ new one: a name, a short description, two features and three abilities. The play
 change the words; the abilities go through the same balance curve as every class ability
 (app/characters/book.py), arrive between levels 3 and 10, and add to the class's list
 rather than replace it, so a subclass widens what a hero can do without raising the
-numbers of any one ability. Spell slots and points are unchanged.
+numbers of any one ability. Focus and limited uses are unchanged.
 
 A subclass is an entity of kind "subclass" with ``class_id``. A hero keeps
 ``subclass: {id, name}`` on their sheet, and ``progression_of`` merges its abilities in.

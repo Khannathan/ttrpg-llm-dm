@@ -22,6 +22,7 @@ import random
 import uuid
 from typing import Any
 
+from app.play.cards import alignment as algn
 from app.play.cards import catalog as cat
 from app.play.cards import decks
 from app.play.cards import gimmicks as gm
@@ -98,7 +99,7 @@ def _card(sheet: dict[str, Any], recipe: dict[str, Any], rarity: str) -> dict[st
     c["rarity"] = rarity
     c["name"] = gm.card_name(sheet, recipe["key"], c["name"])
     c["source"] = "reward"
-    return c
+    return algn.tag(c)
 
 
 def offer(sheet: dict[str, Any], source: str, rng: random.Random | None = None) -> dict[str, Any]:
@@ -123,7 +124,7 @@ def offer(sheet: dict[str, Any], source: str, rng: random.Random | None = None) 
         pool = [r for r in _pool(sheet, rarity, from_gimmick) if r["key"] not in keys]
         if not pool:
             pool = [r for r in _pool(sheet, rarity, False) if r["key"] not in keys]
-        r = rng.choice(pool)
+        r = rng.choices(pool, weights=[algn.weight(sheet, x) for x in pool])[0]  # alignment leans
         keys.add(r["key"])
         cards.append(_card(sheet, r, rarity))
     rng.shuffle(cards)

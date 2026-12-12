@@ -16,9 +16,11 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from app.play.cards import alignment as algn
 from app.play.cards import catalog as cat
 from app.play.cards import engine as eng
 from app.play.cards import feats, gear
+from app.rules import abilities as abl
 from app.rules.character import CARD_HP_SCALE, hp_scale
 from app.rules.items import TRINKETS, equipped, offhand
 
@@ -95,7 +97,7 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         c["id"] = cid
         cab.apply(c, sheet)
         cat.scale_defense(c, factor)
-        out.append(c)
+        out.append(algn.tag(c))
     return out
 
 
@@ -170,7 +172,7 @@ def collection(sheet: dict[str, Any]) -> list[dict[str, Any]]:
     from app.play.cards import abilities as cab
 
     earned = [
-        cab.apply(cat.upgrade(copy.deepcopy(c)) if c.get("id") in upgraded else copy.deepcopy(c), sheet)
+        algn.tag(cab.apply(cat.upgrade(copy.deepcopy(c)) if c.get("id") in upgraded else copy.deepcopy(c), sheet))
         for c in rec.get("earned") or []
         if c.get("id") not in removed
     ]
@@ -345,7 +347,7 @@ def fighter(
         character_id=sheet.get("id"),
         role=role,
         level=int(sheet.get("level", 1)),
-        resources=sheet.get("resources") or {},
+        resources=abl.fresh_focus(sheet.get("resources") or {}),  # Focus fills for every fight
         belt=belt(sheet),
         passives=passives(sheet),
         gimmick=gid or None,

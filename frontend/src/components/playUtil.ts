@@ -8,9 +8,7 @@ export function signed(n: number) {
 /** Hurt, or short of something a rest restores (``short``: only what a short rest restores). */
 export function worse(c: Character, short = false): boolean {
   const r = c.resources;
-  if (c.hp < c.max_hp || (r?.pool && r.pool.points < r.pool.max)) return true;
-  if (short || !r) return false;
-  if (r.points_max !== undefined && (r.points ?? 0) < r.points_max) return true;
-  if (r.slots_max && Object.entries(r.slots_max).some(([t, n]) => (r.slots?.[t] ?? 0) < n)) return true;
-  return !!r.uses && Object.values(r.uses).some((n) => n < 1);
+  if (c.hp < c.max_hp) return true;
+  if (short || !r?.uses) return false;
+  return Object.entries(r.uses).some(([id, n]) => n < (r.uses_max?.[id] ?? 1));
 }

@@ -65,7 +65,7 @@ export interface WorldSettings {
   race_count: number | null;
   faction_count: number | null;
   content_rating: "family" | "teen" | "mature";
-  ruleset: "5e_like" | "homebrew" | "narrative";
+  ruleset: "5e_like"; // one base ruleset: the D&D layer played on cards
   npcs_per_settlement: number | null;
   notes: string;
   seed: number | null;
@@ -956,15 +956,11 @@ export interface Power {
 }
 
 export interface Resources {
-  ruleset: string;
-  slots?: Record<string, number>;
-  slots_max?: Record<string, number>;
-  points?: number;
-  points_max?: number;
+  /** Focus: full at the start of every fight; tier 1-2 abilities spend one per tier. */
+  focus?: { name: string; points: number; max: number };
+  /** Limited uses left (tier 3+ abilities), back when the hero makes camp. */
   uses?: Record<string, number>;
-  /** The class's technique pool (Grit, Ki...): techniques spend one point per tier. */
-  pool?: { name: string; points: number; max: number };
-  fight_used?: string[];
+  uses_max?: Record<string, number>;
 }
 
 export interface Leveling {
@@ -1416,6 +1412,8 @@ export interface GameCard {
   x?: boolean;
   /** HP paid to play it. */
   hp_cost?: number;
+  /** Alignment leans: offers favour cards that match the hero's alignment. */
+  align?: ("lawful" | "chaotic" | "good" | "evil")[];
 }
 
 export interface DeckView {
@@ -1555,7 +1553,7 @@ export interface AbilityBook {
   /** The hero's rank: ability "level" fields count in ranks (five hero levels each). */
   hero_rank?: number | null;
   abilities: BookAbility[];
-  /** The technique pool, for weapon-using classes. */
+  /** Focus at ranks 1, 5 and 10 (every class). */
   pool?: { name: string; by_level: Record<string, number> } | null;
   limits: {
     max_tier: Record<string, number>;

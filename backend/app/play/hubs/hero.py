@@ -408,8 +408,8 @@ def long_rest_ready(store: WorldStore) -> bool:
 
 
 def short_rest(store: WorldStore, dice: Dice) -> dict[str, Any]:
-    """An hour's breather: each of the party rolls a hit die (+CON) to heal and refills their
-    technique pool. Spells wait for a long rest. Twice a day; no DM call."""
+    """An hour's breather: each of the party rolls a hit die (+CON) to heal and refills
+    Focus. Limited uses wait for camp. Twice a day; no DM call."""
     play, character = _core._require(store)
     if play["mode"] == "combat":
         raise _core.PlayError("You can't rest during a fight")
@@ -585,7 +585,7 @@ def relic_use(store: WorldStore, power: str, target: str = "") -> dict[str, Any]
         line = f"You drink from {name} and heal {heal} HP."
     elif power == "endless_mana":
         _rest_powers(store, character)
-        line = f"{name} fills you: your spell slots and class pools are full again."
+        line = f"{name} fills you: your limited uses are back."
     elif power == "town_teleport":
         town = store.get_entity(target)
         seen = nar.visited(store, play, character)
