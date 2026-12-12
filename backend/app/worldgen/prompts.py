@@ -140,8 +140,16 @@ def classes_task(s: WorldSettings, n: int) -> str:
     return (
         f"Create exactly {n} adventurer classes that fit this world's magic ({s.magic_level}) and technology "
         f"({s.tech_level}). Cover different roles. Invent names, flavour and 2-3 signature features of one "
-        "sentence each; the game sets hit dice, saves and armor from each class's role and key ability."
+        "sentence each; the game sets hit dice, saves and armor from each class's role and key ability. "
+        "Give every class a different deck gimmick from this list (id, the roles it suits, what it does), "
+        "one that fits its flavour:\n" + _gimmicks()
     )
+
+
+def _gimmicks() -> str:
+    from app.play.cards import gimmicks as gm
+
+    return gm.menu()
 
 
 def regions_task(s: WorldSettings, n: int) -> str:

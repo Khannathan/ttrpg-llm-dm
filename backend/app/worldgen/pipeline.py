@@ -590,7 +590,9 @@ class WorldGenerator:
 
         for r in st["races"]["races"]:
             put("race", apply_race_template({**r, **(own(store, "race", r["name"]) or {})}))
-        for c in st["classes"]["classes"]:
+        from app.play.cards import gimmicks as gm
+
+        for c in gm.assign(st["classes"]["classes"]):  # each class its own deck gimmick
             put("class", apply_class_template({**c, **(own(store, "class", c["name"]) or {})}))
         from app.worldgen import nature
 

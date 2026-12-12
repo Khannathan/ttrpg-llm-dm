@@ -85,7 +85,8 @@ async def test_picked_entries_stay_and_the_rest_are_made_again(isolated_data_dir
 
 async def test_editor_changes_come_along_and_play_changes_do_not(isolated_data_dir):
     registry, old = await _made(isolated_data_dir)
-    region = old.list_entities("region")[0]
+    towns = old.list_entities("settlement")
+    region = next(r for r in old.list_entities("region") if any(t["data"]["region_id"] == r["id"] for t in towns))
     old_name = region["name"]
     ed.update(old, region["id"], {"name": "The Sunken Reach", "description": "Drowned bells ring at low tide."})
     town = next(t for t in old.list_entities("settlement") if t["data"]["region_id"] == region["id"])
@@ -137,7 +138,7 @@ async def test_starting_townsfolk_can_be_picked(isolated_data_dir):
     keep["npcs:0"] = rb.Choice("pick", [0])
     new, _ = await _rebuild(registry, old, keep)
     got = _names(new, "npcs:0")
-    assert got[0] == people[0] and len(got) >= 2 and len(set(got)) == len(got)
+    assert got[0] == people[0] and len(got) >= len(people) and len(set(got)) == len(got)
     assert people[0] in {e["name"] for e in new.list_entities("npc")}
 
 

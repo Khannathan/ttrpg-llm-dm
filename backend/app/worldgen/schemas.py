@@ -211,6 +211,14 @@ class CharClass(BaseModel):
         max_length=3,
         description="2-3 signature features gained at levels 1-3",
     )
+    gimmick: Short = Field(
+        default="",  # code picks one when it's missing, unknown or another class's
+        description="Its deck gimmick: one id from the gimmick list, a different one for every class",
+    )
+    gimmick_word: Short = Field(
+        default="",
+        description="One word this class uses for its gimmick's resource, fitting the world (else empty)",
+    )
 
     @model_validator(mode="before")
     @classmethod

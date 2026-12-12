@@ -225,7 +225,115 @@ def of_sheet(sheet: dict[str, Any]) -> str:
     return for_class(str(klass.get("name") or ""))
 
 
-def class_picks(gid: str, seed: str) -> list[str]:
+def _hash(text: str) -> int:
+    return int(hashlib.sha1(text.strip().lower().encode()).hexdigest()[:12], 16)
+
+
+WORD_MAX = 18  # letters in a world's own name for a gimmick's resource
+
+
+def clean_word(word: Any, default: str) -> str:
+    """A class's name for its resource: one or two plain words, else the gimmick's own."""
+    words = str(word or "").replace("_", " ").split()
+    w = " ".join(words).strip(" .,:;!-")
+    if not w or len(words) > 2 or len(w) > WORD_MAX or not all(ch.isalpha() or ch in " '-" for ch in w):
+        return default
+    return w[:1].upper() + w[1:]
+
+
+def assign(classes: list[dict[str, Any]], taken: set[str] | None = None) -> list[dict[str, Any]]:
+    """Give every class a gimmick of its own: the world builder's pick when it named a real
+    one no other class has, else one that fits the class's role, picked by its name. Each
+    also gets two of the gimmick's lanes (the card families its class cards lean to) and its
+    word for the resource. ``taken``: gimmicks other classes of the world already have."""
+    used = set(taken or ())
+    out = []
+    for c in classes:
+        c = dict(c)
+        gid = str(c.get("gimmick") or "").strip().lower().replace(" ", "_")
+        if gid not in REGISTRY or gid in used:
+            gid = _fitting(str(c.get("name") or ""), str(getattr(c.get("role"), "value", c.get("role")) or ""), used)
+        used.add(gid)
+        g = REGISTRY[gid]
+        c["gimmick"] = gid
+        c["gimmick_word"] = clean_word(c.get("gimmick_word"), g.resource)
+        lanes = [x for x in (c.get("gimmick_lanes") or []) if x in g.lanes]
+        if len(lanes) < 2:
+            order = sorted(g.lanes, key=lambda x: _hash(f"{c.get('name')}:{x}"))
+            lanes = list(dict.fromkeys([*lanes, *order]))[: min(2, len(g.lanes))]
+        c["gimmick_lanes"] = lanes[:2]
+        out.append(c)
+    return out
+
+
+def _fitting(name: str, role: str, used: set[str]) -> str:
+    ids = sorted(REGISTRY)
+    for pool in ([i for i in ids if i not in used and role in REGISTRY[i].roles], [i for i in ids if i not in used], ids):
+        if pool:
+            return pool[_hash(name) % len(pool)]
+    return ids[0]
+
+
+def menu() -> str:
+    """The gimmick list the world builder picks from: one short line each."""
+    return "\n".join(f"- {g.id} ({'/'.join(g.roles)}): {g.blurb.split('.')[0]}." for g in REGISTRY.values())
+
+
+def word_of(sheet: dict[str, Any], gid: str) -> str:
+    """What this hero's class calls the gimmick's resource (its own gimmick only)."""
+    g = get(gid)
+    klass = sheet.get("class") or {}
+    if not g:
+        return ""
+    return clean_word(klass.get("gimmick_word"), g.resource) if klass.get("gimmick") == gid else g.resource
+
+
+def lanes_of(sheet: dict[str, Any], gid: str) -> list[str]:
+    """The lanes the hero's class leans to (none when the hero took another class's gimmick)."""
+    klass = sheet.get("class") or {}
+    g = get(gid)
+    if not g or klass.get("gimmick") != gid:
+        return []
+    return [x for x in klass.get("gimmick_lanes") or [] if x in g.lanes]
+
+
+def _starter_cards(g: Gimmick) -> list[dict[str, str]]:
+    from app.play.cards import recipes as rcp
+
+    out = []
+    for k in g.starters:
+        try:
+            c = rcp.build(k, 1)
+        except Exception:  # noqa: BLE001 - a preview never breaks over one card
+            continue
+        out.append({"name": c["name"], "cost": str(c["cost"]), "text": rcp.cat.card_text(c)})
+    return out
+
+
+def previews() -> list[dict[str, Any]]:
+    """Every gimmick for the hero creator: what it does and the two cards it starts with."""
+    return [{"id": g.id, "name": g.name, "blurb": g.blurb, "resource": g.resource, "roles": list(g.roles),
+             "lanes": g.lanes, "starters": _starter_cards(g)} for g in REGISTRY.values()]  # fmt: skip
+
+
+def how_it_plays(gid: str, klass: dict[str, Any] | None = None) -> str:
+    """The class's "How it plays" page in the codex: its gimmick in plain words."""
+    g = get(gid)
+    if not g:
+        return ""
+    klass = klass or {}
+    word = clean_word(klass.get("gimmick_word"), g.resource)
+    lanes = [x for x in klass.get("gimmick_lanes") or [] if x in g.lanes] or list(g.lanes)
+    starters = [f"{c['name']} ({c['text']})" for c in _starter_cards(g)]
+    lines = [f"Deck gimmick: {g.name}" + (f" (its resource is called {word})" if word != g.resource else "") + ".",
+             g.blurb,
+             "Its cards lean to: " + "; ".join(f"{x.title()}: {g.lanes[x]}" for x in lanes) + ".",
+             "Every hero of it starts with " + ", ".join(starters) + "." if starters else "",
+             "Its abilities carry a small " + g.name + " rider, too."]  # fmt: skip
+    return "\n".join(x for x in lines if x)
+
+
+def class_picks(gid: str, seed: str, lanes: list[str] | None = None) -> list[str]:
     """The two class cards a new hero starts with (until class pools arrive): two common
     recipes of their gimmick from two different lanes (an earner and a spender, say), picked
     by the hero's id."""
@@ -235,6 +343,11 @@ def class_picks(gid: str, seed: str) -> list[str]:
     pool = [r for r in g.recipes if r["rarity"] == "common" and r["key"] not in g.starters]
     rng = random.Random(int(hashlib.sha1(seed.encode()).hexdigest()[:12], 16))
     rng.shuffle(pool)
+    if lanes:  # one card from each of the class's own lanes
+        picks = [next((r["key"] for r in pool if r.get("lane") == lane), None) for lane in lanes[:2]]
+        picks = [k for k in dict.fromkeys(picks) if k]
+        picks += [r["key"] for r in pool if r["key"] not in picks][: 2 - len(picks)]
+        return picks
     starter_lanes = {r.get("lane") for r in g.recipes if r["key"] in g.starters}
     out: list[str] = []
     lanes: set[str] = set()

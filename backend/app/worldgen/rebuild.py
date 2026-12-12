@@ -376,7 +376,9 @@ def _start_kept(have: dict[str, Any], out: dict[str, Choice]) -> bool:
     start = _norm((have.get("opening") or {}).get("starting_settlement"))
     c = out.get("settlements") or Choice()
     towns = (have.get("settlements") or {}).get("settlements") or []
-    kept = towns if c.mode == KEEP else [towns[i] for i in c.keep] if c.mode == PICK else []
+    if c.mode == KEEP:  # every town kept: the opening finds its town again (by name, or as it did before)
+        return bool(towns)
+    kept = [towns[i] for i in c.keep] if c.mode == PICK else []
     return any(_norm(t.get("name")) == start for t in kept)
 
 

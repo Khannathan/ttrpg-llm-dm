@@ -631,6 +631,9 @@ export interface ClassForm {
   magic_source: string;
   resource_name?: string;
   features: { name: string; description: string }[];
+  gimmick?: string;
+  gimmick_word?: string;
+  gimmick_lanes?: string[];
 }
 
 export interface LoreEntry {
@@ -645,6 +648,7 @@ export interface LoreEntry {
   created_at: number;
   updated_at: number;
   revisions: number;
+  how_it_plays?: string;
 }
 
 export interface LoreRevision {
@@ -671,6 +675,18 @@ export interface CharacterOptions {
   skill_choices: number;
   standard_array: number[];
   point_buy: { budget: number; costs: Record<string, number> };
+  gimmicks?: GimmickPreview[];
+}
+
+/** A deck gimmick as the hero creator shows it. */
+export interface GimmickPreview {
+  id: string;
+  name: string;
+  blurb: string;
+  resource: string;
+  roles: string[];
+  lanes: Record<string, string>;
+  starters: { name: string; cost: string; text: string }[];
 }
 
 export interface DiceRoll {
@@ -697,6 +713,7 @@ export interface CharacterChoices {
   appearance: string;
   personality: string;
   backstory: string;
+  gimmick?: string | null;
 }
 
 export interface Item {

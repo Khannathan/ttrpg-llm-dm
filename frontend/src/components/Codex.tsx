@@ -190,6 +190,14 @@ export function Codex({ worldId }: { worldId: string }) {
                 <HistoryPanel worldId={worldId} entry={entry} onClose={() => setMode({ kind: "view" })} onRestored={(saved) => done(saved, "Restored the earlier version.")} />
               )}
               <Markdown text={entry.body} />
+              {entry.how_it_plays && (
+                <section className="how-it-plays">
+                  <h3>How it plays</h3>
+                  {entry.how_it_plays.split("\n").map((line, i) => (
+                    <p key={i}>{line}</p>
+                  ))}
+                </section>
+              )}
             </article>
           ) : (
             <p className="muted">Pick an entry, or write a new one.</p>

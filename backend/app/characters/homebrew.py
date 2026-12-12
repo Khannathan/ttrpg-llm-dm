@@ -68,7 +68,8 @@ async def draft_class(llm: LLMService, store: WorldStore, idea: ClassIdea) -> di
                 "You design character classes for a tabletop roleplaying game. Turn the player's idea into a class "
                 "that fits the world below: give it a fitting name, a short description rooted in the world, a role, "
                 "the ability it relies on most, a one- or two-word name for the reserve its combat techniques draw on (like Grit, Ki or Fury; empty for a pure spellcaster), and 2-3 signature features. Features describe what the character can "
-                "do in the story; keep them grounded, not world-breaking. "
+                "do in the story; keep them grounded, not world-breaking. Also pick the deck gimmick that fits it best "
+                "from this list (its id), and one word the class uses for that gimmick's resource:\n" + _gimmicks() + "\n"
                 f"Content rating: {settings.get('content_rating', 'teen')}. "
                 "Reply with a single JSON object matching the schema."
             ),
@@ -83,7 +84,24 @@ async def draft_class(llm: LLMService, store: WorldStore, idea: ClassIdea) -> di
     out = result.model_dump(mode="json")
     if not out.get("uses_magic"):
         out["magic_source"] = ""
-    return {k: out.get(k) for k in ("name", "description", "role", "key_ability", "uses_magic", "magic_source", "resource_name", "features")}
+    out = _with_gimmick(out)
+    keys = ("name", "description", "role", "key_ability", "uses_magic", "magic_source", "resource_name", "features",
+            "gimmick", "gimmick_word", "gimmick_lanes")  # fmt: skip
+    return {k: out.get(k) for k in keys}
+
+
+def _gimmicks() -> str:
+    from app.play.cards import gimmicks as gm
+
+    return gm.menu()
+
+
+def _with_gimmick(form: dict[str, Any]) -> dict[str, Any]:
+    """The class's deck gimmick checked: the model's (or player's) pick when it's a real one,
+    else one that fits its role. A player's class may share a gimmick with a world class."""
+    from app.play.cards import gimmicks as gm
+
+    return gm.assign([form])[0]
 
 
 def save_class(store: WorldStore, form: dict[str, Any]) -> dict[str, Any]:
@@ -94,4 +112,6 @@ def save_class(store: WorldStore, form: dict[str, Any]) -> dict[str, Any]:
     features = [f for f in (form.get("features") or []) if isinstance(f, dict) and str(f.get("name") or "").strip()]
     if not features:
         raise EditError("Give your class at least one feature")
-    return edit.create(store, "class", {**form, "features": features}, {"created_by": PLAYER})
+    picked = _with_gimmick(form)
+    gimmick = {k: picked[k] for k in ("gimmick", "gimmick_word", "gimmick_lanes")}
+    return edit.create(store, "class", {**form, "features": features}, {"created_by": PLAYER, **gimmick})

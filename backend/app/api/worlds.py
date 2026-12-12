@@ -184,12 +184,27 @@ def get_entity(world_id: str, entity_id: str, request: Request) -> dict[str, Any
 @router.get("/worlds/{world_id}/lore")
 def list_lore(world_id: str, request: Request, category: str | None = None) -> list[dict[str, Any]]:
     """The player's codex: only entries they've discovered."""
-    return _open(request, world_id).list_lore(category)
+    store = _open(request, world_id)
+    return [_how_it_plays(store, e) for e in store.list_lore(category)]
 
 
 @router.get("/worlds/{world_id}/lore/{lore_id}")
 def get_lore(world_id: str, lore_id: str, request: Request) -> dict[str, Any]:
-    entry = _open(request, world_id).get_lore(lore_id)
+    store = _open(request, world_id)
+    entry = store.get_lore(lore_id)
     if not entry or not entry["discovered"]:
         raise HTTPException(404, "No such lore entry")
-    return entry
+    return _how_it_plays(store, entry)
+
+
+def _how_it_plays(store: Any, entry: dict[str, Any]) -> dict[str, Any]:
+    """A class's codex entry also says how its deck plays (its gimmick), written by code."""
+    if entry.get("category") != "class" or not entry.get("entity_id"):
+        return entry
+    klass = store.get_entity(entry["entity_id"])
+    data = (klass or {}).get("data") or {}
+    if not data.get("gimmick"):
+        return entry
+    from app.play.cards import gimmicks as gm
+
+    return {**entry, "how_it_plays": gm.how_it_plays(data["gimmick"], data)}

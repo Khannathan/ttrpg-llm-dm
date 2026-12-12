@@ -125,7 +125,13 @@ def with_gimmick(sheet: dict[str, Any], deck: list[dict[str, Any]], level: int) 
             if guards > GIMMICK_BASICS:
                 continue
         out.append(c)
-    for key in (*g.starters, *gm.class_picks(gid, str(sheet.get("id") or sheet.get("name") or ""))):
+    from app.play.cards.gimmicks import riders
+
+    for c in deck:  # class abilities carry a small piece of the gimmick
+        if str(c.get("key", "")).startswith("ability:"):
+            c.update(riders.ride(c, gid, level))
+    seed = str(sheet.get("id") or sheet.get("name") or "")
+    for key in (*g.starters, *gm.class_picks(gid, seed, gm.lanes_of(sheet, gid))):
         c = rcp.build(key, level)
         c["source"] = "gimmick"
         mod = key_mod(sheet)
@@ -284,7 +290,8 @@ def gimmick_info(sheet: dict[str, Any]) -> dict[str, Any] | None:
     if not g:
         return {"id": None, "choices": choices, "chosen": sheet.get("gimmick")}
     return {
-        "id": g.id, "name": g.name, "resource": g.resource, "blurb": g.blurb, "lanes": g.lanes,
+        "id": g.id, "name": g.name, "resource": gm.word_of(sheet, gid), "blurb": g.blurb, "lanes": g.lanes,
+        "class_lanes": gm.lanes_of(sheet, gid), "how": gm.how_it_plays(gid, sheet.get("class") if (sheet.get("class") or {}).get("gimmick") == gid else None),
         "growth": g.describe_growth(sheet), "choices": choices, "chosen": sheet.get("gimmick"),
     }  # fmt: skip
 
@@ -316,8 +323,11 @@ def fighter(
     sheet: dict[str, Any], uid: str = "pc", controlled: str = "player"
 ) -> dict[str, Any]:
     """A party fighter for a card fight, from a character sheet."""
+    from app.play.cards import gimmicks as gm
+
     role = sheet.get("class_role") or "martial"
-    return eng.hero(
+    gid, grown = gimmick_of(sheet)
+    h = eng.hero(
         sheet["name"],
         int(sheet["hp"]) * card_factor(sheet),
         int(sheet["max_hp"]) * card_factor(sheet),
@@ -331,9 +341,12 @@ def fighter(
         resources=sheet.get("resources") or {},
         belt=belt(sheet),
         passives=passives(sheet),
-        gimmick=gimmick_of(sheet)[0] or None,
-        growth=gimmick_of(sheet)[1],
+        gimmick=gid or None,
+        growth=grown,
     )
+    if h.get("gimmick"):
+        h["gimmick"]["word"] = gm.word_of(sheet, gid)  # the class's own name for its resource
+    return h
 
 
 HELPER_HP_SHARE = 1.5  # a faction's sworn blade: a sturdy standard foe's HP, half again
