@@ -9,10 +9,10 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p
 from app.play.cards.recipes import S, dmg, draw, grd, heal
 
-DRAIN_SHARE = 0.2
+DRAIN_SHARE = 0.35
 MAX_VIGOR_SHARE = 0.25  # of max HP
 GLUTTONY_SHARE = 0.5
-SYNERGY_TAX = 0.5
+SYNERGY_TAX = 0.3
 
 
 def _cap(h: dict[str, Any]) -> int:
@@ -88,7 +88,7 @@ class Siphon(gm.Gimmick):
     id = G
     name = "Siphon"
     resource = "Vigor"
-    blurb = ("A fifth of the damage your attacks deal heals you. Healing past full becomes Vigor, and your next "
+    blurb = ("About a third of the damage your attacks deal heals you. Healing past full becomes Vigor, and your next "
              "attack adds all your Vigor to its damage.")  # fmt: skip
     widget = "meter"
     roles = ("martial", "caster", "support")

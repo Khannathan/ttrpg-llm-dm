@@ -211,7 +211,7 @@ def test_radiance_makes_cards_happen_twice():
 # ---- gimmicks 17 to 28 ------------------------------------------------------------------------
 
 
-def test_hidden_heroes_are_passed_over_halve_blows_and_strike_double():
+def test_hidden_heroes_are_passed_over_soften_blows_and_strike_harder():
     b, rng, h = fight("shadow", [strike(), "shadow.slip-away", strike()])
     f = foe(b)
     hp = f["hp"]
@@ -219,10 +219,10 @@ def test_hidden_heroes_are_passed_over_halve_blows_and_strike_double():
     seen = hp - f["hp"]
     play(b, rng, h, "shadow.slip-away")
     assert gm.get("shadow").hidden(h)
-    assert gm.get("shadow").incoming(b, h, f, 10) == 5
+    assert gm.get("shadow").incoming(b, h, f, 10) == 7
     f["guard"], hp = 0, f["hp"]
     play(b, rng, h, "t:strike")
-    assert hp - f["hp"] >= 2 * seen - 1 and not gm.get("shadow").hidden(h)
+    assert hp - f["hp"] >= 1.6 * seen - 1 and not gm.get("shadow").hidden(h)
 
 
 def test_elements_react_when_they_follow_the_right_one():

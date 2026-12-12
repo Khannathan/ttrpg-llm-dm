@@ -57,8 +57,13 @@ def test_traits_cost_the_foe_some_hp_and_show_on_the_battle_screen():
 def test_thorns_hurt_the_striker():
     b, _, h, f = fight(["thorns"])
     hp = h["hp"]
+    h["_playing"] = {"uid": "c1"}
     eng._hit(b, h, f, 10)
-    assert h["hp"] == hp - max(1, round(f["hit"] * 0.25))
+    eng._hit(b, h, f, 10)  # the same card hitting twice: thorns once
+    assert h["hp"] == hp - max(1, round(f["hit"] / 12))
+    h["_playing"] = {"uid": "c2"}
+    eng._hit(b, h, f, 10)
+    assert h["hp"] == hp - 2 * max(1, round(f["hit"] / 12))
 
 
 def test_enrage_at_half_hp():
@@ -73,17 +78,17 @@ def test_regenerating_unless_burning():
     f["hp"] -= 50
     hp = f["hp"]
     tr.turn_start(eng, b, f, rng)
-    assert f["hp"] == hp + f["max_hp"] // 20
+    assert f["hp"] == hp + f["max_hp"] // 60
     f["statuses"]["burning"] = 2
     tr.turn_start(eng, b, f, rng)
-    assert f["hp"] == hp + f["max_hp"] // 20
+    assert f["hp"] == hp + f["max_hp"] // 60
 
 
 def test_armored_and_shield_bearer_give_guard():
     b, rng, h, f = fight(["armored", "shieldbearer"], n=2)
     other = eng.foes(b)[1]
     tr.turn_start(eng, b, f, rng)
-    assert f["guard"] == round(f["hit"] * 0.4) and other["guard"] == round(f["hit"] * 0.5)
+    assert f["guard"] == round(f["hit"] / 8) and other["guard"] == round(f["hit"] * 0.5)
 
 
 def test_summoner_calls_spawn_every_third_round_two_at_most():
@@ -92,7 +97,7 @@ def test_summoner_calls_spawn_every_third_round_two_at_most():
         b["round"] = r
         tr.turn_start(eng, b, f, rng)
     spawns = [o for o in eng.foes(b) if o.get("spawn_of") == f["id"]]
-    assert len(spawns) == 2 and all(s["xp"] == 0 and s["hp"] == f["max_hp"] // 5 for s in spawns)
+    assert len(spawns) == 2 and all(s["xp"] == 0 and s["hp"] == f["max_hp"] // 8 for s in spawns)
     assert len({o["id"] for o in b["fighters"]}) == len(b["fighters"])
 
 
@@ -129,7 +134,7 @@ def test_sundering_knocks_guard_away():
     h["guard"], h["ward"] = 20, 0
     hp = h["hp"]
     eng._hit(b, f, h, 10)
-    assert h["guard"] == 5 and h["hp"] == hp  # 20 - 10//2 = 15 Guard, which then soaks the 10
+    assert h["guard"] == 8 and h["hp"] == hp  # 20 - 10//4 = 18 Guard, which then soaks the 10
 
 
 def test_swift_attacks_twice_for_less():
@@ -149,7 +154,7 @@ def test_elusive_halves_the_first_hit_each_round_and_protector_softens_others():
     hp = f["hp"]
     eng._hit(b, h, f, 20)
     eng._hit(b, h, f, 20)
-    assert hp - f["hp"] == 30
+    assert hp - f["hp"] == 13 + 20
     b, _, h, f = fight(["protector"], n=2)
     other = eng.foes(b)[1]
     hp = other["hp"]
@@ -179,7 +184,7 @@ def test_dread_frightens():
 def test_undying_rises_once():
     b, _, h, f = fight(["undying"])
     eng._hit(b, h, f, 9999)
-    assert f["hp"] == f["max_hp"] // 3 and b["status"] == "active"
+    assert f["hp"] == f["max_hp"] // 4 and b["status"] == "active"
     eng._hit(b, h, f, 9999)
     assert b["status"] == "victory"
 

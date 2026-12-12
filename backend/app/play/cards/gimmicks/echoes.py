@@ -38,8 +38,8 @@ class Echoes(gm.Gimmick):
     id = G
     name = "Echoes"
     resource = "Echoes"
-    blurb = ("Echo cards come back to your hand next turn as a copy at three-quarter strength (others' echoes "
-             "are half). Mirror cards copy the last card you played; Reverb cards grow with every echo you play.")  # fmt: skip
+    blurb = ("Echo cards come back to your hand next turn as a copy at three-quarter strength that costs 1 less "
+             "(others' echoes are half strength, full cost). Mirror cards copy the last card you played; Reverb cards grow with every echo you play.")  # fmt: skip
     widget = "slots"
     roles = ("caster", "support", "skirmisher")
     lanes = {"echo": "Everything happens twice", "mirror": "Copy your best card", "reverb": "Grow with every echo"}
@@ -75,12 +75,11 @@ class Echoes(gm.Gimmick):
         self._free(h)
 
     def _free(self, h) -> None:  # noqa: ANN001
-        """Resonance: echoes cost nothing."""
-        if gm.twist(h) != "resonance":
-            return
+        """Echoes cost 1 less; with Resonance, nothing."""
         for c in h["hand"] + h.get("next_hand", []):
             if str(c.get("key", "")).startswith("echo:"):
-                c["_discount"] = int(c.get("cost", 0))
+                cost = int(c.get("cost", 0))
+                c["_discount"] = max(int(c.get("_discount", 0)), cost if gm.twist(h) == "resonance" else min(1, cost))
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("echoes", 0)) if of == "echoes" else 0

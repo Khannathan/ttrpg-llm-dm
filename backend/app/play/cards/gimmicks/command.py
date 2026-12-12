@@ -10,8 +10,8 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p, summon
 from app.play.cards.recipes import S, draw, dmg, grd
 
-SQUIRE_HP = 0.2  # of its commander's max HP
-SQUIRE_STRIKE = 0.3  # of a 1-cost card
+SQUIRE_HP = 0.35  # of its commander's max HP
+SQUIRE_STRIKE = 0.6  # of a 1-cost card
 EXPECTED_ALLIES = 1.0
 
 

@@ -18,8 +18,8 @@ from typing import Any
 from app.play.cards import gimmicks as gm
 from app.play.cards.recipes import R, S, dmg, draw, fx, grd, sts, wrd
 
-HP_SHARE = 0.15  # of its master's max HP
-REND_SHARE = 0.2  # its own strike, as a share of a 1-cost card
+HP_SHARE = 0.08  # of its master's max HP
+REND_SHARE = 0.16  # its own strike, as a share of a 1-cost card
 BOND_PER_RANK = 6
 FEED_POINTS_MAX = 3
 BIG_FIGHT_POINTS = 5
@@ -199,8 +199,8 @@ class Thrall(gm.Gimmick):
         deck = [cat.card("thrall:rend", "Rend", "attack", 1, target, [{"do": "damage", "amount": rend}], source="thrall")
                 for _ in range(3)]  # fmt: skip
         if rank >= 3:  # Guarding
-            deck.append(cat.card("thrall:interpose", "Interpose", "guard", 1, "self",
-                                 [{"do": "guard", "amount": max(1, round(rend * 1.2))}], ["taunt"], source="thrall"))  # fmt: skip
+            deck.append(cat.card("thrall:interpose", "Interpose", "guard", 1, "ally",
+                                 [{"do": "guard", "amount": max(1, round(rend * 1.2))}], source="thrall"))  # fmt: skip
         m = eng.hero(name, hp, hp, deck, uid=f"{h['id']}-thrall", row="front", controlled="ai", role="martial", level=level)
         m["minion"] = h["id"]
         m["helper"] = True

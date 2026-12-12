@@ -310,8 +310,8 @@ def play_turn(battle: dict[str, Any], rng: random.Random, hero_id: str) -> None:
         )
         eng.use_belt(battle, hero_id, best)
     for _ in range(MAX_PLAYS):
-        if battle["status"] != "active" or h["actions"] < 0:
-            return
+        if battle["status"] != "active" or h["actions"] < 0 or not eng.alive(h):
+            return  # a hero can fall on their own turn (a foe's Thorns, an HP cost)
         options = []
         for c in h["hand"]:
             if not eng.playable(battle, h, c)[0] or not _allowed(battle, h, c):

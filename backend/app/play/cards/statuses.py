@@ -82,7 +82,7 @@ BASE: dict[str, dict[str, Any]] = {
     "might": _d("mighty", "buff", ["strength"], "add", "end", "never", [{"part": "stronger"}], 4.0),
     "taunting": _d("taunting", "buff", ["taunt"], "once", "start", "all", [{"part": "taunt"}], 1.0),
     # The Reckoning gimmick's mark (cards/gimmicks/reckoning.py): no parts, the engine claims the foe.
-    "reckoning": _d("reckoning", "debuff", ["doom"], "add", "end", "never", [], 1.0),
+    "reckoning": _d("reckoning", "debuff", ["doom"], "add", "end", "never", [], 0.8),
 }
 BASE["reckoning"].update(cap=9999, engine=True, note="As the heroes' turn ends, a foe whose Reckoning has reached its HP falls.")
 for _k, _v in BASE.items():

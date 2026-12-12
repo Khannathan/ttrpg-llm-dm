@@ -1,5 +1,5 @@
 """Constructs: build up to 3 devices that work by themselves at the end of each of your
-turns for the rest of the fight: Turrets shoot a foe, Bulwarks raise your Guard.
+turns, for 6 turns: Turrets shoot a foe, Bulwarks raise your Guard.
 Upgrade cards make every device stronger; Overcharge makes them all work now."""
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ from app.play.cards.gimmicks._common import maker, p
 from app.play.cards.recipes import S, dmg, draw, grd
 
 SLOTS = 3
-LIFE = 4.5  # turns a device is expected to work
+LIFE = 4.5  # turns a device is expected to work (some are replaced before they wear out)
+WEAR = 6  # turns a device works before it wears out
 SHARE = 0.55  # per turn of work, of the same effect played now
 KINDS = {"turret": "Turret", "bulwark": "Bulwark"}
 
@@ -34,7 +35,8 @@ def _build(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     devices = gm.state(h).setdefault("devices", [])
     if len(devices) >= _slots(h):
         devices.pop(0)
-    devices.append({"kind": e.get("kind", "turret"), "power": int(e.get("amount", 1)) + (1 if gm.twist(h) == "self-repair" else 0)})
+    devices.append({"kind": e.get("kind", "turret"), "power": int(e.get("amount", 1)) + (1 if gm.twist(h) == "self-repair" else 0),
+                    "turns": WEAR})
     eng._log(battle, "build", actor=h["name"], device=KINDS[e.get("kind", "turret")])
 
 
@@ -59,7 +61,7 @@ def _overcharge(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
 
 def _build_text(e: dict[str, Any]) -> str:
     what = f"deals {e.get('amount', 1)} damage to a random foe" if e.get("kind") == "turret" else f"gives you {e.get('amount', 1)} Guard"
-    return f"Build a {KINDS[e.get('kind', 'turret')]}: at the end of each of your turns it {what}."
+    return f"Build a {KINDS[e.get('kind', 'turret')]}: at the end of each of your next {WEAR} turns it {what}."
 
 
 EFFECTS = {
@@ -106,8 +108,8 @@ class Constructs(gm.Gimmick):
     id = G
     name = "Constructs"
     resource = "Devices"
-    blurb = ("Build up to 3 devices (a 4th replaces the oldest). Each works by itself at the end of every turn "
-             "for the rest of the fight: Turrets shoot a random foe, Bulwarks raise your Guard. Upgrade and Overcharge them.")  # fmt: skip
+    blurb = ("Build up to 3 devices (a 4th replaces the oldest). Each works by itself at the end of each of your "
+             f"next {WEAR} turns: Turrets shoot a random foe, Bulwarks raise your Guard. Upgrade and Overcharge them.")  # fmt: skip
     widget = "slots"
     roles = ("caster", "support", "hybrid")
     lanes = {"turrets": "Shoot from afar", "shields": "Hide behind your works", "overcharge": "Push them past their limits"}
@@ -121,16 +123,21 @@ class Constructs(gm.Gimmick):
         gm.state(h).update(devices=[])
 
     def end_turn(self, battle, h, rng) -> None:  # noqa: ANN001
-        for d in list(gm.state(h).get("devices", [])):
+        devices = gm.state(h).get("devices", [])
+        for d in list(devices):
             if battle["status"] == "active":
                 _work(battle, rng, h, d)
+            d["turns"] = int(d.get("turns", WEAR)) - 1
+            if d["turns"] <= 0:  # worn out
+                devices.remove(d)
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return len(gm.state(h).get("devices", [])) if of == "devices" else 0
 
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
         return {"kind": "slots", "label": self.resource, "max": _slots(h),
-                "slots": [{"name": KINDS[d["kind"]], "left": d["power"], "text": "damage" if d["kind"] == "turret" else "Guard"}
+                "slots": [{"name": KINDS[d["kind"]], "left": d["power"],
+                           "text": f"{'damage' if d['kind'] == 'turret' else 'Guard'}, {d.get('turns', WEAR)} turns left"}
                           for d in gm.state(h).get("devices", [])]}  # fmt: skip
 
     def score(self, battle, h, card) -> float:  # noqa: ANN001

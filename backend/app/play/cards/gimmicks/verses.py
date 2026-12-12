@@ -10,8 +10,8 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p
 from app.play.cards.recipes import S, dmg, draw, grd, heal
 
-MAX_CHORUS = 8
-GUARD_PER = 1.0  # Guard per Chorus to every ally as your turn ends, at level 1
+MAX_CHORUS = 6
+GUARD_PER = 0.3  # Guard per Chorus to every ally as your turn ends, at level 1
 EXPECTED_CHORUS = 3.0
 
 

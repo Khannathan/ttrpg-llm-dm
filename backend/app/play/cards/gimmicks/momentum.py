@@ -10,7 +10,7 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p, scaled
 from app.play.cards.recipes import S, dmg, draw, grd
 
-PER_LINK = 0.1
+PER_LINK = 0.15
 CRESCENDO = 0.15  # the Crescendo twist's per link
 MAX_LINKS = 5
 EXPECTED_CHAIN = 2.0

@@ -30,45 +30,45 @@ def _t(name: str, text: str, weight: float, words: tuple[str, ...]) -> dict[str,
 
 
 TRAITS: dict[str, dict[str, Any]] = {
-    "thorns": _t("Thorns", "Whoever strikes it loses HP (a quarter of its blow).", 0.12,
+    "thorns": _t("Thorns", "Each card that strikes it costs the striker HP (a twelfth of its blow).", 0.2,
                  ("thorn", "spike", "spine", "bramble", "barbed", "quill", "razor")),
-    "enrage": _t("Enrage", "Below half HP it grows stronger (Might 3).", 0.12,
+    "enrage": _t("Enrage", "Below half HP it grows stronger (Might 3).", 0.03,
                  ("rage", "fury", "furious", "berserk", "wrath", "savage", "frenzied")),
-    "regenerating": _t("Regenerating", "Recovers a twentieth of its HP at the start of its turn, unless it is burning.", 0.12,
+    "regenerating": _t("Regenerating", "Recovers a sixtieth of its HP at the start of its turn, unless it is burning.", 0.12,
                        ("regenerat", "troll", "heal", "ooze", "slime", "hydra", "undying flesh")),
-    "armored": _t("Armored", "Gains Guard (two fifths of its blow) at the start of each of its turns.", 0.15,
+    "armored": _t("Armored", "Gains Guard (an eighth of its blow) at the start of each of its turns.", 0.22,
                   ("armor", "armour", "plate", "shell", "carapace", "scale", "iron", "stone", "golem")),
-    "shieldbearer": _t("Shield bearer", "At the start of its turn every other foe gains Guard (half its blow).", 0.12,
+    "shieldbearer": _t("Shield bearer", "At the start of its turn every other foe gains Guard (half its blow).", 0.02,
                        ("shield", "phalanx", "bulwark", "warden", "guardian", "sentinel")),
-    "summoner": _t("Summoner", "Every third round it calls a spawn to fight (two at most).", 0.2,
+    "summoner": _t("Summoner", "Every third round it calls a spawn to fight (two at most).", 0.22,
                    ("summon", "brood", "hive", "queen", "mother", "necromancer", "caller", "conjur")),
-    "splitting": _t("Splitting", "When it falls it splits into two smaller halves.", 0.2,
+    "splitting": _t("Splitting", "When it falls it splits into two smaller halves.", 0.16,
                     ("split", "jelly", "amoeba", "swarm", "cube", "mass", "blob")),
-    "bursting": _t("Bursting", "When it falls it bursts, hitting every hero for half its blow.", 0.1,
+    "bursting": _t("Bursting", "When it falls it bursts, hitting every hero for half its blow.", 0.02,
                    ("explod", "burst", "bloat", "volatile", "bomb", "gas", "fungal")),
-    "vampiric": _t("Bloodthirsty", "Heals half the HP its attacks take.", 0.12,
+    "vampiric": _t("Bloodthirsty", "Heals a fifth of the HP its attacks take.", 0.15,
                    ("vampir", "blood", "leech", "drain", "lamprey", "bat", "tick")),
-    "sundering": _t("Sundering", "Each of its hits first knocks away Guard equal to half its damage.", 0.12,
+    "sundering": _t("Sundering", "Each of its hits first knocks away Guard equal to a quarter of its damage.", 0.18,
                     ("sunder", "crush", "smash", "siege", "ram", "giant", "ogre", "axe")),
-    "swift": _t("Swift", "Its plain attacks strike twice, each for 60%.", 0.15,
+    "swift": _t("Swift", "Its plain attacks strike twice, each for 60%.", 0.1,
                 ("swift", "quick", "fast", "agile", "wolf", "cat", "darting", "twin")),
-    "spellwarded": _t("Spellwarded", "Starts the fight behind Ward (a sixth of its HP).", 0.14,
+    "spellwarded": _t("Spellwarded", "Starts the fight behind Ward (a sixth of its HP).", 0.1,
                       ("ward", "rune", "arcane", "mage", "sorcer", "warlock", "witch", "glyph")),
-    "elusive": _t("Elusive", "The first hit it takes each round deals half.", 0.1,
+    "elusive": _t("Elusive", "The first hit it takes each round deals a third less.", 0.15,
                   ("elusive", "shadow", "ghost", "phantom", "wisp", "blink", "evasive", "sprite")),
-    "frenzied": _t("Frenzied", "Each time it attacks it gains Might 1 (up to 4).", 0.15,
+    "frenzied": _t("Frenzied", "Each time it attacks it gains Might 1 (up to 4).", 0.05,
                    ("frenzy", "bloodlust", "maddened", "ravenous", "rabid", "starving")),
-    "warlord": _t("Warlord", "When another foe falls, every foe gains Might 1.", 0.1,
+    "warlord": _t("Warlord", "When another foe falls, every foe gains Might 1.", 0.02,
                   ("warlord", "chief", "captain", "commander", "leader", "general", "king")),
-    "wounding": _t("Wounding", "Its attacks leave a Wound in the target's discard pile (once a turn).", 0.1,
+    "wounding": _t("Wounding", "Its attacks leave a Wound in the target's discard pile (once a turn).", 0.06,
                    ("wound", "rend", "claw", "talon", "saw", "jagged", "hook")),
     "dread": _t("Dread", "Its attacks also frighten (1).", 0.15,
                 ("dread", "horror", "nightmare", "wraith", "specter", "spectre", "fear")),
-    "protector": _t("Protector", "While it stands, other foes take a quarter less damage.", 0.1,
+    "protector": _t("Protector", "While it stands, other foes take a quarter less damage.", 0.02,
                     ("protect", "priest", "shaman", "totem", "banner", "oracle")),
-    "undying": _t("Undying", "The first time it falls it rises again with a third of its HP.", 0.25,
+    "undying": _t("Undying", "The first time it falls it rises again with a quarter of its HP.", 0.25,
                   ("undying", "undead", "lich", "revenant", "phoenix", "skeleton", "zombie", "deathless")),
-    "stalker": _t("Stalker", "Attacks the hero with the least HP, whatever their row.", 0.08,
+    "stalker": _t("Stalker", "Attacks the hero with the least HP, whatever their row.", 0.02,
                   ("stalk", "hunt", "assassin", "predator", "ambush", "lurker", "panther")),
 }  # fmt: skip
 
@@ -140,9 +140,9 @@ def turn_start(eng: Any, battle: dict[str, Any], f: dict[str, Any], rng: random.
     if not tr:
         return
     if "armored" in tr:
-        f["guard"] += max(1, round(f["hit"] * 0.4))
+        f["guard"] += max(1, round(f["hit"] / 8))
     if "regenerating" in tr and f["hp"] < f["max_hp"] and not f["statuses"].get("burning"):
-        healed = min(max(1, f["max_hp"] // 20), f["max_hp"] - f["hp"])
+        healed = min(max(1, f["max_hp"] // 60), f["max_hp"] - f["hp"])
         f["hp"] += healed
         eng._log(battle, "heal", actor=f["name"], target=f["name"], amount=healed)
     if "shieldbearer" in tr:
@@ -153,7 +153,7 @@ def turn_start(eng: Any, battle: dict[str, Any], f: dict[str, Any], rng: random.
     if "summoner" in tr and battle["round"] % 3 == 0:
         spawns = [o for o in eng.foes(battle) if o.get("spawn_of") == f["id"]]
         if len(spawns) < 2 and len(eng.foes(battle)) < MAX_FOES:
-            spawn(eng, battle, f, f"{f['name']}'s spawn", f["max_hp"] // 5, f["hit"] // 2)
+            spawn(eng, battle, f, f"{f['name']}'s spawn", f["max_hp"] // 8, round(f["hit"] * 0.25))
 
 
 def spawn(eng: Any, battle: dict[str, Any], f: dict[str, Any], name: str, hp: int, hit: int) -> dict[str, Any]:
@@ -183,14 +183,14 @@ def attack_bonus(f: dict[str, Any]) -> None:
 def before_hit(src: dict[str, Any], tgt: dict[str, Any], amount: int) -> None:
     """A foe's blow about to land on a hero (Sundering knocks Guard away first)."""
     if "sundering" in (src.get("traits") or ()) and tgt["guard"]:
-        tgt["guard"] = max(0, tgt["guard"] - amount // 2)
+        tgt["guard"] = max(0, tgt["guard"] - amount // 4)
 
 
 def landed(eng: Any, battle: dict[str, Any], src: dict[str, Any], tgt: dict[str, Any], lost: int) -> None:
     """A foe's attack has hit a hero for ``lost`` HP."""
     tr = src.get("traits") or ()
     if "vampiric" in tr and lost > 0 and src["hp"] > 0:
-        healed = min(lost // 2, src["max_hp"] - src["hp"])
+        healed = min(lost // 5, src["max_hp"] - src["hp"])
         if healed:
             src["hp"] += healed
             eng._log(battle, "heal", actor=src["name"], target=src["name"], amount=healed)
@@ -208,7 +208,7 @@ def taken(eng: Any, battle: dict[str, Any], tgt: dict[str, Any], amount: int) ->
         return amount
     if "elusive" in (tgt.get("traits") or ()) and tgt.get("_evaded") != battle["round"]:
         tgt["_evaded"] = battle["round"]
-        amount = max(1, amount // 2)
+        amount = max(1, round(amount * 2 / 3))
     if any(has(o, "protector") for o in eng.foes(battle) if o is not tgt):
         amount = max(1, round(amount * 0.75))
     return amount
@@ -217,8 +217,10 @@ def taken(eng: Any, battle: dict[str, Any], tgt: dict[str, Any], amount: int) ->
 def struck(eng: Any, battle: dict[str, Any], src: dict[str, Any], tgt: dict[str, Any]) -> None:
     """A hero's attack has hit a foe (Thorns, Enrage)."""
     tr = tgt.get("traits") or ()
-    if "thorns" in tr and src["hp"] > 0 and battle["status"] == "active":
-        eng._lose(battle, src, max(1, round(tgt["hit"] * 0.25)), "thorns")
+    playing = (src.get("_playing") or {}).get("uid") or battle["round"]
+    if "thorns" in tr and src["hp"] > 0 and battle["status"] == "active" and tgt.get("_thorned") != f"{src['id']}:{playing}":
+        tgt["_thorned"] = f"{src['id']}:{playing}"  # once per card, however many times it hits
+        eng._lose(battle, src, max(1, round(tgt["hit"] / 12)), "thorns")
     if "enrage" in tr and 0 < tgt["hp"] <= tgt["max_hp"] // 2 and not tgt.get("_enraged"):
         tgt["_enraged"] = True
         tgt["statuses"]["might"] = tgt["statuses"].get("might", 0) + 3
@@ -230,7 +232,7 @@ def falling(eng: Any, battle: dict[str, Any], f: dict[str, Any]) -> bool:
     tr = f.get("traits") or ()
     if "undying" in tr and not f.get("_risen"):
         f["_risen"] = True
-        f["hp"] = max(1, f["max_hp"] // 3)
+        f["hp"] = max(1, f["max_hp"] // 4)
         f["statuses"] = {k: v for k, v in f["statuses"].items() if k == "might"}
         eng._log(battle, "trait", actor=f["name"], trait="undying")
         return True
@@ -247,7 +249,7 @@ def fell(eng: Any, battle: dict[str, Any], f: dict[str, Any]) -> None:
     if "splitting" in tr and not f.get("spawn_of"):
         for half in (1, 2):
             if len(eng.foes(battle)) < MAX_FOES:
-                spawn(eng, battle, f, f"{f['name']} (half {half})", f["max_hp"] // 4, round(f["hit"] * 0.6))
+                spawn(eng, battle, f, f"{f['name']} (half {half})", f["max_hp"] // 5, round(f["hit"] * 0.5))
     for o in eng.foes(battle):
         if has(o, "warlord") and o is not f:
             o["statuses"]["might"] = o["statuses"].get("might", 0) + 1

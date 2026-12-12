@@ -9,7 +9,7 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p
 from app.play.cards.recipes import dmg, draw, grd, heal, sts, wrd
 
-SHARE = {1: 0.8, 2: 0.65, 3: 0.55}  # what a rite finishing in n turns is worth, of its effects
+SHARE = {1: 0.7, 2: 0.55, 3: 0.45}  # what a rite finishing in n turns is worth, of its effects
 MAX_RITES = 4
 
 

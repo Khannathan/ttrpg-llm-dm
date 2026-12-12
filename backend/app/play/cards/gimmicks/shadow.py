@@ -1,5 +1,5 @@
 """Shadow: vanish to become Hidden. Foes pick someone else while anyone else stands, and a
-blow that does land on you is halved. Your next attack from Hidden deals double and
+blow that does land on you loses 30%. Your next attack from Hidden deals 60% more and
 breaks it; Hidden also ends as your next turn starts."""
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p, scaled
 from app.play.cards.recipes import dmg, draw, grd, sts
 
-AMBUSH = 2.0
-HIDDEN_TAKEN = 0.5
-VANISH_PRICE = 4.0  # at level 1: half a round's blows and a doubled next attack
+AMBUSH = 1.6
+HIDDEN_TAKEN = 0.7
+VANISH_PRICE = 4.0  # at level 1: half a round's blows and a stronger next attack
 
 
 def _vanish(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
@@ -63,7 +63,7 @@ class Shadow(gm.Gimmick):
     name = "Shadow"
     resource = "Hidden"
     blurb = ("Vanish to become Hidden: foes pick someone else while anyone else stands, and blows that land "
-             "on you are halved. Your next attack from Hidden deals double and breaks it.")  # fmt: skip
+             "on you lose 30%. Your next attack from Hidden deals 60% more and breaks it.")  # fmt: skip
     widget = "toggle"
     roles = ("skirmisher", "hybrid")
     lanes = {"ambush": "Big blows from Hidden", "vanish": "Hide again and again", "poison": "Poisoned blades"}
@@ -103,7 +103,7 @@ class Shadow(gm.Gimmick):
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
         on = bool(gm.state(h).get("hidden"))
         return {"kind": "toggle", "label": self.resource, "value": "Hidden" if on else "Seen", "options": ["Seen", "Hidden"],
-                "note": "Next attack deals double; blows on you are halved" if on else "Vanish to hide"}  # fmt: skip
+                "note": "Next attack deals 60% more; blows on you lose 30%" if on else "Vanish to hide"}  # fmt: skip
 
     def score(self, battle, h, card) -> float:  # noqa: ANN001
         hid = gm.state(h).get("hidden")

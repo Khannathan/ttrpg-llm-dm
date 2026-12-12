@@ -19,7 +19,7 @@ from app.play.cards.recipes import R, S, dmg, draw, grd, might, wrd
 
 MAX_TRIBUTE = 30
 PRICE = 0.8  # a point of Tribute earned, in damage points at level 1 (grows with level)
-SPEND_BONUS = 2.2  # a point spent buys this much more than it cost to earn
+SPEND_BONUS = 2.5  # a point spent buys this much more than it cost to earn
 FORGE_EVERY = 1  # Tribute spent in a fight per step of Regalia bonus
 FORGE_STEP = 1  # damage a step (grows with level)
 EMBER_EVERY = 8

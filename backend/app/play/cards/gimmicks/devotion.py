@@ -1,5 +1,5 @@
 """Devotion: cards that help your side (Ward, healing, anything aimed at allies) and
-Prayer cards build Devotion. At 10 you enter Radiance: your next 3 cards happen twice."""
+Prayer cards build Devotion. At 12 you enter Radiance: your next 3 cards happen twice."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from app.play.cards import gimmicks as gm
 from app.play.cards.gimmicks._common import maker, p
 from app.play.cards.recipes import S, dmg, draw, grd, heal, wrd
 
-FULL = 10
+FULL = 12
 RADIANT_CARDS = 3
 PRAYER_PRICE = 1.0
 HELPFUL = ("ward", "heal", "cleanse")
@@ -74,7 +74,7 @@ class Devotion(gm.Gimmick):
     name = "Devotion"
     resource = "Devotion"
     blurb = ("Every card that helps your side (Ward, healing, or aimed at an ally) adds 1 Devotion, "
-             "and Prayers add more. At 10 you enter Radiance: your next 3 cards happen twice.")  # fmt: skip
+             "and Prayers add more. At 12 you enter Radiance: your next 3 cards happen twice.")  # fmt: skip
     widget = "meter"
     roles = ("support", "caster", "hybrid")
     lanes = {"prayer": "Keep your friends standing", "radiance": "Reach Radiance fast", "martyr": "Bleed for your allies"}
@@ -122,7 +122,7 @@ class Devotion(gm.Gimmick):
         if s.get("radiant"):
             return {"kind": "meter", "label": self.resource, "value": FULL, "max": FULL,
                     "note": f"Radiance: your next {s['radiant']} card{'s' if int(s['radiant']) != 1 else ''} happen twice"}  # fmt: skip
-        return {"kind": "meter", "label": self.resource, "value": int(s.get("devotion", 0)), "max": FULL, "note": "Radiance at 10"}
+        return {"kind": "meter", "label": self.resource, "value": int(s.get("devotion", 0)), "max": FULL, "note": f"Radiance at {FULL}"}
 
     def score(self, battle, h, card) -> float:  # noqa: ANN001
         if gm.state(h).get("radiant"):
