@@ -8,6 +8,7 @@ import random
 from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
+from app.play import fog
 from app.play import naval
 from app.play import ships as ships_
 from app.play import reputation as rep_
@@ -36,7 +37,7 @@ def _plan(store: WorldStore, dest: list[int]):
     here = _core._party_hex(store)
     if not here:
         raise _core.PlayError("The party isn't on the map")
-    revealed = {tuple(h) for h in store.get_meta("revealed") or []}
+    revealed = {tuple(h) for h in fog.seen(store)}
     sailing = bool((_core.get_play(store) or {}).get("fleet"))
     if tuple(dest) not in revealed and not sailing:  # a ship may sail into unmapped waters
         raise _core.PlayError("You can only travel to places you've seen on the map")
@@ -161,9 +162,7 @@ async def travel(
         pace = mnt.speed([character, *_core._fellows(store, character)])
         days = mnt.travel_days(days, pace)
     size = store.get_meta("map_size")
-    store.set_meta(
-        "revealed", reveal_route(size, path, store.get_meta("revealed") or [])
-    )
+    fog.reveal(store, reveal_route(size, path, []))
     end = list(path[-1])
     store.set_meta("party", {"hex": end})
     from app.worldgen import continents as ct

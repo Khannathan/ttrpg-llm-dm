@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AddOnInfo, type RebuildOptions, type WorldSettings } from "../api";
+import { api, type AddOnInfo, type FogSharing, type RebuildOptions, type WorldSettings } from "../api";
 import { Chronicle, useJob } from "../components/Chronicle";
 import { KeepParts, keepAll, settled, type Choices as KeepChoices } from "../components/KeepParts";
 import { go } from "../router";
@@ -19,6 +19,7 @@ const DEFAULTS: WorldSettings = {
   notes: "",
   seed: null,
   world_pace: "normal",
+  fog_sharing: "party_guild",
   offscreen_fall: false,
   skills: "standard",
   skill_pace: 1,
@@ -389,6 +390,13 @@ export function CreateWorld({ rebuildFrom }: { rebuildFrom?: string } = {}) {
                     <option value="fast">A lot: wars, plagues and feuds come often</option>
                   </select>
                   <span className="hint">Each long rest, factions act, towns prosper or suffer, and news spreads.</span>
+                </div>
+                <div className="field">
+                  <label htmlFor="fog">Who shares the map a hero uncovers</label>
+                  <select id="fog" value={s.fog_sharing ?? "party_guild"} onChange={(e) => set("fog_sharing", e.target.value as FogSharing)}>
+                    <option value="party_guild">Their party and guild</option>
+                    <option value="everyone">Every hero in the world</option>
+                  </select>
                 </div>
                 <label className="check-row">
                   <input type="checkbox" checked={!!s.offscreen_fall} onChange={(e) => set("offscreen_fall", e.target.checked)} />

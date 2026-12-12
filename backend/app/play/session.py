@@ -53,6 +53,8 @@ from app.play.hubs.story import (  # noqa: F401
 )
 from app.play.hubs.fights import (  # noqa: F401
     CARD_MOVES,
+    raid_defend,
+    _town_here,
     FIND_PRICE_LIMIT,
     LOOT_GOLD,
     LOOT_WINDOW_S,

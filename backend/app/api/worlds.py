@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.play import lands
+from app.play import fog, lands, raids
 
 import time
 from typing import Any
@@ -146,7 +146,7 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
     size = store.get_meta("map_size")
     start = store.get_meta("start") or {}
     party = store.get_meta("party") or ({"hex": start["hex"]} if start.get("hex") else None)
-    revealed = store.get_meta("revealed")
+    revealed = fog.seen(store) or None
     if revealed is None and party and size:  # worlds made before fog of war existed
         revealed = reveal_around((size["cols"], size["rows"]), tuple(party["hex"]), REVEAL_RADIUS)
     return {
@@ -163,6 +163,7 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
             for g in grind_spots.visible(store, revealed or [])
         ],
         "bosses": [bosses.marker(b) for b in bosses.visible(store, revealed or [])],
+        "raids": raids.markers(store),
     }
 
 

@@ -524,6 +524,11 @@ def location_brief(store: WorldStore, hex_: list[int] | None) -> str:
     news = world_brief(store, settlement)
     if news:
         parts.append(news)
+    from app.play.chronicle import heard_near
+
+    heard = heard_near(store, hex_)
+    if heard:
+        parts.append(heard)
     if hex_:
         near = []
         for kind in ("settlement", "poi"):

@@ -90,3 +90,29 @@ def news(store: WorldStore, items: list[dict[str, Any]]) -> None:
     for it in items:
         store.log_event("news", {"kind": it.get("kind"), "about": it.get("about", [])}, scope="world",
                         text=str(it.get("text", "")), day=it.get("day"))
+
+
+HEARD_RADIUS = 8  # hexes: deeds this close are talked about
+HEARD_LINES = 3
+
+
+def heard_near(store: WorldStore, hex_: Any, limit: int = HEARD_LINES) -> str:
+    """For the DM: other heroes' deeds near the party, which local people talk about."""
+    from app.play import parties
+    from app.worldgen.hexmap import hex_distance
+
+    mine = set(parties.players(store, ADVENTURE.get())) if ADVENTURE.get() else set()
+    lines = []
+    for e in store.chronicle(limit=40):
+        if e["kind"] == "news" or (e.get("hero_id") or "") in mine or not e.get("text"):
+            continue
+        if hex_ and e.get("hex") and hex_distance(tuple(e["hex"]), tuple(hex_)) > HEARD_RADIUS:
+            continue
+        if hex_ and not e.get("hex"):
+            continue
+        lines.append(f"- Day {e.get('day', '?')}: {e['text']}")
+        if len(lines) >= limit:
+            break
+    if not lines:
+        return ""
+    return "HEARD AROUND HERE (other heroes' deeds; locals may mention them):\n" + "\n".join(lines)

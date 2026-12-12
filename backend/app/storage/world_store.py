@@ -242,6 +242,12 @@ class WorldStore:
 
     # ---- quests, standings and parties -------------------------------------------
 
+    def adventure_values(self, key: str) -> dict[str, Any]:
+        """Every adventure's value of one scoped key, by adventure."""
+        with self._conn() as db:
+            rows = db.execute("SELECT adventure, value FROM adventure_state WHERE key=?", (key,)).fetchall()
+        return {r["adventure"]: json.loads(r["value"]) for r in rows}
+
     def list_quests(self, adventure: str | None = None) -> list[dict[str, Any]]:
         """An adventure's quest log (this request's adventure by default), oldest first."""
         adventure = ADVENTURE.get() if adventure is None else adventure

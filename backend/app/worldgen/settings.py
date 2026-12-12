@@ -94,6 +94,10 @@ class WorldSettings(BaseModel):
     review_steps: bool = Field(
         False, description="Pause after each world-building step so the player can look it over, edit or redo it"
     )
+    fog_sharing: Literal["party_guild", "everyone"] = Field(
+        "party_guild",
+        description="Who shares the map a hero uncovers: their party and guild, or every hero in the world",
+    )
     offscreen_fall: bool = Field(
         False, description="Towns can be destroyed and named people can die while the player is away"
     )

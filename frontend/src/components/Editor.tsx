@@ -13,6 +13,7 @@ import {
   type Hex,
   type LinkIssue,
   type WorldMap,
+  type FogSharing,
   type WorldPace,
   type WorldSettings,
 } from "../api";
@@ -871,7 +872,7 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
     editor.history(worldId).then(setHistory).catch(() => undefined);
   }, [worldId]);
   useEffect(load, [load]);
-  const change = async (c: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) => {
+  const change = async (c: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number; fog_sharing?: FogSharing }) => {
     setError(null);
     try {
       setSettings(await editor.settings(worldId, c));
@@ -894,6 +895,13 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
                   {label}
                 </option>
               ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="fog-edit">Who shares the map a hero uncovers</label>
+            <select id="fog-edit" value={settings.fog_sharing ?? "party_guild"} onChange={(e) => change({ fog_sharing: e.target.value as FogSharing })}>
+              <option value="party_guild">Their party and guild</option>
+              <option value="everyone">Every hero in the world</option>
             </select>
           </div>
           <label className="check-row">

@@ -537,6 +537,18 @@ export function HexMap({ map, showAll, selected, onSelect, route, focus, others,
               </g>
             );
           })}
+          {(map.raids ?? []).map((r) => {
+            const [cx, cy] = hexCenter(...r.hex);
+            return (
+              <g key={`raid-${r.town_id}`} className="raid-mark">
+                <title>{`${r.by} will raid ${r.name} on day ${r.due}. Any hero there can stand against it.`}</title>
+                <polygon points={hexPoints(r.hex[0], r.hex[1], HEX_SIZE - 3)} fill="none" stroke="#c0504d" strokeWidth={2.5} strokeDasharray="5 3" />
+                <text x={cx + HEX_SIZE * 0.42} y={cy - HEX_SIZE * 0.42} textAnchor="middle" dominantBaseline="central" fontSize={HEX_SIZE * 0.5} fill="#e06a5f" fontWeight={700}>
+                  !
+                </text>
+              </g>
+            );
+          })}
           {selected && (
             <polygon points={hexPoints(selected[0], selected[1], HEX_SIZE - 1.5)} fill="none" stroke="#c9a646" strokeWidth={3} />
           )}

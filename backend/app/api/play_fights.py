@@ -41,6 +41,14 @@ async def boss_fight(world_id: str, request: Request) -> dict[str, Any]:
     return await _run(request, world_id, lambda: session.boss_fight(llm, dice, store), store, "Before the boss")
 
 
+@router.post("/raid/defend")
+async def raid_defend(world_id: str, request: Request) -> dict[str, Any]:
+    """Stand against the raid announced on the town the party is in."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.raid_defend(llm, dice, store), store, "Before the raid")
+
+
 @router.post("/mounts/mythic")
 async def mythic_fight(world_id: str, request: Request) -> dict[str, Any]:
     store = _ready(request, world_id)

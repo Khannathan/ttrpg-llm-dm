@@ -70,6 +70,7 @@ export interface WorldSettings {
   notes: string;
   seed: number | null;
   world_pace?: WorldPace;
+  fog_sharing?: FogSharing;
   offscreen_fall?: boolean;
   skills?: "standard" | "generated";
   skill_pace?: number;
@@ -153,6 +154,7 @@ export interface WorldMap {
   quests?: QuestMarker[];
   grind?: GrindMarker[];
   bosses?: BossMarker[];
+  raids?: RaidMarker[];
 }
 
 /** A great foe's lair on the map (one the party has seen): a region boss or a world boss. */
@@ -801,6 +803,7 @@ export interface FineTerms {
 }
 
 export type WorldPace = "still" | "slow" | "normal" | "fast";
+export type FogSharing = "party_guild" | "everyone";
 
 export interface NewsItem {
   day: number;
@@ -809,9 +812,28 @@ export interface NewsItem {
   about: string[];
 }
 
+export interface RaidMarker {
+  town_id: string;
+  name: string;
+  hex: [number, number];
+  due: number;
+  by: string;
+  here?: boolean;
+}
+
+export interface ChronicleEntry {
+  id: number;
+  kind: string;
+  text: string;
+  day: number | null;
+  hex: [number, number] | null;
+  hero_id: string | null;
+}
+
 export interface WorldOverview {
   day: number;
-  settings: { world_pace: WorldPace; offscreen_fall: boolean };
+  settings: { world_pace: WorldPace; offscreen_fall: boolean; fog_sharing?: FogSharing };
+  raids: RaidMarker[];
   news: NewsItem[];
   wars: { a: string; b: string; a_name: string; b_name: string; since: number }[];
   factions: { id: string; name: string; power: number }[];
@@ -1646,7 +1668,7 @@ export const editor = {
   links: (w: string) => call<LinkIssue[]>(`/api/worlds/${w}/editor/links`),
   fix: (w: string, issueId: string, choice: number) =>
     call<LinkIssue[]>(`/api/worlds/${w}/editor/links/fix`, { method: "POST", ...json({ issue_id: issueId, choice }) }),
-  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number }) =>
+  settings: (w: string, changes: { world_pace?: WorldPace; offscreen_fall?: boolean; skill_pace?: number; fog_sharing?: FogSharing }) =>
     call<WorldSettings>(`/api/worlds/${w}/settings`, { method: "PATCH", ...json(changes) }),
   exportUrl: (w: string) => `/api/worlds/${w}/export`,
   importWorld: (file: File) =>
@@ -1892,6 +1914,8 @@ export const api = {
     call<RelicsView>(`/api/worlds/${worldId}/play/relics/wear`, { method: "POST", body: JSON.stringify({ relic_id: relicId, on }) }),
   relicUse: (worldId: string, power: string, target = "") =>
     call<PlayState>(`/api/worlds/${worldId}/play/relics/use`, { method: "POST", body: JSON.stringify({ power, target }) }),
+  raidDefend: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/raid/defend`, { method: "POST" }),
+  chronicle: (worldId: string, limit = 30) => call<ChronicleEntry[]>(`/api/worlds/${worldId}/play/chronicle?limit=${limit}`),
   bossFight: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/boss/fight`, { method: "POST" }),
   grindWell: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/grind/well`, { method: "POST" }),
   shortRest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/short-rest`, { method: "POST" }),

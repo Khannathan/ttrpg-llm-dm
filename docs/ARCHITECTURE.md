@@ -378,7 +378,23 @@ text, hex, day)` records whose adventure and which hero it was about. Events of 
 boss slain, an artifact taken, a hero fallen for good, a level milestone (every 10), a
 village founded, a region taken, and every item of the living world's daily news, each one
 code-written line with its hex and game day. `store.chronicle()` and
-`GET play/chronicle?after=` read it, newest first.
+`GET play/chronicle?after=` read it, newest first. The News panel shows it, and the DM's
+context gets "HEARD AROUND HERE": up to three recent deeds by other heroes within 8 hexes
+(`chronicle.heard_near`), so locals talk about what friends have done.
+
+**Shared world, personal story.** Each adventure keeps its own quest log, standings and
+fog, but the map spreads (`app/play/fog.py`): what one hero uncovers is copied into the
+adventures of their guildmates (party members already share one adventure), and with the
+world setting `fog_sharing = "everyone"` it goes to a world-wide map (`fog_shared` meta)
+that every hero reads too; turning that on gathers what everyone has seen so far. Read the
+map with `fog.seen(store)` and reveal with `fog.reveal(store, hexes)`, never the raw
+`revealed` key. **Raids** (`app/play/raids.py`) come from the living world's daily turn:
+a town (most often one a hero stands in) is marked for a raid by a faction at war with its
+ruler or by the region's raiders, announced a game day (one real hour) ahead in the News,
+the chronicle and on the map. A hero in the town can `POST play/raid/defend` (a card fight
+with no DM call); winning ends the raid for everyone and brings gold, renown, the town's
+thanks and a chronicle line. A raid nobody meets lands: prosperity drops and the town
+lives through "the wake of a raid" for four days. Raids never raze a town.
 
 ## History
 

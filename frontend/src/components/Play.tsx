@@ -373,6 +373,7 @@ export function Play({ worldId }: { worldId: string }) {
               busy={!!busy}
               refresh={state.clock.day}
               onPassTime={(days) => run("Passing time…", () => api.passTime(worldId, days))}
+              onDefend={() => run("The raiders come…", () => api.raidDefend(worldId)).then((ok) => ok && setPanel("story"))}
               onClose={() => setPanel("story")}
             />
           </div>

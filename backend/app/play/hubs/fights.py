@@ -8,6 +8,8 @@ import random
 from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
+from app.play import fog
+from app.play import raids as raids_
 from app.play import loot as loot_
 from app.play import quests as qst
 from app.play import artifacts as arts
@@ -686,6 +688,12 @@ async def _end_combat(
             qst.finish(store, q["id"], character, _core._party(store, play), play["turn"])
     if fight.status == "victory" and addon_on(store, "artifacts_of_power"):
         _artifact_spoils(store, play, character, fight)
+    raid = (getattr(fight, "battle", None) or {}).get("raid")
+    if raid and fight.status == "victory":
+        town = store.get_entity(raid["town_id"])
+        line = raids_.repelled(store, town, character, play["turn"]) if town else ""
+        if line:
+            store.add_message("loot", line, {"raid": raid["town_id"], "repelled": True}, play["turn"])
     lair = _boss_of(fight)
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
@@ -703,7 +711,7 @@ async def _end_combat(
         )
     # Decided before the quest log moves on, so a fight that finished a quest gets the DM.
     # A grind spot's fights never call the DM; nor do a lair's.
-    stock = bool(spot) or bool(lair) or bool(guarded) or bool(mythic) or bool(boarded) or not nar.aftermath_needs_dm(
+    stock = bool(spot) or bool(lair) or bool(raid) or bool(guarded) or bool(mythic) or bool(boarded) or not nar.aftermath_needs_dm(
         fight, bool(play.get("permadeath")), qst.active(store), _core._party_hex(store)
     )
     if fight.status == "victory":
@@ -940,7 +948,7 @@ def grind_view(store: WorldStore) -> dict[str, Any]:
     spot = grd.spot_at(store, here)
     g = play.get("grind") or {}
     party = [character, *_core._fellows(store, character), *_core._party(store, play)]
-    seen = grd.visible(store, store.get_meta("revealed") or [])
+    seen = grd.visible(store, fog.seen(store))
     if here:
         seen.sort(key=lambda s: abs(s["hex"][0] - here[0]) + abs(s["hex"][1] - here[1]))
     run = None
@@ -1033,6 +1041,35 @@ async def boss_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str
         {"boss": boss["id"]},
         play["turn"],
     )
+    _open_fight(store, play, character, fight)
+    if fight.status != "active":
+        await _end_combat(llm, store, play, character, fight, dice)
+    return await _finish(llm, store, play, character)
+
+
+def _town_here(store: WorldStore) -> dict[str, Any] | None:
+    here = _core._party_hex(store)
+    return next((e for e in store.list_entities("settlement") if here and e["data"].get("hex") == list(here)), None)
+
+
+async def raid_defend(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """Stand against the raid announced on the town the party is in."""
+    play, character = _core._require(store)
+    if play["mode"] == "combat":
+        raise _core.PlayError(_core.fight_busy(play))
+    town = _town_here(store)
+    raid = raids_.at(store, town["id"]) if town else None
+    if not town or not raid:
+        raise _core.PlayError("No raid is coming to this place")
+    if int(character.get("hp", 0)) <= 0:
+        raise _core.PlayError("You're in no state to fight")
+    rng = getattr(dice, "rng", None) or random.Random()
+    fight = _new_card_fight(store, play, character, raids_.foes(store, town, raid, rng), dice,
+                            foe_level=int(character.get("level", 1)))  # fmt: skip
+    fight.battle["raid"] = {"town_id": town["id"], "name": town["name"]}
+    play["turn"] += 1
+    play["pending_check"] = None
+    store.add_message("combat", f"The raiders come at {town['name']}, and you stand in their way.", {"raid": town["id"]}, play["turn"])
     _open_fight(store, play, character, fight)
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
