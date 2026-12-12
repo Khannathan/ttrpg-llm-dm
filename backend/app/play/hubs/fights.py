@@ -9,6 +9,7 @@ from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.play import fog
+from app.play import track as trk
 from app.play import raids as raids_
 from app.play import loot as loot_
 from app.play import quests as qst
@@ -993,6 +994,7 @@ async def grind_fight(llm: LLMService, dice: Dice, store: WorldStore) -> dict[st
     if int(character.get("hp", 0)) <= 0:
         raise _core.PlayError("You're in no state to fight")
     g = _grind_state(play, spot["id"], spot["name"])
+    trk.break_streak(play)  # a grind fight ends a run of story scenes
     number = int(g["streak"]) + 1
     rng = getattr(dice, "rng", None) or random.Random()
     specs = grd.fight_specs(spot, number, rng)

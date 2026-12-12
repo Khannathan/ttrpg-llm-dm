@@ -17,6 +17,7 @@ from app.play import parties as pty
 from app.play import relics as rel
 from app.play import pets as pet_
 from app.play import board as brd
+from app.play import track as trk
 from app.play.cards import fight as cfight
 from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
 from app.play.cards import statuses as cst
@@ -145,7 +146,11 @@ def _apply_turn(
         data["check"] = play["pending_check"]
     store.add_message("dm", turn.narration, data, play["turn"])
     _meet(store, play, character, turn.new_people)
-    _core.discover(store, [], turn.narration, play["turn"])
+    found = _core.discover(store, [], turn.narration, play["turn"])
+    trk.add(store, character, "lore", len(found or []), play["turn"])
+    xp = trk.scene(play, character)
+    if xp:
+        store.add_message("quest", f"Story streak: {play['story_streak']} scenes in a row. +{xp} XP.", {"streak": play["story_streak"], "xp": xp}, play["turn"])
     play["suggestions"] = suggest(store, character, turn.suggestions)
     _fights._take_items(store, play, character, turn.items_found, "found")
     _react(store, play, getattr(turn, "companions", None))
@@ -228,7 +233,8 @@ def _meet(
     """People the DM named for the first time join the codex."""
     if people:
         where = (character.get("location") or {}).get("settlement_id")
-        qst.meet_people(store, people, where, play["turn"])
+        met = qst.meet_people(store, people, where, play["turn"])
+        trk.add(store, character, "people", len(met or []), play["turn"])
 
 
 def _quest_progress(

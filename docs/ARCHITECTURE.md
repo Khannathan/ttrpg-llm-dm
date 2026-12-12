@@ -544,6 +544,15 @@ writes each step's scene (`dm_scene`, game words when busy). Notice boards post 
 (`board._delve`); clearing that spot ticks the job off. Hooks: `story.play_challenge`
 calls `after_check`, `fights._end_combat` calls `after_fight`.
 
+## Story streaks and the chronicle (rework stage 13)
+
+`play/track.py`. Every DM scene (`story._apply_turn`) adds to `play.story_streak`; each 4th
+scene in a row pays 100 XP per 4 scenes (at most 400). A grind fight (`fights.grind_fight`)
+resets it. Each hero keeps `sheet.region_track`: codex entries found (1 point), people met
+(2) and delves cleared (5) in the region the party stands in. At 10/25/50/100 points the
+region pays 10 gold x level x milestone number and 20/40/60/100 renown there, plus a card
+offer at 50 and 100. Shown in the Renown panel (`renown_view` gives `chronicle`, `streak`).
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each

@@ -72,7 +72,8 @@ def test_a_quest_from_offer_to_reward(game):  # noqa: F811
     state = _act(client, wid)
     q = state["quests"][0]
     assert q["status"] == "completed" and all(s["done"] for s in q["objectives"])
-    assert state["character"]["xp"] == xp + 150 and state["character"]["gold"] == gold + 40
+    streak = sum(m["data"].get("xp", 0) for m in state["messages"] if m["data"].get("streak") and m["turn"] == state["play"]["turn"])
+    assert state["character"]["xp"] == xp + 150 + streak and state["character"]["gold"] == gold + 40
     standing = client.get(f"/api/worlds/{wid}/play/standing").json()
     assert any(s["name"] == "Old Maren" and s["affinity"] > 0 for s in standing)
 

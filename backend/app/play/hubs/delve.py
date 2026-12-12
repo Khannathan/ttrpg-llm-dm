@@ -12,6 +12,7 @@ from app.llm.client import LLMError
 from app.llm.structured import LLMService
 from app.play import challenge as chl
 from app.play import delves as dlv
+from app.play import track as trk
 from app.play import grind as grd
 from app.play import quests as qst
 from app.play.cards import rewards as crw
@@ -70,6 +71,7 @@ def finish(store: WorldStore, play: dict[str, Any], character: dict[str, Any]) -
     )
     store.log_event("delve", {"spot": d["spot"], "result": d["result"], "cleared": d["cleared"]})
     if d["result"] == "cleared":
+        trk.add(store, character, "delves", 1, play["turn"])
         quests = qst.all_quests(store)
         for q in quests:
             if q["status"] != "active":

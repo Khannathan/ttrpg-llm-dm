@@ -359,11 +359,24 @@ export interface Squire {
   can_promote: boolean;
   wage: number;
 }
+/** A region's chronicle track (app/play/track.py). */
+export interface ChronicleRegion {
+  region_id: string;
+  name: string;
+  lore: number;
+  people: number;
+  delves: number;
+  points: number;
+  next: number | null;
+}
+
 export interface RenownView {
   regions: RenownRegion[];
   daily_cap: number;
   max_rank: number;
   squire: Squire | null;
+  chronicle: ChronicleRegion[];
+  streak: number;
   town: string | null;
   hire_cost: number;
   wage: number;

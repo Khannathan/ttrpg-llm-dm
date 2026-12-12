@@ -104,6 +104,29 @@ export function RenownPanel({
             {!here && <p className="muted small">Favours are bought in the region they apply to.</p>}
           </section>
           <section>
+            <h3>Chronicle</h3>
+            <p className="muted">
+              Lore found (1), people met (2) and delves cleared (5) fill each region&apos;s chronicle. At 10, 25, 50
+              and 100 points it pays gold and renown there, and a card offer at the last two. Story scenes in a row:{" "}
+              {view.streak} (every 4th pays bonus XP; a grind fight starts the count again).
+            </p>
+            {view.chronicle.length ? (
+              <ul className="renown-list">
+                {view.chronicle.map((c) => (
+                  <li key={c.region_id}>
+                    <strong>{c.name}</strong>{" "}
+                    <span className="muted">
+                      · {c.points} points{c.next ? ` (next at ${c.next})` : " (complete)"} · {c.lore} lore, {c.people}{" "}
+                      people, {c.delves} delves
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">Nothing written yet.</p>
+            )}
+          </section>
+          <section>
             <h3>Squire</h3>
             {!sq ? (
               view.town ? (
