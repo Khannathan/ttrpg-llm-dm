@@ -30,7 +30,11 @@ def _stand_on(client, wid, pc, spot):
 def _sturdy(client, wid, pc):
     store = _store(client, wid)
     sheet = store.get_character(pc["id"])
-    sheet["hp"] = sheet["max_hp"] = 2000
+    # Enough that a level 1 hero survives any fight these tests start: a boss fight at a
+    # higher-level spot often runs to the 40-round stalemate and can cost ~750 HP, and a
+    # delve adds failed checks on top. With 2000 HP the dice now and then killed the hero
+    # (about 1 run in 60), which failed the boss and delve tests at random.
+    sheet["hp"] = sheet["max_hp"] = 50000
     keep = {k: v for k, v in sheet.items() if k not in ("id", "owner", "name", "created_at")}
     store.put_character(sheet["name"], keep, owner=sheet["owner"], character_id=sheet["id"])
 
