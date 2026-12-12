@@ -21,6 +21,7 @@ from app.play import parties as pty
 from app.play import narrate as nar
 from app.play import grind as grd
 from app.play import bosses
+from app.play import chronicle as chron
 from app.play import relics as rel
 from app.play import pets as pet_
 from app.play import mounts as mnt
@@ -333,6 +334,7 @@ def _artifact_spoils(store: WorldStore, play: dict[str, Any], character: dict[st
         found = arts.on_kill(store, lair, rng)
         if found:
             itm.add_item(character, found)
+            chron.artifact_claimed(store, character, found, lair["name"])
             store.add_message(
                 "loot",
                 f"{lair['name']} gives up its artifact: {found['name']}! Only one exists in the world.",
@@ -623,6 +625,7 @@ async def _end_combat(
         character["hp"] = 0
         character["dead"] = True
         play["over"] = True
+        chron.fallen(store, character, foes)
         result = f"Defeat. {character['name']} falls, and does not rise again."
         task = (
             f"The player character {character['name']} was killed by {foes}. This is the end of their story. "
@@ -686,6 +689,7 @@ async def _end_combat(
     lair = _boss_of(fight)
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
+        chron.boss_slain(store, lair, world_boss=bool(lair["world"]))
         ren.award(store, character, ren.WORLD_BOSS if lair["world"] else ren.LAIR, f"felled {lair['name']}", play["turn"])
         crw.offer(character, "world_boss" if lair["world"] else "region_boss")
         store.add_message("loot", f"Three cards are yours to choose from for felling {lair['name']}: see your deck screen.",

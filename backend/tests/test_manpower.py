@@ -89,8 +89,8 @@ def test_manpower_screen_recruit_assign_and_convince(game, monkeypatch):
     r = client.post(f"/api/worlds/{wid}/play/manpower/convince", json={"npc_id": npc["id"]})
     if npc["affinity"] < mp.CONVINCE_AT:
         assert r.status_code == 400
-    book = store.get_meta("reputation") or {}
-    store.set_meta("reputation", {**book, npc["id"]: {"affinity": 90, "notoriety": 0, "history": []}})
+    book = store.standings() or {}
+    store.save_standings({**book, npc["id"]: {"affinity": 90, "notoriety": 0, "history": []}})
     assert rep_.standing(store, npc["id"])["affinity"] == 90
     from app.api import play as play_api
 

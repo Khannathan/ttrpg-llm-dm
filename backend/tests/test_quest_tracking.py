@@ -102,7 +102,7 @@ def test_speaking_needs_the_person_to_be_here(game):  # noqa: F811
     q = {"id": "quest:t", "title": "T", "giver": "x", "giver_id": None, "summary": "", "size": "small",
          "reward": {"xp": 1, "gold": 1}, "status": "active", "marker": None,
          "objectives": [{"text": "Talk", "done": False, "kind": "speak", "target": away["name"], "target_id": away["id"]}]}  # fmt: skip
-    store.set_meta("quests", [q])
+    store.save_quests([q])
     hero = store.get_character(pc["id"])
     qst.track(store, "speak", hero, [], 1, text=f"Hello {away['name']}", here="somewhere-else")
     assert qst.all_quests(store)[0]["objectives"][0]["done"] is False
@@ -149,7 +149,7 @@ def test_a_delivery_needs_its_parcel(game, monkeypatch):  # noqa: F811
     to = store.get_entity(step["target_id"])
     q = {"id": "quest:d", "title": "D", "giver": giver["name"], "giver_id": giver["id"], "summary": "", "size": "small",
          "reward": {"xp": 1, "gold": 1}, "status": "active", "marker": None, "objectives": [dict(step)]}  # fmt: skip
-    store.set_meta("quests", [q])
+    store.save_quests([q])
     hero = store.get_character(pc["id"])
     qst.track(store, "speak", hero, [], 1, text=f"For {to['name']}", here=to["data"]["settlement_id"])
     assert qst.all_quests(store)[0]["status"] == "active"  # no parcel in the pack

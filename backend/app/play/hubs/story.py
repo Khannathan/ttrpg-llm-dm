@@ -59,7 +59,7 @@ async def start(
         _core._save_character(store, character)
     store.clear_messages()
     store.set_meta("summary", None)
-    store.set_meta("quests", [])
+    store.save_quests([])
     start_meta = store.get_meta("start") or {}
     if start_meta.get("hex"):
         store.set_meta("party", {"hex": start_meta["hex"]})

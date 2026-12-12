@@ -452,6 +452,14 @@ def chat(world_id: str, body: ChatRequest, request: Request) -> dict[str, Any]:
     return {"message": message}
 
 
+@router.get("/chronicle")
+def chronicle(world_id: str, request: Request, after: int = 0, limit: int = 30) -> list[dict[str, Any]]:
+    """What the whole world has heard of: deeds and news, newest first."""
+    from app.play import chronicle as chron
+
+    return chron.recent(_ready(request, world_id), limit=max(1, min(100, limit)), after_id=after)
+
+
 @router.get("/others")
 def others(world_id: str, request: Request) -> list[dict[str, Any]]:
     """Every hero out in the world, where they stand, for the map."""

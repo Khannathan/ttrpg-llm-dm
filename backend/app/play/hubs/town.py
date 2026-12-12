@@ -441,10 +441,10 @@ def recruit(store: WorldStore) -> dict[str, Any]:
     play["candidate_id"] = None
     party = pty.party_of(store, character["id"])
     if party and character["id"] != party["id"]:  # they leave with whoever recruited them
-        parties = dict(store.get_world_meta(pty.PARTIES) or {})
+        parties = store.list_parties()
         brought = parties[party["id"]].setdefault("brought", {})
         brought[character["id"]] = [*brought.get(character["id"], []), cid]
-        store.set_world_meta(pty.PARTIES, parties)
+        store.save_parties(parties)
     play["turn"] += 1
     store.add_message(
         "companion_joined",

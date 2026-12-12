@@ -9,6 +9,7 @@ import time
 from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
+from app.play import chronicle as chron
 from app.play import clock as clk
 from app.play import loot as loot_
 from app.play import quests as qst
@@ -214,6 +215,7 @@ def level_up(
     _core._save_character(store, character)
     store.set_meta("play", play)
     store.log_event("level_up", {"id": character["id"], "level": gained["level"]})
+    chron.level_reached(store, character, int(gained["level"]))
     return _core.view(store)
 
 

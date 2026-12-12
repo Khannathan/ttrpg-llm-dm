@@ -452,6 +452,9 @@ def tick(
         store.set_meta("news", (store.get_meta("news") or [])[-NEWS_KEPT:] + t.items)
         _to_codex(store, t.items)
         store.log_event("world_tick", {"days": days, "news": len(t.items)})
+        from app.play import chronicle as chron
+
+        chron.news(store, t.items)
     return t.items
 
 

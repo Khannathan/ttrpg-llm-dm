@@ -189,7 +189,7 @@ def take(store: WorldStore, town: dict[str, Any], day: int, job_id: str, charact
         "updated": time.time(),
     }
     quests.append(quest)
-    store.set_meta("quests", quests)
+    store.save_quests(quests)
     if job.get("parcel"):
         itm.add_item(character, itm.make_item("trinket", job["parcel"], description=job["summary"], source=job["giver"]))
     store.add_message("quest", f"You take a job from the notice board: {job['title']}.", {"event": "accepted", "quest": quest}, turn)

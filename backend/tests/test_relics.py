@@ -42,7 +42,7 @@ def test_following_a_legend_and_beating_the_guardian_gives_the_relic(game):
     res = client.post(f"/api/worlds/{wid}/play/relics/seek", json={"relic_id": r["id"]})
     assert res.status_code == 200, res.text
     assert client.post(f"/api/worlds/{wid}/play/relics/seek", json={"relic_id": r["id"]}).status_code == 400
-    q = next(q for q in store.get_meta("quests") if q.get("relic") == r["id"])
+    q = next(q for q in store.list_quests() if q.get("relic") == r["id"])
     assert q["objectives"][-1]["kind"] == "guardian"
     # Walk the legend's steps (the game ticks "go" steps on arrival).
     from app.play import quests as qst

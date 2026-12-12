@@ -364,12 +364,21 @@ Routes (host only): `GET /api/worlds/{id}/backups`, `POST .../backups/{id}/resto
 
 ## Storage
 
-`data/worlds/<world-id>/world.db` holds `meta`, `entities` (JSON per entity, with an empty
-`image_path` column ready for image generation), `hexes`, `roads`, `lore` (with `source`:
-generated / player / expanded, and `discovered`), `lore_revisions`, `characters`, the play
-`messages`, and an append-only `events` log that
-later stages use for turns, saves and rewind. Each world gets its own folder so save slots
-and generated images can live beside the db.
+`data/worlds/<world-id>/world.db` holds `meta` (the world's own key/value JSON), `entities`
+(JSON per entity, with an empty `image_path` column ready for image generation), `hexes`,
+`roads`, `lore` (with `source`: generated / player / expanded, and `discovered`),
+`lore_revisions`, `characters`, the play `messages`, and per adventure
+`adventure_state` (play state, party position, fog, journal), `quests` (one row per quest)
+and `standings` (one row per person, faction or town met); `parties` (one row per party);
+and the `events` log. Backups live in the world's `saves/` folder beside the db.
+
+**The event log** is the spine of what happened. `store.log_event(kind, payload, *, scope,
+text, hex, day)` records whose adventure and which hero it was about. Events of scope
+"world" are the **chronicle** (`app/play/chronicle.py`): a quest finished, a boss or world
+boss slain, an artifact taken, a hero fallen for good, a level milestone (every 10), a
+village founded, a region taken, and every item of the living world's daily news, each one
+code-written line with its hex and game day. `store.chronicle()` and
+`GET play/chronicle?after=` read it, newest first.
 
 ## History
 
@@ -402,16 +411,16 @@ details; this document describes the game as it is.
 ## One adventure per hero
 
 A world is shared; each hero's adventure is their own (`app/play/adventures.py`).
-`world_store.ADVENTURE` is a context variable holding the hero being played. While it is
-set, the meta keys in `SCOPED_META` (`play`, `party`, `summary`, `quests`, `reputation`,
-`revealed`) read and write `key@<hero id>`, and the message log is filtered by its
-`adventure` column; `party` and `revealed` fall back to the world's own copy (the start
-hex and its fog) for a hero who hasn't moved yet. Everything else (clock, news, shops,
-entities, codex) stays the world's. The access middleware sets `ADVENTURE` from the
-account's active hero (`active_heroes` meta) on every world request, so the play code is
-unchanged. `POST play/start` and `POST play/switch` change the active hero; background jobs
-clear it. Worlds from before this had one unscoped adventure: `split_legacy` gives it to its
-hero the first time the world is opened, and resets the world's start.
+`world_store.ADVENTURE` is a context variable holding the adventure being played (its
+hero's id, or the party leader's). While it is set, the keys in `SCOPED_META` (`play`,
+`party`, `summary`, `revealed`) read and write that adventure's row in `adventure_state`,
+`store.list_quests()` / `save_quests()` and `standings()` / `save_standings()` use its rows,
+and the message log is filtered by its `adventure` column; `party` and `revealed` fall
+back to the world's own copy (the start hex and its fog) for a hero who hasn't moved yet.
+Everything else (clock, news, shops, entities, codex, the chronicle) is the world's. The
+access middleware sets `ADVENTURE` from the account's active hero (`active_heroes` meta)
+on every world request. `POST play/start` and `POST play/switch` change the active hero;
+background jobs clear it.
 
 ## The world clock
 

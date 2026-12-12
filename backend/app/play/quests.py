@@ -42,11 +42,11 @@ def reward(size: str, level: int) -> dict[str, int]:
 
 
 def all_quests(store: WorldStore) -> list[dict[str, Any]]:
-    return list(store.get_meta("quests") or [])
+    return store.list_quests()
 
 
 def _save(store: WorldStore, quests: list[dict[str, Any]]) -> None:
-    store.set_meta("quests", quests)
+    store.save_quests(quests)
 
 
 def active(store: WorldStore) -> list[dict[str, Any]]:
@@ -339,6 +339,9 @@ def _complete(
     from app.play.cards import rewards as crw
 
     crw.offer(character, "quest")  # a 1-of-3 card reward
+    from app.play import chronicle as chron
+
+    chron.quest_done(store, q)
     gift += " Three cards wait on your deck screen: keep one."
     store.add_message(
         "quest",

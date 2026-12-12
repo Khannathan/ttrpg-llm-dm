@@ -75,7 +75,7 @@ def _initial(store: WorldStore, entity: dict[str, Any]) -> int:
 
 
 def _book(store: WorldStore) -> dict[str, Any]:
-    return store.get_meta("reputation") or {}
+    return store.standings()
 
 
 def standing(
@@ -151,7 +151,7 @@ def apply_changes(
                 _bump(
                     store, book, rid, ch.change * STEP * RIPPLE, f"word of {note}", day
                 )
-    store.set_meta("reputation", book)
+    store.save_standings(book)
     return out
 
 
@@ -324,7 +324,7 @@ def pay_fine(store: WorldStore, entity_id: str, level: int, day: int) -> dict[st
     book = _book(store)
     _bump(store, book, entity_id, terms["after"] - standing(store, entity_id, book)["affinity"], "paid a fine", day)
     book[entity_id]["fined_day"] = day
-    store.set_meta("reputation", book)
+    store.save_standings(book)
     return terms
 
 
