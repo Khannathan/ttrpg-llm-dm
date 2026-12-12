@@ -12,7 +12,7 @@ Small local models drift from the format now and then. Every structured request:
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 
 import asyncio
@@ -23,13 +23,14 @@ import logging
 import re
 import time
 from pathlib import Path
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
 from app.config import LLMSettings, ModelProfile, data_dir
 from app.llm.client import ChatReply, LLMError, LMStudioClient, ReasoningUnsupported
+from app.llm.activity import TRACKER
 from app.llm.gate import BUDGET, LIVE, GpuGate
 from app.llm.models import ModelManager
 
@@ -563,6 +564,16 @@ class LMStudioService:
         """The queue a role's requests wait in: one shared queue, or one per machine."""
         return self._gates.get(role, self._gpu)
 
+    @asynccontextmanager
+    async def _use(self, role: Role, model: str, shape: str | None = None, what: str | None = None) -> AsyncIterator[None]:
+        """Wait for the role's model, noted for the World builder panel (llm/activity.py)."""
+        with TRACKER.request(role, model, job_of(role), shape) as act:
+            if what:
+                act.what = what
+            async with self.gate(role).use(model):
+                act.start()
+                yield
+
     def crowded(self, role: Role, limit: int = 2) -> bool:
         """Are ``limit`` or more live requests already waiting for this role's model? Then
         a call that only adds colour (a scene, a round's summary) is better left to code."""
@@ -670,7 +681,8 @@ class LMStudioService:
         if self.gate(role).locked():
             return "busy"
         profile = self.profile(role)
-        async with self.gate(role).use(profile.model):
+        what = f"Loading the {'world' if role == 'worldgen' else 'DM'} model"
+        async with self._use(role, profile.model, what=what):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
             if not self.models.manage or self.models._supported is False:
@@ -691,7 +703,7 @@ class LMStudioService:
         temperature: float | None = None,
     ) -> str:
         profile = self.profile(role)
-        async with self.gate(role).use(profile.model):
+        async with self._use(role, profile.model):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
             reply = await self._chat(
@@ -787,7 +799,7 @@ class LMStudioService:
         problems: list[str] = []
         answers: list[str] = []  # every non-empty reply, for the last-resort pruning
         think: str | None = None  # "off" once thinking has eaten a whole reply
-        async with self.gate(role).use(profile.model):
+        async with self._use(role, profile.model, schema.__name__):
             async with self._loading:
                 model_id = await self.models.ensure_loaded(profile)
             for attempt in range(1, self.settings.max_retries + 1):

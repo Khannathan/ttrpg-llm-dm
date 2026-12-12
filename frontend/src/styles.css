@@ -4287,3 +4287,48 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   gap: 0.35rem;
   padding: 0.5rem 0 0;
 }
+
+/* World builder panel (components/Builder.tsx) */
+.builder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.builder-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--line);
+  background: var(--panel);
+  margin-bottom: 0.3rem;
+}
+.builder-list > li.running,
+.builder-list > li.building {
+  border-left-color: var(--brass);
+}
+.builder-list > li.failed {
+  border-left-color: var(--seal);
+}
+.builder-list.recent > li {
+  background: transparent;
+}
+.builder-what {
+  flex: 1 1 16rem;
+}
+.builder-continent progress {
+  flex: 1 0 100%;
+  height: 0.4rem;
+  accent-color: var(--brass);
+}
+.builder-steps {
+  margin: 0;
+  padding-left: 1.4rem;
+}
+.builder-steps li.pending {
+  color: var(--ink-dim);
+}
+.builder-steps li.running {
+  color: var(--brass);
+}

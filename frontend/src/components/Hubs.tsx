@@ -24,7 +24,8 @@ export type Panel =
   | "building"
   | "guild"
   | "ships"
-  | "artifacts";
+  | "artifacts"
+  | "builder";
 
 export type HubId = "adventure" | "hero" | "fights" | "skills" | "town" | "holdings" | "world";
 
@@ -51,6 +52,7 @@ export const PANEL_LABEL: Record<Panel, string> = {
   guild: "Guild",
   ships: "Ships",
   artifacts: "Artifacts of Power",
+  builder: "World builder",
 };
 
 export interface Hub {
@@ -139,7 +141,7 @@ export function hubsFor(state: PlayState, worldId: string, roomForCompanion: boo
       id: "world",
       label: "World",
       locked: null,
-      panels: over ? [] : [p("ships")],
+      panels: [...(over ? [] : [p("ships")]), p("builder")],
       links: [
         { href: `#/world/${worldId}/map`, label: "Map and travel" },
         { href: `#/world/${worldId}/codex`, label: "Codex" },

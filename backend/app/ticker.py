@@ -19,6 +19,7 @@ import random
 import time
 from typing import Any
 
+from app.llm.activity import in_world
 from app.play import clock
 
 log = logging.getLogger(__name__)
@@ -106,6 +107,10 @@ class Ticker:
             self.run(world_id, step, now)
 
     def run(self, world_id: str, real_seconds: float, now: float | None = None) -> int:
+        with in_world(world_id):
+            return self._run(world_id, real_seconds, now)
+
+    def _run(self, world_id: str, real_seconds: float, now: float | None = None) -> int:
         now = now or time.time()
         store = self.app.worlds.open(world_id)
         if store.get_world_meta("status") != "ready":

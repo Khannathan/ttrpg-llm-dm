@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from app.llm import activity
 from app.play import adventures
 
 COOKIE = "ttrpg_session"
@@ -178,6 +179,7 @@ async def middleware(request: Request, call_next):
     app.accounts.touch(account["id"])
     if world_id and app.worlds.exists(world_id):
         app.visits[world_id] = time.time()
+        activity.WORLD.set(world_id)  # its model calls show in this world's World builder panel
         # Everything this request does to the world happens in this player's own adventure.
         store = app.worlds.open(world_id)
         hero = adventures.enter(store, account["id"], app.accounts.host()["id"])

@@ -28,5 +28,6 @@ describe("hubsFor", () => {
     expect(hubOf(hs, "grind")).toBe("fights");
     expect(hubOf(hs, "renown")).toBe("town");
     expect(hubOf(hs, "ships")).toBe("world");
+    expect(hubOf(hs, "builder")).toBe("world");
   });
 });
