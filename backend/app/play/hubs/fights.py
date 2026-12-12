@@ -79,6 +79,12 @@ def _new_card_fight(
     heroes = [cdecks.fighter(_core._combat_sheet(store, character), "pc", "player")]
     heroes += [cdecks.fighter(_core._combat_sheet(store, s), f"pc{i + 2}", "player") for i, s in enumerate(fellows)]
     heroes += [cdecks.fighter(_core._combat_sheet(store, s), f"ally{i + 1}", "ai") for i, s in enumerate(companions)]
+    if companions:  # companions who like the hero lend a bond card (rework stage 14)
+        from app.play.cards import bonds
+        from app.play.cards import engine as _eng
+
+        lent = bonds.cards([_core._combat_sheet(store, c) for c in companions], int(character.get("level", 1)))
+        heroes[0]["deck"] += _eng._unique(lent)
     helpers = []
     for n, sheet in enumerate((character, *fellows)):  # each hero's active pet comes along
         mine = pet_.active(sheet)
@@ -572,6 +578,17 @@ async def _end_combat(
             ally["hp"] = max(1, ally["hp"])
             _hero._companion_levels(store, play, ally)
             _core._save_character(store, ally)
+        big = [c for c in fight.combatants if c.side == "enemy" and c.threat in ("elite", "boss")]
+        if big:
+            from app.play.hubs import companions as _cmp
+
+            _cmp.deed(store, play, "boss", f"{big[0].name} is felled")
+            _cmp.chatter(store, play, "boss", foe=big[0].name, hero=character["name"].split()[0])
+        else:
+            from app.play.hubs import companions as _cmp
+
+            hurt = character["hp"] * 10 < character["max_hp"] * 3
+            _cmp.chatter(store, play, "hurt" if hurt else "win", hero=character["name"].split()[0])
         for fellow in _core._fellows(store, character):  # every hero in the party earns it
             fellow["xp"] = int(fellow.get("xp", 0)) + rel.boosted(fellow, "xp", xp)
             fellow["hp"] = max(1, fellow["hp"])

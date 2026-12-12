@@ -8,7 +8,6 @@ import asyncio
 from typing import Any
 from app.llm.structured import LLMService
 from app.play import clock as clk
-from app.play import companion as comp
 from app.play import quests as qst
 from app.play import renown as ren
 from app.play import reputation as rep_
@@ -148,6 +147,10 @@ def _apply_turn(
     _meet(store, play, character, turn.new_people)
     found = _core.discover(store, [], turn.narration, play["turn"])
     trk.add(store, character, "lore", len(found or []), play["turn"])
+    if found:
+        from app.play.hubs import companions as _cmp
+
+        _cmp.deed(store, play, "lore", f"you learn of {found[0]}")
     xp = trk.scene(play, character)
     if xp:
         store.add_message("quest", f"Story streak: {play['story_streak']} scenes in a row. +{xp} XP.", {"streak": play["story_streak"], "xp": xp}, play["turn"])
@@ -290,7 +293,7 @@ def _reputation(
     warmer view is a good deed: a little renown in the region (``play.renown``)."""
     if not changes:
         return
-    good = 0
+    good = bad = 0
     day = int((store.get_meta("clock") or {}).get("day", 1))
     for moved in rep_.apply_changes(store, changes, day):
         if not moved["change"]:
@@ -304,13 +307,20 @@ def _reputation(
         store.add_message("reputation", text, moved, play["turn"])
         store.log_event("reputation", moved)
         good += warmer
+        bad = bad + (not warmer)
+    from app.play.hubs import companions as _cmp
+
+    if good:
+        _cmp.deed(store, play, "kindness", "a good word earned")
+    if bad:
+        _cmp.deed(store, play, "cruelty", "someone thinks less of you")
     if good and character is not None and ren.award(store, character, ren.GOOD_WORD * good, "good word spreads", play["turn"]):
         _core._save_character(store, character)
 
 
 def _react(store: WorldStore, play: dict[str, Any], reactions: Any) -> None:
-    """Companions speak and their approval moves; they may warn the player, leave, or fall out
-    with each other."""
+    """Companions speak in the DM's scene. Their approval moves only by deeds the game
+    records (``play/approval.py``, ``hubs/companions.deed``), not by the DM's numbers."""
     party = _core._party(store, play)
     if not reactions or not party:
         return
@@ -325,69 +335,10 @@ def _react(store: WorldStore, play: dict[str, Any], reactions: Any) -> None:
             free = next((c["id"] for c in party if c["id"] not in paired), None)
             if free:
                 paired[free] = r
-    gone: set[str] = set()
     for c in party:
         reaction = paired.get(c["id"])
-        if reaction is None:
-            continue
-        if reaction.says.strip():
-            store.add_message(
-                "companion",
-                reaction.says.strip(),
-                {"name": c["name"], "id": c["id"]},
-                play["turn"],
-            )
-        change = comp.apply_reaction(c, reaction)
-        if change["delta"]:
-            store.log_event(
-                "approval",
-                {"companion": c["id"], "delta": change["delta"], "approval": c["companion"]["approval"]},
-            )
-        if change["leave"]:
-            gone.add(c["id"])
-            store.add_message(
-                "companion_left",
-                f"{c['name']} has had enough and leaves the party.",
-                {"id": c["id"]},
-                play["turn"],
-            )
-        elif change["warn"]:
-            store.add_message(
-                "companion_warn",
-                f"{c['name']} is unhappy with how things are going. Keep crossing them and they'll leave.",
-                {"id": c["id"]},
-                play["turn"],
-            )
-        other = next((o for o in party if o["id"] != c["id"]), None)
-        if other and reaction.toward_other and other["id"] not in gone and c["id"] not in gone:
-            fell = comp.apply_bond(c, other, reaction.toward_other)
-            if fell["split"]:
-                # The one who likes the player less is the one who goes.
-                leaver = min((c, other), key=lambda x: x["companion"]["approval"])
-                leaver["companion"]["status"] = "left"
-                gone.add(leaver["id"])
-                store.add_message(
-                    "companion_left",
-                    f"{leaver['name']} won't travel another day beside "
-                    f"{(other if leaver is c else c)['name']}, and leaves the party.",
-                    {"id": leaver["id"]},
-                    play["turn"],
-                )
-            elif fell["clash"]:
-                store.add_message(
-                    "companion_warn",
-                    f"{c['name']} and {other['name']} are at each other's throats. {c['name']} wants you to choose: "
-                    f"part ways with {other['name']}, or expect one of them to walk.",
-                    {"id": c["id"], "other": other["id"]},
-                    play["turn"],
-                )
-    for c in party:
-        if c["id"] in gone:
-            c["companion"]["status"] = "left"
-            qst.drop_personal(store, c["id"], play["turn"])
-        _core._save_character(store, c)
-    if gone:
-        play["companions"] = [x for x in play.get("companions", []) if x not in gone]
+        if reaction is not None and reaction.says.strip():
+            store.add_message("companion", reaction.says.strip(), {"name": c["name"], "id": c["id"]}, play["turn"])
 
 
 # Journal notes being written right now, one per adventure, so a quick second turn doesn't

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, listen, type PlayMessage, type PlayState, type Quest } from "../api";
 import { Paragraphs } from "../md";
-import { CompanionCard, Recruit } from "./Companion";
+import { Benched, CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
 import { LevelUpView } from "./LevelUp";
 import { SubclassView } from "./Subclass";
@@ -665,6 +665,7 @@ export function Play({ worldId }: { worldId: string }) {
             onState={setState}
           />
         ))}
+        <Benched worldId={worldId} list={state.benched ?? []} disabled={!!state.combat || !!busy} onState={setState} />
       </aside>
     </div>
   );

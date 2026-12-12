@@ -332,6 +332,10 @@ async def _arrive(
         {"path": [list(p) for p in path], "days": days, "encounter": bool(encounter)},
         play["turn"],
     )
+    if settlement and not encounter:
+        from app.play.hubs import companions as _cmp
+
+        _cmp.chatter(store, play, "arrive", place=settlement["name"], hero=character["name"].split()[0])
     store.log_event(
         "travel",
         {

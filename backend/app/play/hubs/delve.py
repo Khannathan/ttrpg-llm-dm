@@ -71,7 +71,11 @@ def finish(store: WorldStore, play: dict[str, Any], character: dict[str, Any]) -
     )
     store.log_event("delve", {"spot": d["spot"], "result": d["result"], "cleared": d["cleared"]})
     if d["result"] == "cleared":
+        from app.play.hubs import companions as _cmp
+
         trk.add(store, character, "delves", 1, play["turn"])
+        _cmp.deed(store, play, "delve", f"{d['name']} is cleared")
+        _cmp.chatter(store, play, "delve", place=d["name"], hero=character["name"].split()[0])
         quests = qst.all_quests(store)
         for q in quests:
             if q["status"] != "active":
@@ -135,6 +139,10 @@ async def delve_action(llm: LLMService, dice: Dice, store: WorldStore, action: s
             raise _core.PlayError(str(e)) from e
         play["turn"] += 1
         store.add_message("player", picked + ".", {"delve": d["spot"]}, play["turn"])
+        from app.play.hubs import companions as _cmp
+
+        bold = int(option or 0) == 0
+        _cmp.deed(store, play, "bold" if bold else "careful", "you take the bold way" if bold else "you take the careful way")
         nxt = dlv.current(d)
         if nxt:
             await _scene(llm, store, play, character, d, nxt)

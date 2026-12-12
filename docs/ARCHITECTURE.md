@@ -553,6 +553,23 @@ resets it. Each hero keeps `sheet.region_track`: codex entries found (1 point), 
 region pays 10 gold x level x milestone number and 20/40/60/100 renown there, plus a card
 offer at 50 and 100. Shown in the Renown panel (`renown_view` gives `chronicle`, `streak`).
 
+## Companions on cards (rework stage 14)
+
+`play/approval.py`, `play/banter.py`, `play/cards/bonds.py`, `play/hubs/companions.py`.
+A companion's likes and dislikes (free text) are read once into deed kinds (`companion.deeds`:
+quest, boss, delve, bold, careful, kindness, cruelty, lore, wealth; alignment when no word
+matches). Approval moves only when the game records a deed (`companions.deed`): quests
+finished (`quests._complete`), elites and bosses felled (`fights._end_combat`), delves cleared
+and the bold or careful way chosen (`hubs/delve`), good and bad words (`story._reputation`),
+lore found, an evening at camp. At most 15 up and 15 down a day. Weighty deeds (3+) pull two
+companions together or apart (`companion.apply_bond`). The DM still voices them (`_react`),
+but its approval numbers are ignored. Friendly (20+) companions lend the hero an uncommon bond
+card each fight, devoted (60+) a rare one, by their role. Everyday lines after fights, on
+arrival, on a level gained and after a delve come from the `banter` bank by mood. Companions
+can be left at camp (`POST play/companion/bench {companion_id, on}`; at camp today or in a
+settlement): status `benched`, out of fights and rations. When a camp scene reveals a
+companion's goal, `goal_chain` makes each step a delve at a grind spot near the hero's level.
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each

@@ -171,6 +171,18 @@ def part(world_id: str, body: PartRequest, request: Request) -> dict[str, Any]:
     return _sync(lambda: session.part_ways(store, body.companion_id))
 
 
+class BenchBody(BaseModel):
+    companion_id: str
+    on: bool = True
+
+
+@router.post("/companion/bench")
+def bench(world_id: str, body: BenchBody, request: Request) -> dict[str, Any]:
+    """Leave a companion at camp, or call them back (rework stage 14)."""
+    store = _ready(request, world_id)
+    return _sync(lambda: session.bench(store, body.companion_id, body.on))
+
+
 @router.get("/standing")
 def standing(world_id: str, request: Request) -> list[dict[str, Any]]:
     store = _ready(request, world_id)

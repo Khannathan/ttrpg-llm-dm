@@ -887,7 +887,7 @@ export interface Wanted {
 }
 
 export interface CompanionInfo {
-  status: "candidate" | "active" | "left" | "parted";
+  status: "candidate" | "active" | "benched" | "left" | "parted";
   voice: string;
   goal: string;
   likes: string[];
@@ -950,6 +950,9 @@ export interface Character {
   location: { settlement_id: string | null; hex: [number, number] | null };
   inventory: Item[];
   companion?: CompanionInfo;
+  /** In play only: deed kinds the companion likes/dislikes, and the bond card they lend. */
+  deeds?: { likes: string[]; dislikes: string[] };
+  bond_card?: "uncommon" | "rare" | null;
   dead?: boolean;
   leveling?: Leveling;
   powers?: Power[];
@@ -1130,7 +1133,7 @@ export interface PartyRoster {
   gathering?: Gathering | null;
 }
 
-export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic" | "pet" | "mount";
+export type MessageKind = "dm" | "player" | "roll" | "combat" | "travel" | "rest" | "discovery" | "loot" | "trade" | "companion" | "companion_joined" | "companion_left" | "companion_warn" | "companion_mood" | "reputation" | "level" | "power" | "quest" | "camp" | "news" | "party" | "chat" | "skill" | "relic" | "pet" | "mount";
 
 export interface PlayMessage {
   id: number;
@@ -1350,6 +1353,7 @@ export interface PlayState {
   character: (Character & { class_role?: string }) | null;
   combat: CardFightState | null;
   companions: Character[];
+  benched?: Character[];
   candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: WorldClock;
@@ -1949,6 +1953,11 @@ export const api = {
   shopSpecials: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop/specials`, { method: "POST" }),
   findCompanion: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/companion/find`, { method: "POST" }),
   recruit: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/companion/recruit`, { method: "POST" }),
+  bench: (worldId: string, companionId: string, on: boolean) =>
+    call<PlayState>(`/api/worlds/${worldId}/play/companion/bench`, {
+      method: "POST",
+      body: JSON.stringify({ companion_id: companionId, on }),
+    }),
   partWays: (worldId: string, companionId?: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/companion/part`, {
       method: "POST",

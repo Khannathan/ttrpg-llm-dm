@@ -217,6 +217,9 @@ def level_up(
         gained,
         play["turn"],
     )
+    from app.play.hubs import companions as _cmp
+
+    _cmp.chatter(store, play, "level", hero=character["name"].split()[0])
     _core._save_character(store, character)
     store.set_meta("play", play)
     store.log_event("level_up", {"id": character["id"], "level": gained["level"]})
@@ -854,7 +857,11 @@ async def _camp_scene(
         return
     store.add_message("camp", scene.narration, {"id": speaker["id"], "name": speaker["name"]}, play["turn"])
     _story._react(store, play, scene.companions)
+    from app.play.hubs import companions as _cmp
+
+    _cmp.deed(store, play, "camp", "an evening by the fire")
     if quest and quest["status"] == "hidden" and any(c["id"] == speaker["id"] for c in _core._party(store, play)):
+        _cmp.goal_chain(store, speaker["id"], int(character.get("level", 1)))  # their goal, as delves
         qst.reveal(store, speaker["id"], play["turn"])
     play["suggestions"] = [f"Answer {speaker['name']}"]
     store.set_meta("play", play)

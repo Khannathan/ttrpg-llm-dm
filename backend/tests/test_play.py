@@ -585,46 +585,41 @@ def test_recruit_a_companion(game):
 
 
 def test_companion_reacts_and_can_leave(game):
+    from app.play.hubs import companions as cmp
+    from app.play.hubs import core as hcore
+
     client, wid, pc, dm = game
     client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
     state = recruit(client, wid)
     buddy = state["companions"][0]
     start = buddy["companion"]["approval"]
-    dm.turns.append(
-        companion_turn(
-            "You share bread with the beggar.", approval=3, says="That was kind."
-        )
-    )
-    state = client.post(
-        f"/api/worlds/{wid}/play/act", json={"text": "I share my bread"}
-    ).json()
-    assert state["companions"][0]["companion"]["approval"] == start + 9
-    assert any(
-        m["kind"] == "companion" and m["text"] == "That was kind."
-        for m in state["messages"]
-    )
+    dm.turns.append(companion_turn("You share bread with the beggar.", approval=3, says="That was kind."))
+    state = client.post(f"/api/worlds/{wid}/play/act", json={"text": "I share my bread"}).json()
+    assert state["companions"][0]["companion"]["approval"] == start  # the DM's number no longer counts
+    assert any(m["kind"] == "companion" and m["text"] == "That was kind." for m in state["messages"])
     # The DM sees the companion in its prompt, and is asked for their reaction.
     assert buddy["name"] in dm.prompts[-1] and "COMPANION" in dm.prompts[-1]
 
-    # 19 approval; each cruel act costs 9. Six of them reach -35, a seventh -44: a warning.
-    for _ in range(7):
-        dm.turns.append(
-            companion_turn("You kick the beggar.", approval=-3, says="Stop that.")
-        )
-        state = client.post(
-            f"/api/worlds/{wid}/play/act", json={"text": "I kick the beggar"}
-        ).json()
-    assert any(m["kind"] == "companion_warn" for m in state["messages"])
-    assert state["companions"]
-    for _ in range(5):
-        dm.turns.append(
-            companion_turn("You kick the beggar again.", approval=-3, says="I'm done.")
-        )
-        state = client.post(
-            f"/api/worlds/{wid}/play/act", json={"text": "I kick the beggar"}
-        ).json()
-        if not state["companions"]:
+    # Deeds they can't stand: at most 15 a day, a warning at -40, gone at -75.
+    from tests.conftest import as_hero
+
+    store = client.app.state.app.worlds.open(wid)
+    as_hero(pc["id"])
+    c = store.get_character(buddy["id"])
+    c["companion"].update(deeds={"likes": [], "dislikes": ["cruelty"]}, approval=-30)
+    hcore._save_character(store, c)
+    play = store.get_meta("play")
+    for day in range(1, 8):
+        store.set_world_meta("clock", {**(store.get_world_meta("clock") or {}), "day": day})
+        for _ in range(4):
+            cmp.deed(store, play, "cruelty", "someone thinks less of you")
+        if day == 1:
+            assert store.get_character(buddy["id"])["companion"]["approval"] == -45  # capped for the day
+        if not hcore._party(store, play):
             break
+    store.set_meta("play", play)
+    state = client.get(f"/api/worlds/{wid}/play").json()
+    assert any(m["kind"] == "companion_warn" for m in state["messages"])
     assert state["companions"] == []
     assert state["messages"][-1]["kind"] == "companion_left"
 

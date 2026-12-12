@@ -314,6 +314,15 @@ def _complete(
     character["gold"] = int(character.get("gold", 0)) + gold
     for ally in party:  # companions share the experience, not the purse
         ally["xp"] = int(ally.get("xp", 0)) + xp
+    from app.play import approval as apv
+
+    judges = [a for a in party if a.get("companion", {}).get("status") == "active" and a["id"] != q.get("companion_id")]
+    moved = apv.record(judges, "quest", _day(store))  # their own quest pays them below
+    if apv.line(moved, f"{q['title']} is done"):
+        store.add_message("companion_mood", apv.line(moved, f"{q['title']} is done"), {"deed": "quest", "changes": moved}, turn)
+    for m in moved:
+        if m["leave"]:
+            store.add_message("companion_left", f"{m['name']} has had enough and leaves the party.", {"id": m["id"]}, turn)
     gift = ""
     if q.get("companion_id"):
         friend = next((a for a in party if a["id"] == q["companion_id"]), None)

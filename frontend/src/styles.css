@@ -1700,6 +1700,10 @@ button.combatant[aria-pressed="true"] {
   font-style: italic;
   font-size: 1.1rem;
 }
+.msg-companion_mood {
+  color: var(--muted, #9a9a9a);
+  font-size: 0.9rem;
+}
 .msg-companion_joined {
   color: #8fc79a;
 }

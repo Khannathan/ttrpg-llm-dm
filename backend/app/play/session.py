@@ -53,6 +53,7 @@ from app.play.hubs.story import (  # noqa: F401
     take_job,
 )
 from app.play.hubs.delve import delve_action  # noqa: F401
+from app.play.hubs.companions import bench  # noqa: F401
 from app.play.hubs.fights import (  # noqa: F401
     CARD_MOVES,
     raid_defend,

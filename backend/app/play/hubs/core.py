@@ -4,6 +4,8 @@ Part of the play session (see ``app.play.session``, which re-exports every name)
 
 from __future__ import annotations
 
+import copy
+
 import logging
 import re
 from typing import Any
@@ -109,6 +111,25 @@ def _party(store: WorldStore, play: dict[str, Any] | None) -> list[dict[str, Any
     return out
 
 
+def _benched(store: WorldStore, play: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Companions left at camp (rework stage 14)."""
+    out = []
+    for cid in (play or {}).get("companions", []):
+        c = store.get_character(cid)
+        if c and c.get("companion", {}).get("status") == "benched":
+            out.append(c)
+    return out
+
+
+def _companion_view(c: dict[str, Any]) -> dict[str, Any]:
+    from app.play import approval as apv
+    from app.play.cards import bonds
+
+    deeds = apv.deeds(copy.deepcopy(c))
+    return {**c, "card_power": cdecks.power_of(c), "deeds": deeds,
+            "bond_card": bonds.tier(int(c["companion"].get("approval", 0)))}  # fmt: skip
+
+
 def _save_character(store: WorldStore, character: dict[str, Any]) -> None:
     data = {
         k: v
@@ -168,7 +189,8 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "character": _hero._with_gear_notes(character),
         "combat": card_view(combat, character, store) if combat else None,
         "party": store.get_meta("party"),
-        "companions": [{**c, "card_power": cdecks.power_of(c)} for c in _party(store, play)] if play else [],
+        "companions": [_companion_view(c) for c in _party(store, play)] if play else [],
+        "benched": [_companion_view(c) for c in _benched(store, play)] if play else [],
         "candidate": store.get_character(play["candidate_id"])
         if play and play.get("candidate_id")
         else None,
