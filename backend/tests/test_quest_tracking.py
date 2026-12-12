@@ -2,6 +2,7 @@
 
 from conftest import as_hero
 
+from app.play.hubs import travel as session_travel
 from app.play import board as brd
 from app.play import quests as qst
 from app.play import reputation as rep
@@ -19,7 +20,7 @@ def _start(client, wid, pc):
 def _other_town(client, wid, store, monkeypatch):
     """A second settlement the party can reach, with no ambush on the way."""
     home = store.get_meta("party")["hex"]
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
     monkeypatch.setattr(rep, "BOUNTY_ODDS", 0.0)
     for town in store.list_entities("settlement"):
         h = town["data"].get("hex")

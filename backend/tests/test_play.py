@@ -5,6 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from app.play.hubs import travel as session_travel
 from app.llm.fake import FakeLLMService
 from app.play.dm import DMTurn, check_label, check_modifier
 from app.rules.dice import Dice
@@ -736,7 +737,7 @@ def test_ambush_foes_come_from_the_region_and_the_game_sets_numbers(game, monkey
             "danger": 3,
         }
 
-    monkeypatch.setattr(session, "roll_encounter", ambush)
+    monkeypatch.setattr(session_travel, "roll_encounter", ambush)
     seen = []
     real = dm.generate_json
 

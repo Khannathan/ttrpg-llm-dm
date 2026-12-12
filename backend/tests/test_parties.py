@@ -3,6 +3,7 @@
 
 import pytest
 
+from app.play.hubs import travel as session_travel
 from app.play import parties, session
 from tests.test_adventures import _friend_with_hero
 from tests.test_play import far_hex, game, quiet_turn  # noqa: F401  (the fixture)
@@ -11,7 +12,7 @@ from tests.test_play import far_hex, game, quiet_turn  # noqa: F401  (the fixtur
 @pytest.fixture(autouse=True)
 def _no_ambushes(monkeypatch):
     """Journeys here are uneventful: a random ambush would put the party in a fight."""
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
 
 
 def _together(client, wid, pc, dm):
@@ -197,7 +198,7 @@ def _rounds(client, friend, wid, state, limit=40):
 
 
 def test_gold_is_split_and_each_hero_finds_their_own_loot(game, monkeypatch):
-    from app.play import session as ses
+    from app.play.hubs import fights as ses  # where the fight code looks it up
     from app.rules import items as itm
 
     client, wid, pc, dm = game

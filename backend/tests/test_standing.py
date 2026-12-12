@@ -3,6 +3,7 @@ quests withheld, the back room of a friendly shop, and haggling."""
 
 from conftest import as_hero
 
+from app.play.hubs import travel as session_travel
 from app.play import reputation as rep
 from app.play import session
 from app.play import shop as shp
@@ -88,7 +89,7 @@ def test_bounty_hunters_find_the_wanted(game, monkeypatch):
     _set(store, faction["id"], -75)
     assert rep.wanted_by(store)[0]["id"] == faction["id"]
     monkeypatch.setattr(rep, "BOUNTY_ODDS", 1.0)
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
     dm.turns.append(quiet_turn("Steel glints on the road.", start_combat=True))
     state = client.post(
         f"/api/worlds/{wid}/play/travel", json={"hex": list(far_hex(client, wid))}
@@ -108,7 +109,7 @@ def test_hostile_towns_shut_their_gates(game, monkeypatch):
         t for t in store.list_entities("settlement")
         if t["data"].get("hex") and t["data"]["hex"] != here
     ]
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
     monkeypatch.setattr(rep, "BOUNTY_ODDS", 0.0)  # a hated town also hunts you; not today
     for town in towns:
         store.set_meta("revealed", [*store.get_meta("revealed"), town["data"]["hex"]])

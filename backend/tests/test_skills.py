@@ -4,6 +4,7 @@ import random
 
 import pytest
 
+from app.play.hubs import travel as session_travel
 from app.play import parties, session
 from app.skills import bank as bnk
 from app.skills import catalog as cat
@@ -16,7 +17,7 @@ from tests.test_play import game  # noqa: F401  (the fixture)
 
 @pytest.fixture(autouse=True)
 def _no_ambushes(monkeypatch):
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
 
 
 def _seq(*values):

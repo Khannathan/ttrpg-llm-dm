@@ -25,6 +25,8 @@ from app.play import grind as grd
 from app.play import loot as loot_
 from app.play import session as ses
 from app.play.cards import engine as ceng
+from app.rules import items as itm
+from app.rules import rulebook
 from app.rules.dice import Dice
 from app.storage.world_store import WorldStore
 
@@ -235,14 +237,14 @@ def _one_fight(store: WorldStore, play: dict[str, Any], run: dict[str, Any], rng
         xp = fight.xp_total
         gold = round(sum(
             dice.roll(ses.LOOT_GOLD[c.threat]).total for c in fight.combatants if c.side == "enemy" and c.threat
-        ) * ses.rulebook.num("economy.gold"))
+        ) * rulebook.num("economy.gold"))
         share = gold // len(heroes)
         for h in heroes:
             h["xp"] = int(h.get("xp", 0)) + xp
             h["gold"] = int(h.get("gold", 0)) + share
             h["hp"] = max(1, int(h["hp"]))
             for item in _drops(rng, fight, spot, h["id"]):
-                got = ses.itm.add_item(h, item)
+                got = itm.add_item(h, item)
                 if len(run["items"]) < MAX_LISTED:
                     run["items"].append({"name": got["name"], "rarity": got.get("rarity", "common"), "hero": h["name"]})
         for ally in allies:

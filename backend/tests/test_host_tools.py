@@ -3,6 +3,7 @@ a world's skills."""
 
 import pytest
 
+from app.play.hubs import travel as session_travel
 from app.play import saves, session
 from app.rules import items as itm
 from app.skills import service
@@ -12,7 +13,7 @@ from tests.test_play import game  # noqa: F401  (the fixture)
 
 @pytest.fixture(autouse=True)
 def _no_ambushes(monkeypatch):
-    monkeypatch.setattr(session, "roll_encounter", lambda *a, **k: None)
+    monkeypatch.setattr(session_travel, "roll_encounter", lambda *a, **k: None)
 
 
 def _two(client, wid, pc):

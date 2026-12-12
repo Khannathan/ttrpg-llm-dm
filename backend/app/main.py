@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import access, auth, characters, classes, editor, lore, play, rebuild, review, saves, skills, system, trade, worlds
+from app.api import play_fights, play_hero, play_holdings, play_town
 from app.config import REPO_ROOT
 from app.state import AppState
 from app.art.draw import ArtWorker
@@ -50,6 +51,8 @@ app.include_router(rebuild.router)
 app.include_router(lore.router)
 app.include_router(characters.router)
 app.include_router(play.router)
+for _r in (play_hero, play_fights, play_town, play_holdings):
+    app.include_router(_r.router)
 app.include_router(saves.router)
 app.include_router(editor.router)
 app.include_router(classes.router)
