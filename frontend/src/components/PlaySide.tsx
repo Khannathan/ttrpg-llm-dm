@@ -1,6 +1,6 @@
 // Beside the story: what you say to the DM, your hero at a glance, spoils to share.
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, type WorldClock, type Character, type Leveling, type PlayState, type Title, type Wanted } from "../api";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { api, type WorldClock, type Character, type Journey, type Leveling, type PlayState, type Title, type Wanted } from "../api";
 import { ResourceLine } from "./Powers";
 import { signed } from "./playUtil";
 
@@ -242,5 +242,39 @@ export function LootShares({ state, worldId, onState }: { state: PlayState; worl
         ))}
       </ul>
     </section>
+  );
+}
+
+
+/** On the road: where the party is along the way, and the seconds left. Calls onArrive
+ * once when the time is up. */
+export function RoadBar({ journey, busy, onArrive }: { journey: Journey; busy: boolean; onArrive: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [endAt] = useState(() => Date.now() + journey.left * 1000);
+  const total = Math.max(1, journey.left / Math.max(0.001, 1 - journey.progress));
+  const fired = useRef(false);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.max(0, (endAt - now) / 1000);
+  useEffect(() => {
+    if (left <= 0 && !busy && !fired.current) {
+      fired.current = true;
+      onArrive();
+    }
+  }, [left, busy, onArrive]);
+  const done = journey.progress >= 1 ? 1 : Math.min(1, 1 - left / total);
+  return (
+    <div className="notice road-bar" aria-live="polite">
+      <strong>On the road</strong>{" "}
+      <span className="muted">
+        {journey.days} {journey.days === 1 ? "day" : "days"} of travel
+        {left > 0 ? `, ${Math.ceil(left)} seconds to go` : ", arriving…"}
+      </span>
+      <div className="road-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(done * 100)}>
+        <span style={{ width: `${Math.round(done * 100)}%` }} />
+      </div>
+    </div>
   );
 }

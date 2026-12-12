@@ -888,7 +888,7 @@ function WorldPanel({ worldId, onChanged }: { worldId: string; onChanged: () => 
       {settings && (
         <>
           <div className="field">
-            <label htmlFor="pace-edit">How much happens while you rest</label>
+            <label htmlFor="pace-edit">How much happens in the world each day</label>
             <select id="pace-edit" value={settings.world_pace ?? "normal"} onChange={(e) => change({ world_pace: e.target.value as WorldPace })}>
               {PACES.map(([v, label]) => (
                 <option key={v} value={v}>

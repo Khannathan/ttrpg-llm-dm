@@ -448,9 +448,18 @@ minutes, recorded in `AppState.visits`) by the real time since its last tick, ca
 so a sleeping PC doesn't fast-forward. A world whose play lock is held catches up next tick.
 Each new day runs `clock.new_days`: one `world.tick` for every hero at once (towns where any
 hero stands are spared, as are all quest givers), news into every running adventure, and a
-`clock` event. Long rests are once per game day (`play.long_rest_day`), short rests twice
-(`play.short_rest_day/short_rests`); travel no longer moves the clock; `pass-time` skips days
-only when no other player is in the world.
+`clock` event. Making camp (the long rest) is once per game day (`play.long_rest_day`),
+short rests twice (`play.short_rest_day/short_rests`); travel doesn't move the clock;
+`pass-time` skips days only in a one-player world (every hero belongs to the same account).
+
+**Journeys run in real time.** `POST play/travel` rolls the whole journey up front (route,
+mount pace, any ambush, sea trouble, shut gates) and stores it as `play.journey` with
+`started`/`arrive_at`: 20 real seconds per day on the road (`TTRPG_TRAVEL_SECS`; tests set
+0, which arrives at once). An ambush ends the journey early at its hex. While on the road,
+`_require` refuses every other action; `play.journey` in the play view and the map gives the
+path, progress and seconds left, the map moves the party's token along the path, and the
+client calls `POST play/travel/arrive` when time is up, which does the arrival (fog, meals,
+codex, the fight or the first-arrival scene).
 
 
 ## Parties and the group DM

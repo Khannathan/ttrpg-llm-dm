@@ -5,6 +5,8 @@ Part of the play session (see ``app.play.session``, which re-exports every name)
 from __future__ import annotations
 
 import random
+import os
+import time
 from typing import Any
 from app.llm.client import LLMError
 from app.llm.structured import LLMService
@@ -27,10 +29,14 @@ from app.play.hubs import fights as _fights
 from app.play.hubs import story as _story
 
 
+SECS_PER_ROAD_DAY = 20.0  # real seconds per day on the road
+ARRIVE_SLACK = 1.0  # seconds: a client's clock may run a little ahead
+
+
 def route_preview(store: WorldStore, dest: list[int]) -> dict[str, Any]:
     _core._require(store)
     _, route = _plan(store, dest)
-    return {**route.to_dict(), "destination": _place_name(store, dest)}
+    return {**route.to_dict(), "destination": _place_name(store, dest), "secs": round(seconds_per_day() * route.days)}
 
 
 def _plan(store: WorldStore, dest: list[int]):
@@ -104,7 +110,6 @@ async def travel(
     if play["mode"] == "combat":
         raise _core.PlayError("You can't travel in the middle of a fight")
     terrain, route = _plan(store, dest)
-    seen = nar.visited(store, play, character)  # before the hero moves (older saves seed from here)
     _stop_training(store, "You set off.", character)
     play["grind"] = None  # leaving a grind spot ends the run there
     if (play.get("away") or {}).get("status") == "active":
@@ -161,6 +166,97 @@ async def travel(
     if not sailing:  # ships set their own pace (in the route's cost); mounts stay aboard
         pace = mnt.speed([character, *_core._fellows(store, character)])
         days = mnt.travel_days(days, pace)
+    journey = {
+        "dest": list(dest),
+        "from": list(route.path[0]),
+        "path": [list(p) for p in path],
+        "regions": list(route.regions),
+        "days": days,
+        "encounter": encounter,
+        "hunters": hunters,
+        "shut": shut["id"] if shut else None,
+        "sea_lines": sea_lines,
+    }
+    secs = round(seconds_per_day() * days, 1)
+    if secs <= 0:
+        return await _arrive(llm, dice, store, play, character, journey, rng)
+    now = time.time()
+    journey.update(started=now, arrive_at=now + secs, secs=secs)
+    play["journey"] = journey
+    play["turn"] += 1
+    play["pending_check"] = None
+    origin = _place_name(store, journey["from"]) or "the wilds"
+    target = _place_name(store, list(dest)) or "the spot you picked"
+    day_word = "day" if days == 1 else "days"
+    verb = "set sail" if sailing else "set out"
+    store.add_message(
+        "travel",
+        f"You {verb} from {origin} for {target}: {days} {day_word} on the road.",
+        {"journey": True, "path": journey["path"], "days": days, "secs": secs},
+        play["turn"],
+    )
+    _core._save_character(store, character)
+    store.set_meta("play", play)
+    return _core.view(store)
+
+
+def seconds_per_day() -> float:
+    """Real seconds a day on the road takes (TTRPG_TRAVEL_SECS; 0 = arrive at once)."""
+    return max(0.0, float(os.environ.get("TTRPG_TRAVEL_SECS", SECS_PER_ROAD_DAY)))
+
+
+def on_road(play: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Where an unfinished journey stands now: its hex and seconds left (None if none)."""
+    j = (play or {}).get("journey")
+    if not j:
+        return None
+    total = max(0.1, float(j["secs"]))
+    done = min(1.0, max(0.0, (time.time() - float(j["started"])) / total))
+    at = j["path"][min(len(j["path"]) - 1, int(done * (len(j["path"]) - 1)))]
+    return {
+        "dest": j["dest"],
+        "path": j["path"],
+        "days": j["days"],
+        "hex": at,
+        "progress": round(done, 3),
+        "left": max(0, round(float(j["arrive_at"]) - time.time(), 1)),
+        "trouble": bool(j.get("encounter")),
+    }
+
+
+async def arrive(llm: LLMService, dice: Dice, store: WorldStore) -> dict[str, Any]:
+    """The journey's time is up: the party reaches the end of the road (or trouble)."""
+    play, character = _core._require(store, road=True)
+    j = play.get("journey")
+    if not j:
+        raise _core.PlayError("You aren't on the road")
+    if time.time() < float(j["arrive_at"]) - ARRIVE_SLACK:
+        raise _core.PlayError(f"Still on the road: {round(float(j['arrive_at']) - time.time())} seconds to go")
+    play["journey"] = None
+    return await _arrive(llm, dice, store, play, character, j, random.Random())
+
+
+async def _arrive(
+    llm: LLMService,
+    dice: Dice,
+    store: WorldStore,
+    play: dict[str, Any],
+    character: dict[str, Any],
+    j: dict[str, Any],
+    rng: random.Random,
+) -> dict[str, Any]:
+    """The rest of a journey: the party moves, sees the land, eats, and meets what waits."""
+    seen = nar.visited(store, play, character)  # before the hero moves (older saves seed from here)
+    dest = j["dest"]
+    path = [tuple(p) for p in j["path"]]
+    days = int(j["days"])
+    encounter = j.get("encounter")
+    hunters = j.get("hunters")
+    shut = store.get_entity(j["shut"]) if j.get("shut") else None
+    sea_lines = list(j.get("sea_lines") or [])
+    sailing = bool(play.get("fleet"))
+    regions = {e["id"]: e for e in store.list_entities("region")}
+    route_regions = list(j.get("regions") or [])
     size = store.get_meta("map_size")
     fog.reveal(store, reveal_route(size, path, []))
     end = list(path[-1])
@@ -177,7 +273,7 @@ async def travel(
             _core._save_character(store, fellow)
     # The world's clock runs in real time; one party's journey doesn't move it.
 
-    origin = _place_name(store, list(route.path[0])) or "the wilds"
+    origin = _place_name(store, list(j["from"])) or "the wilds"
     target = _place_name(store, list(dest)) or "the spot you picked"
     here_name = _place_name(store, end)
     settlement = next(
@@ -188,7 +284,7 @@ async def travel(
         "settlement_id": settlement["id"] if settlement else None,
         "hex": end,
     }
-    through = ", ".join(regions[r]["name"] for r in route.regions if r in regions)
+    through = ", ".join(regions[r]["name"] for r in route_regions if r in regions)
 
     # Places passed on the way go into the codex.
     on_path = {tuple(p) for p in path}
@@ -197,7 +293,7 @@ async def travel(
             h = e["data"].get("hex")
             if h and tuple(h) in on_path:
                 store.set_lore_discovered(e["id"])
-    for r in route.regions:
+    for r in route_regions:
         store.set_lore_discovered(r)
 
     play["turn"] += 1
@@ -239,7 +335,7 @@ async def travel(
     store.log_event(
         "travel",
         {
-            "from": list(route.path[0]),
+            "from": list(j["from"]),
             "to": end,
             "days": days,
             "encounter": bool(encounter),

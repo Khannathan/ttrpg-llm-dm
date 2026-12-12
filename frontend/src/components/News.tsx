@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { api, type ChronicleEntry, type WorldOverview } from "../api";
 
 const PACE: Record<string, string> = {
-  still: "This world waits for you: nothing happens while you rest.",
-  slow: "Now and then, something happens while you rest.",
-  normal: "Each rest, the world moves a little.",
+  still: "This world waits for you: nothing happens from day to day.",
+  slow: "Now and then, something happens as the days pass.",
+  normal: "Each day (an hour of real time), the world moves a little.",
   fast: "This world is restless: wars, plagues and feuds come often.",
 };
 

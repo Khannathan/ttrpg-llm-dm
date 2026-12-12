@@ -141,6 +141,17 @@ export interface MapFeature {
   hex: [number, number] | null;
 }
 
+/** A journey under way: travel takes real seconds (20 a day on the road). */
+export interface Journey {
+  dest: [number, number];
+  path: [number, number][];
+  days: number;
+  hex: [number, number];
+  progress: number;
+  left: number;
+  trouble: boolean;
+}
+
 export interface WorldMap {
   size: { cols: number; rows: number };
   hexes: Hex[];
@@ -155,6 +166,7 @@ export interface WorldMap {
   grind?: GrindMarker[];
   bosses?: BossMarker[];
   raids?: RaidMarker[];
+  journey?: Journey | null;
 }
 
 /** A great foe's lair on the map (one the party has seen): a region boss or a world boss. */
@@ -1255,6 +1267,7 @@ export interface PlayState {
   candidate: Character | null;
   party: { hex: [number, number] } | null;
   clock: WorldClock;
+  journey?: Journey | null;
   /** Add-on rulesets this world has on (manpower, building...). */
   addons?: string[];
   /** Gold gained or lost per game day, with the breakdown, and rations per travel day. */
@@ -1289,6 +1302,7 @@ export interface RoutePreview {
   days: number;
   regions: string[];
   destination: string | null;
+  secs?: number;
 }
 
 export type Reasoning = "off" | "low" | "medium" | "high" | "on" | "auto";
@@ -1806,6 +1820,7 @@ export const api = {
     }),
   route: (worldId: string, hex: [number, number]) =>
     call<RoutePreview>(`/api/worlds/${worldId}/play/route?col=${hex[0]}&row=${hex[1]}`),
+  arrive: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/travel/arrive`, { method: "POST" }),
   travel: (worldId: string, hex: [number, number]) =>
     call<PlayState>(`/api/worlds/${worldId}/play/travel`, { method: "POST", body: JSON.stringify({ hex }) }),
   equip: (worldId: string, itemId: string, equip: boolean, slot?: string) =>

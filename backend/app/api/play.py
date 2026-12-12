@@ -157,14 +157,14 @@ class SwitchRequest(BaseModel):
 
 
 def _alone(request: Request, world_id: str) -> bool:
-    """Is this player the only one in the world right now? (Only then may they skip time.)"""
+    """Is this a one-player world: are all its heroes this player's? (Only then may they skip
+    time; in a shared world it passes on its own, a day for every real hour.)"""
     app = _state(request)
     me = (current_account(request) or {}).get("id")
-    here = set(app.events.watching(world_id))
-    for account in app.accounts.online(app.events.connected()):
-        if account["role"] == "host" or app.accounts.is_member(account["id"], world_id):
-            here.add(account["id"])
-    return not (here - {me})
+    host = app.accounts.host()["id"]
+    store = _ready(request, world_id)
+    owners = {c.get("account_id") or host for c in store.list_characters(owner="player")}
+    return owners <= {me}
 
 
 @router.post("/switch")
@@ -505,6 +505,14 @@ def route(world_id: str, col: int, row: int, request: Request) -> dict[str, Any]
         return session.route_preview(store, [col, row])
     except session.PlayError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/travel/arrive")
+async def travel_arrive(world_id: str, request: Request) -> dict[str, Any]:
+    """The journey's time is up: reach the end of the road (or the trouble on it)."""
+    store = _ready(request, world_id)
+    llm = _state(request).llm
+    return await _run(request, world_id, lambda: session.arrive(llm, dice, store), store, "Arriving")
 
 
 @router.post("/travel")

@@ -382,14 +382,14 @@ export function CreateWorld({ rebuildFrom }: { rebuildFrom?: string } = {}) {
                   </div>
                 </div>
                 <div className="field">
-                  <label htmlFor="pace">How much happens while you rest</label>
+                  <label htmlFor="pace">How much happens in the world each day</label>
                   <select id="pace" value={s.world_pace} onChange={(e) => set("world_pace", e.target.value as WorldSettings["world_pace"])}>
                     <option value="still">Nothing: the world waits for you</option>
                     <option value="slow">A little</option>
                     <option value="normal">A fair amount</option>
                     <option value="fast">A lot: wars, plagues and feuds come often</option>
                   </select>
-                  <span className="hint">Each long rest, factions act, towns prosper or suffer, and news spreads.</span>
+                  <span className="hint">Each game day (an hour of real time), factions act, towns prosper or suffer, raids come, and news spreads.</span>
                 </div>
                 <div className="field">
                   <label htmlFor="fog">Who shares the map a hero uncovers</label>

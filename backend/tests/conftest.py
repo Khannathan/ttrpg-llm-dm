@@ -2,6 +2,8 @@ import os
 
 # The world clock's background ticker stays off in tests; they move clocks themselves.
 os.environ.setdefault("TTRPG_CLOCK_TICK", "0")
+# Journeys take real seconds in play; tests arrive at once unless they set this themselves.
+os.environ.setdefault("TTRPG_TRAVEL_SECS", "0")
 
 import pytest
 

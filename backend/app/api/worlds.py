@@ -156,6 +156,7 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
         "regions": regions,
         "lands": lands.overlay(store),
         "party": party,
+        "journey": _journey(store),
         "revealed": revealed or [],
         "quests": quest_markers(store),
         "grind": [
@@ -165,6 +166,12 @@ def get_map(world_id: str, request: Request) -> dict[str, Any]:
         "bosses": [bosses.marker(b) for b in bosses.visible(store, revealed or [])],
         "raids": raids.markers(store),
     }
+
+
+def _journey(store: Any) -> dict[str, Any] | None:
+    from app.play.hubs import travel as _travel
+
+    return _travel.on_road(store.get_meta("play"))
 
 
 @router.get("/worlds/{world_id}/entities")

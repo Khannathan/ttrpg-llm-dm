@@ -4179,3 +4179,21 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
   color: var(--brass);
   cursor: help;
 }
+
+/* On the road: travel takes real seconds. */
+.road-bar .road-track {
+  height: 6px;
+  margin-top: 0.4rem;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.road-bar .road-track span {
+  display: block;
+  height: 100%;
+  background: #c9a646;
+  transition: width 0.25s linear;
+}
+.raid-list button {
+  margin-left: 0.4rem;
+}

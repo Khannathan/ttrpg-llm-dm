@@ -29,7 +29,7 @@ import { TradeWindow, useTrade } from "./Trade";
 import { worse } from "./playUtil";
 import { StoryLog, StoryOver, recapText } from "./StoryLog";
 import { Begin, modeLine } from "./Begin";
-import { CharacterPanel, Composer, LootShares } from "./PlaySide";
+import { CharacterPanel, Composer, LootShares, RoadBar } from "./PlaySide";
 
 
 export function Play({ worldId }: { worldId: string }) {
@@ -406,6 +406,14 @@ export function Play({ worldId }: { worldId: string }) {
                 {others.waiting > 0 && <span className="muted"> {others.waiting} more waiting.</span>}
               </div>
             )}
+            {state.journey && (
+              <RoadBar
+                key={`${state.journey.dest.join(",")}:${state.play.turn}`}
+                journey={state.journey}
+                busy={!!busy}
+                onArrive={() => run("Arriving…", () => api.arrive(worldId))}
+              />
+            )}
             {gathering && !busy && (
               <GatheringBar
                 g={gathering}
@@ -633,13 +641,13 @@ export function Play({ worldId }: { worldId: string }) {
               onClick={() => run("Resting…", () => api.rest(worldId))}
               title={
                 state.long_rest_ready === false
-                  ? "One long rest a day. A new day comes every hour of real time."
+                  ? "You can make camp once a day. A new day comes every hour of real time."
                   : worn
-                    ? "Sleep: full HP, spells and pools"
+                    ? "Make camp and sleep: full HP, spells and pools (once a day)"
                     : "You're already rested"
               }
             >
-              Take a long rest
+              Make camp
             </button>
           </div>
         )}

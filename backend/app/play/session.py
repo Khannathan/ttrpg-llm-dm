@@ -104,7 +104,11 @@ from app.play.hubs.travel import (  # noqa: F401
     _place_name,
     _plan,
     _stop_training,
+    _arrive,
+    arrive,
+    on_road,
     route_preview,
+    seconds_per_day,
     travel,
 )
 from app.play.hubs.hero import (  # noqa: F401

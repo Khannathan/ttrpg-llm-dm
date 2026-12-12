@@ -54,12 +54,19 @@ def get_play(store: WorldStore) -> dict[str, Any] | None:
     return store.get_meta("play")
 
 
-def _require(store: WorldStore) -> tuple[dict[str, Any], dict[str, Any]]:
+def _require(store: WorldStore, road: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The adventure's play state and the acting hero. Refused while the party is on the
+    road (a journey runs in real time), unless ``road`` says the caller handles that."""
     play = get_play(store)
     if not play:
         raise PlayError("Start an adventure first")
     if play.get("over"):
         raise PlayError("This story has ended. Begin again with another hero.")
+    if play.get("journey") and not road:
+        import time
+
+        left = max(0, round(float(play["journey"]["arrive_at"]) - time.time()))
+        raise PlayError(f"You're on the road ({left} seconds to go)" if left else "You've reached the end of the road")
     hero_id = pty.acting_hero(store, ADVENTURE.get()) or play["character_id"]
     character = store.get_character(hero_id)
     if not character:
@@ -153,6 +160,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         if play and play.get("candidate_id")
         else None,
         "clock": clk.read(store),
+        "journey": _road(play),
         "upkeep": upkeep_.daily(store, character) if character else None,
         "addons": [a for a in ((store.get_meta("settings") or {}).get("addons") or []) if addon_on(store, a)],
         "long_rest_ready": _hero.long_rest_ready(store),
@@ -166,6 +174,12 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         "news_count": len(wld.news(store)) if play else 0,
         "messages": store.list_messages(after_id=after_id, limit=300),
     }
+
+
+def _road(play: dict[str, Any] | None) -> dict[str, Any] | None:
+    from app.play.hubs import travel as _travel
+
+    return _travel.on_road(play)
 
 
 def fight_busy(play: dict[str, Any]) -> str:

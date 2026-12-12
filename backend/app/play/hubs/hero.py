@@ -694,7 +694,7 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
         raise _core.PlayError("You can't rest during a fight")
     if not long_rest_ready(store):
         raise _core.PlayError(
-            "You've had your long rest today. The next is possible from tomorrow "
+            "You've made camp today already. You can again from tomorrow "
             f"(day {clk.read(store)['day'] + 1}; a game day is an hour of real time)."
         )
     in_town = bool(shop.settlement_here(store))
@@ -722,7 +722,7 @@ async def long_rest(llm: LLMService, store: WorldStore) -> dict[str, Any]:
     fed = " ".join(m for m in meals if m)
     store.add_message(
         "rest",
-        f"You take a long rest{note}. It's {clk.label(store).lower()}." + (f" {fed}" if fed else ""),
+        f"You make camp and sleep{note}. It's {clk.label(store).lower()}." + (f" {fed}" if fed else ""),
         {"healed": healed},
         play["turn"],
     )
@@ -750,7 +750,7 @@ async def pass_time(
     play, character = _core._require(store)
     if not alone:
         raise _core.PlayError(
-            "Other players are in this world, so you can't skip time: it passes on its own, "
+            "Other players have heroes in this world, so you can't skip time: it passes on its own, "
             "a day for every hour of real time."
         )
     if play["mode"] == "combat":
