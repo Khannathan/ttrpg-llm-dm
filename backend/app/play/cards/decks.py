@@ -81,6 +81,12 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
         i += 1
     from app.play.cards import abilities as cab
 
+    from app.rules import growth
+
+    cap = growth.capstone(sheet)  # level 96 on
+    if cap:
+        deck.append(cap)
+    mastered = growth.mastered(sheet)  # levels 51 on
     rec = sheet.get("deck") or {}
     upgraded = set(rec.get("upgraded") or [])
     removed = set(rec.get("removed") or [])
@@ -94,6 +100,8 @@ def given(sheet: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         if cid in upgraded:
             c = cat.upgrade(c)
+        if mastered and str(c.get("key", "")).startswith("ability:") and c["key"][8:] in mastered:
+            c = growth.master(c)
         c["id"] = cid
         cab.apply(c, sheet)
         cat.scale_defense(c, factor)

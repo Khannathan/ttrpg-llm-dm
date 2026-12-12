@@ -49,7 +49,7 @@ async def rest(world_id: str, request: Request) -> dict[str, Any]:
 
 
 class DeckChange(BaseModel):
-    action: Literal["choose", "camp", "upgrade", "remove", "salvage", "gimmick", "rider", "pick", "pass", "swap", "train"]
+    action: Literal["choose", "camp", "upgrade", "remove", "salvage", "gimmick", "rider", "pick", "pass", "swap", "train", "level_upgrade"]
     card_id: str | None = None
     left_out: list[str] | None = None
 

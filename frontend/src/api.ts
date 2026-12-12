@@ -996,6 +996,14 @@ export interface SubclassOptions {
   subclasses: SubclassForm[];
 }
 
+export interface Knack {
+  id: string;
+  name: string;
+  text: string;
+  picks: number;
+  max: number;
+}
+
 export interface LevelPreview {
   status: Leveling;
   next: {
@@ -1008,6 +1016,10 @@ export interface LevelPreview {
     features: { name: string; description: string; source: string }[];
     powers: { name: string; description: string; kind: string }[];
     resources: string;
+    /** What this level brings (every level brings something). */
+    step: { kind: "rank" | "upgrade" | "knack" | "forge"; text: string };
+    /** On a knack level: the knacks to pick from. */
+    knacks: Knack[];
   } | null;
 }
 
@@ -1439,6 +1451,10 @@ export interface DeckView {
 export interface DeckInfo extends DeckView {
   where: { edit: boolean; camp: boolean; trainer: boolean; town: string | null; why: string };
   camp_upgrade_left: boolean;
+  /** Free upgrades levels gave (two a rank), usable anywhere but a fight. */
+  free_upgrades?: number;
+  /** Knacks taken on level-ups. */
+  knacks?: Knack[];
   prices: { upgrade: number; remove: number };
   gold: number;
   rewards?: CardRewards;
@@ -1457,7 +1473,7 @@ export interface CardRewards {
   trainer_price: number;
 }
 
-export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage" | "gimmick" | "rider" | "pick" | "pass" | "swap" | "train";
+export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage" | "gimmick" | "rider" | "pick" | "pass" | "swap" | "train" | "level_upgrade";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response;
@@ -1882,7 +1898,7 @@ export const api = {
   chooseSubclass: (worldId: string, pick: { subclass_id: string } | { form: SubclassForm }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/subclass`, { method: "POST", body: JSON.stringify(pick) }),
   levelPreview: (worldId: string) => call<LevelPreview>(`/api/worlds/${worldId}/play/level-up`),
-  levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number> }) =>
+  levelUp: (worldId: string, choice: { hp: "average" | "roll"; increases: Record<string, number>; knack?: string }) =>
     call<PlayState>(`/api/worlds/${worldId}/play/level-up`, { method: "POST", body: JSON.stringify(choice) }),
   rest: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/rest`, { method: "POST" }),
   grind: (worldId: string) => call<GrindView>(`/api/worlds/${worldId}/play/grind`),

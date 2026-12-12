@@ -6,7 +6,7 @@ name, a type, a cost, a target and up to three parts from a menu of the game's e
 class's gimmick's, each with a share of the card's strength, plus a rarity. Code sets every
 number on the value curve at the hero's level when the card is offered.
 
-Code then checks the pool: each card is made at levels 1, 25 and 50, and anything code had to
+Code then checks the pool: each card is made at levels 1, 25, 50 and 100, and anything code had to
 change (a part not on the menu, a part that didn't fit and was dropped, a card that became a
 plain one) goes back to the model. The class's deck with the pool in it then plays simulated
 fights at ranks 1, 5 and 10 against the game's fun targets. Misses go back to the model, up
@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 
 POOL_SIZE = 8
 REVISIONS = 3
-LEVELS = (1, 25, 50)
+LEVELS = (1, 25, 50, 100)  # the whole level range, past the class data at 50
 RARITIES = ("common", "uncommon", "rare")
 
 Rarity = Enum("Rarity", {r: r for r in RARITIES}, type=str)
@@ -70,7 +70,7 @@ def _plain(d: dict[str, Any]) -> dict[str, Any]:
 
 
 def check_card(role: str, gid: str, draft: dict[str, Any]) -> list[str]:
-    """What code had to change to make the card at levels 1, 25 and 50 (none: it fits)."""
+    """What code had to change to make the card at levels 1, 25, 50 and 100 (none: it fits)."""
     notes: list[str] = []
     for level in LEVELS:
         forge.compose(draft, _sheet(role, gid, level), draft.get("rarity") or "common", key="pool:check", notes=notes)

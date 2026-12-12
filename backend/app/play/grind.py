@@ -28,7 +28,7 @@ from app.worldgen.hexmap import ANY_WATER, neighbors
 # gear): the median card power of the five roles (a mean let the spell-heavy roles pull it
 # up), and their average HP in a card fight. Measured with tests/balance.py
 # (tests/test_grind.py checks the tables still match).
-REF_CP = (102, 118, 131, 156, 171, 189, 210, 232, 277, 296, 315, 339, 355, 384, 399, 420, 438, 461, 482, 508)
+REF_CP = (102, 118, 131, 156, 171, 189, 210, 232, 277, 296, 325, 352, 372, 406, 426, 458, 478, 501, 527, 639)  # 11-20: mastery; 20: capstone
 REF_HP = (40, 68, 96, 124, 152, 180, 208, 264, 296, 328, 360, 392, 424, 456, 488, 520, 552, 584, 616, 648)
 LEVELS_PER_DANGER = 20
 BAND_WIDTH = (5, 7)

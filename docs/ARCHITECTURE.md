@@ -503,6 +503,19 @@ foe's intent shows it as `resist`). Foes answer a party's armour and Evasion in 
   good/evil by what it does (`leans`), deck and offered cards carry `align`, and reward
   offers pick matching cards twice as often (`weight`).
 
+## Something every level (rework stage 9)
+
+`rules/growth.py`. By a level's place in its rank: 1st the rank step (class features,
+abilities, Focus), 2nd and 4th a free card upgrade (`deck.free_upgrades_used`, deck action
+`level_upgrade`, anywhere but a fight), 3rd a knack (`LevelUpChoice.knack`, six small fight
+bonuses, 5 picks each, added to `cards.abilities.stats`; companions pick by role), 5th a
+forged card (`cards.forge`). Past level 50 code carries the class on: each rank from 11
+masters one ability (its cards +20%, `growth.mastered`, applied in `decks.given`), level 51
+is the subclass's second tier (all `sub-` abilities mastered), and level 96 adds the
+capstone card (the gimmick's strongest recipe at legendary strength). All derived from the
+sheet, no model call. `grind.REF_CP` ranks 11-20 were re-measured with mastery and the
+capstone; free rein class pools are checked up to level 100.
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each

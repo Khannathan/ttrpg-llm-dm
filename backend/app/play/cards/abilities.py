@@ -154,7 +154,9 @@ def stats(sheet: dict[str, Any]) -> dict[str, Any]:
     m = mods(sheet)
     saves = sheet.get("saving_throws") or {}
     ac = int(sheet.get("armor_class") or 10)
-    return {
+    from app.rules import growth
+
+    return growth.add_knacks({
         "armor": round(min(ARMOR_CAP, max(0, ac - ARMOR_FROM) * ARMOR_PER_POINT), 3),
         "brawn": round(max(0, m["STR"]) * BRAWN_PER_POINT, 3),
         "evasion": round(min(EVASION_CAP, max(0, m["DEX"]) * EVASION_PER_POINT), 3),
@@ -162,7 +164,7 @@ def stats(sheet: dict[str, Any]) -> dict[str, Any]:
         "resolve": round(max(0, m["WIS"]) * RESOLVE_PER_POINT, 3),
         "presence": round(max(0, m["CHA"]) * PRESENCE_PER_POINT, 3),
         "saves": {a: int(saves.get(a, m[a])) for a in ABILITIES},
-    }
+    }, sheet)  # knacks picked on level-up add on top
 
 
 def save_for(status: str, defs: dict[str, Any] | None = None) -> str:

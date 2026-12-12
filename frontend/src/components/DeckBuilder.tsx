@@ -73,6 +73,12 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
           w.why
         )}{" "}
         <span className="muted">You have {info.gold} gold.</span>
+        {!!info.free_upgrades && (
+          <strong>
+            {" "}
+            {info.free_upgrades} free upgrade{info.free_upgrades > 1 ? "s" : ""} from your levels: use them on any card.
+          </strong>
+        )}
       </p>
       {info.passives.length > 0 && (
         <ul className="passive-list small" aria-label="Passives from your gear">
@@ -121,6 +127,11 @@ export function DeckBuilder({ worldId, onClose, onChanged }: { worldId: string; 
                     onChange={(e) => toggle(c.id, !e.target.checked)} />
                   <span>In the deck</span>
                 </label>
+              )}
+              {!!info.free_upgrades && !c.upgraded && c.type !== "junk" && (
+                <button className="btn small" disabled={busy} onClick={() => act("level_upgrade", { card_id: c.id })}>
+                  Upgrade (level)
+                </button>
               )}
               {w.camp && info.camp_upgrade_left && !c.upgraded && c.type !== "junk" && (
                 <button className="btn small" disabled={busy} onClick={() => act("camp", { card_id: c.id })}>

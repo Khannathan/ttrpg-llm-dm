@@ -11,6 +11,7 @@ from tests.balance import hero
 
 def _sheet(**mods):
     s = hero("martial", 3)
+    s["knacks"] = {}  # level-up knacks would add on top
     for a, m in mods.items():
         s["abilities"][a]["mod"] = m
     return s

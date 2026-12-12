@@ -33,6 +33,7 @@ from app.play.dm import dm_camp
 from app.characters import powers as pw
 from app.characters import subclass as sub_
 from app.rules import abilities as abl
+from app.rules import growth
 from app.rules import items as itm
 from app.rules import leveling as lvl
 from app.rules.character import hp_scale
@@ -206,6 +207,10 @@ def level_up(
     feats = "".join(
         f" You gain {f['name']}." for f in gained["features"] + gained["powers"]
     )
+    if gained.get("knack"):
+        feats += f" Knack: {gained['knack']['name']} ({gained['knack']['text']})"
+    elif gained["step"]["kind"] != "knack":
+        feats += " " + gained["step"]["text"]
     store.add_message(
         "level",
         f"{character['name']} reaches level {gained['level']}: {', '.join(parts)}.{feats}",
@@ -253,6 +258,8 @@ def deck_info(store: WorldStore) -> dict[str, Any]:
         **deck,
         "where": cbuild.places(town, bool(town and jobs.has_guild(town)), camp, play["mode"] == "combat"),
         "camp_upgrade_left": camp and not cbuild.camp_upgrade_used(character, day),
+        "free_upgrades": growth.upgrades_owed(character),
+        "knacks": [k for k in growth.knack_list(character) if k["picks"]],
         "prices": {"upgrade": cbuild.upgrade_price(level), "remove": cbuild.remove_price(level)},
         "gold": int(character.get("gold", 0)),
         "rewards": crw.view(character),
@@ -314,6 +321,20 @@ def deck_change(
             raise _core.PlayError(str(exc)) from exc
         _core._save_character(store, character)
         store.add_message("power", note, {"deck": action}, play["turn"])
+        return deck_info(store)
+    if action == "level_upgrade":  # a free upgrade a level gave (anywhere but a fight)
+        if play["mode"] == "combat":
+            raise _core.PlayError("Not in the middle of a fight")
+        if not growth.upgrades_owed(character):
+            raise _core.PlayError("You have no free upgrades waiting; levels 2 and 4 of each rank give one")
+        try:
+            c = cbuild.upgrade(character, card_id or "")
+        except cbuild.DeckError as exc:
+            raise _core.PlayError(str(exc)) from exc
+        rec = cdecks.record(character)
+        rec["free_upgrades_used"] = int(rec.get("free_upgrades_used", 0)) + 1
+        _core._save_character(store, character)
+        store.add_message("power", f"What you have learned sharpens {c['name']}.", {"deck": action}, play["turn"])
         return deck_info(store)
     if action in ("pick", "pass", "swap"):  # card rewards: keep one of three (anywhere but a fight)
         if play["mode"] == "combat":
