@@ -4250,3 +4250,40 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .challenge-card.weak {
   opacity: 0.7;
 }
+
+/* the seven hubs (rework stage 15) */
+.hub-nav {
+  margin-bottom: 0.8rem;
+}
+.hub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.hub-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  padding: 0.35em 0.9em;
+  cursor: pointer;
+}
+.hub-tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--brass);
+}
+.hub-tab.attention {
+  color: var(--brass);
+}
+.hub-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.hub-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.5rem 0 0;
+}

@@ -570,6 +570,19 @@ can be left at camp (`POST play/companion/bench {companion_id, on}`; at camp tod
 settlement): status `benched`, out of fights and rations. When a camp scene reveals a
 companion's goal, `goal_chain` makes each step a delve at a grind spot near the hero's level.
 
+## Seven hubs, the map as home, one live stream (rework stage 15)
+
+`frontend/src/components/Hubs.tsx`. The play screen groups its 22 screens into seven hubs:
+Adventure (story, quests, news), Hero (level up, subclass, deck, pack, abilities, relics,
+artifacts, standing), Fights (grind spots and delves), Skills, Town (shop, companions, renown
+and chronicle, pets, mounts), Holdings (guild, building, manpower: add-ons only) and World
+(ships, plus links to the map, codex and chronicle). Hubs open as the hero reaches them
+(`hubsFor`): Fights after the first fight or level 2, Town in a settlement or level 2,
+Skills at 3, Holdings at 10. Opening a world lands on the map (`App.tsx`); `#/world/<id>/play`
+is the play screen. While the DM writes, the "live" event on the world's event stream
+carries the narration and the messages the game settled meanwhile (`api/play._run_as`,
+at most every 0.25 s), so the play screen no longer polls `GET play/live`.
+
 ## Fighting together
 
 A card fight takes every hero on the tile's party (`hubs/fights._new_card_fight`): each

@@ -2290,6 +2290,8 @@ export interface WorldEvent {
   heroes?: string[];
   minutes?: number;
   account?: string;
+  /** "live": messages the game settled while the DM writes (this adventure only). */
+  messages?: PlayMessage[];
 }
 
 /** Listen to a world's live events. Returns a function that stops listening. */

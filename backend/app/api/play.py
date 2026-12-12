@@ -60,7 +60,9 @@ def world_busy(world_id: str) -> bool:
 
 async def _run(request: Request, world_id: str, coro_fn, store=None, before: str = "") -> dict[str, Any]:
     account = current_account(request)
-    result = await _run_as(_state(request).events, world_id, account["name"] if account else "", coro_fn, store, before)
+    result = await _run_as(
+        _state(request).events, world_id, account["name"] if account else "", coro_fn, store or _ready(request, world_id), before
+    )
     return await _fight_upkeep(_state(request), world_id, _ready(request, world_id), result)
 
 
@@ -87,9 +89,18 @@ async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str
             _live[key] = ""
             hub.publish(world_id, "busy", {"who": who, "hero": hero, "label": before, "waiting": _waiting[key]})
 
+            # One live stream (rework stage 15): the narration as it's written, and the
+            # messages the game settled meanwhile (rolls, blows), a few times a second.
+            start = _last_id(store)
+            seen = {"at": 0.0, "messages": []}
+
             def sink(text: str) -> None:
                 _live[key] = text
-                hub.publish(world_id, "live", {"who": who, "hero": hero, "text": text})
+                now = time.monotonic()
+                if store is not None and start is not None and now - seen["at"] > 0.25:
+                    seen["at"] = now
+                    seen["messages"] = store.list_messages(after_id=start, limit=100)
+                hub.publish(world_id, "live", {"who": who, "hero": hero, "text": text, "messages": seen["messages"]})
 
             token = STREAM_SINK.set(sink)
             try:
@@ -109,6 +120,13 @@ async def _run_as(hub, world_id: str, who: str, coro_fn, store=None, before: str
             _waiting[key] -= 1
         if _waiting.get(key) == 0:
             _waiting.pop(key, None)
+
+
+def _last_id(store) -> int | None:
+    if store is None:
+        return None
+    last = store.list_messages(limit=1)
+    return last[-1]["id"] if last else 0
 
 
 @router.get("/live")
