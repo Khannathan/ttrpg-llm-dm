@@ -25,6 +25,7 @@ The folder per world leaves room for save slots and generated images next to the
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import sqlite3
@@ -34,6 +35,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from contextvars import ContextVar
 from typing import Any, Iterator
+
+log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 
@@ -173,6 +176,25 @@ CREATE TABLE IF NOT EXISTS parties (
 """
 
 
+_TABLE = re.compile(r"CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\n\);", re.S)
+
+
+def _add_missing_columns(db: sqlite3.Connection) -> None:
+    """Give an older world's tables the columns ``_SCHEMA`` has since added, before its
+    indexes (which may name them) are made. New columns always carry a default or allow NULL."""
+    for table, body in _TABLE.findall(_SCHEMA):
+        have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        if not have:
+            continue  # a new table: the schema script makes it
+        for line in body.splitlines():
+            line = line.strip().rstrip(",")
+            if not line or line.upper().startswith(("PRIMARY KEY", "UNIQUE", "FOREIGN KEY")):
+                continue
+            name = line.split()[0]
+            if name not in have:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {line}")
+
+
 def slugify(text: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:40] or "x"
@@ -185,6 +207,7 @@ class WorldStore:
         with self._conn() as db:
             # WAL lets several players read while one writes.
             db.execute("PRAGMA journal_mode=WAL")
+            _add_missing_columns(db)  # worlds made before a table grew a column
             db.executescript(_SCHEMA)
             db.execute("CREATE INDEX IF NOT EXISTS messages_adventure ON messages(adventure, id)")
             if self.get_meta("schema_version") is None:
@@ -784,7 +807,11 @@ class WorldRegistry:
     def list(self) -> list[dict[str, Any]]:
         worlds = []
         for db_path in sorted(self.root.glob("*/world.db")):
-            store = WorldStore(db_path)
+            try:
+                store = WorldStore(db_path)
+            except sqlite3.Error:  # a world this build can't open must not stop the server
+                log.warning("Skipping world %s: it can't be opened", db_path.parent.name, exc_info=True)
+                continue
             overview = store.get_meta("overview") or {}
             worlds.append(
                 {
