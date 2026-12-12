@@ -50,7 +50,7 @@ class Rot(gm.Gimmick):
     roles = ("caster", "skirmisher", "support")
     lanes = {"multiply": "Pile it high and double it", "spread": "Rot every foe at once", "burst": "Set it off for big hits"}
     twists = {"virulent": "Poison ticks for 1 more", "contagion": "All Poison creeps when a foe falls",
-              "necrosis": "Poisoned foes deal less damage"}  # fmt: skip
+              "necrosis": "Poisoned foes hit you 15% softer"}  # fmt: skip
     starters = ("rot.blight-touch", "rot.burst-pustule")
     recipes = RECIPES
 
@@ -63,13 +63,26 @@ class Rot(gm.Gimmick):
         from app.play.cards import engine as eng
         from app.play.cards import statuses as st
 
-        n = int(int(foe["statuses"].get(POISON, 0)) * CREEP_SHARE)
+        n = int(int(foe["statuses"].get(POISON, 0)) * (1.0 if gm.twist(h) == "contagion" else CREEP_SHARE))
         rest = [f for f in eng.foes(battle) if f["id"] != foe["id"]]
         if n and rest:
             to = min(rest, key=lambda f: (f["statuses"].get(POISON, 0), f["id"]))
             st.add(to["statuses"], POISON, n, eng._defs(battle))
             foe["statuses"][POISON] = 0
             eng._log(battle, "creep", actor=foe["name"], target=to["name"], stacks=n)
+
+    def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        if gm.twist(h) == "virulent":  # Poison bites 1 harder
+            from app.play.cards import engine as eng
+
+            for f in list(eng.foes(battle)):
+                if f["statuses"].get(POISON) and battle["status"] == "active":
+                    eng._lose(battle, f, 1, "virulent")
+
+    def incoming(self, battle, h, src, amount) -> int:  # noqa: ANN001
+        if gm.twist(h) == "necrosis" and src["statuses"].get(POISON):
+            return round(amount * 0.85)
+        return amount
 
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
         from app.play.cards import engine as eng

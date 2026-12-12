@@ -18,6 +18,14 @@ def _finish(battle, rng, h, rite) -> None:  # noqa: ANN001
 
     eng._log(battle, "rite", actor=h["name"], card=rite["name"])
     eng._trigger(battle, rng, h, {"name": "", "uid": ""}, rite["effects"])
+    s = gm.state(h)
+    if gm.twist(h) == "echoing" and not s.get("echoed") and battle["status"] == "active":
+        s["echoed"] = True  # the first rite each fight finishes twice
+        eng._trigger(battle, rng, h, {"name": "", "uid": ""}, rite["effects"])
+    if gm.twist(h) == "choir":
+        from app.play.cards.gimmicks._common import guard, small
+
+        guard(battle, h, small(h, 3))
 
 
 def _begin(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
@@ -26,7 +34,13 @@ def _begin(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     rites = gm.state(h).setdefault("rites", [])
     if len(rites) >= MAX_RITES:
         rites.pop(0)
-    rites.append({"name": card.get("name", ""), "left": int(e.get("turns", 1)), "effects": copy.deepcopy(e.get("effects") or [])})
+    left = int(e.get("turns", 1))
+    if gm.twist(h) == "blood-rite":  # a turn sooner, paid in blood (never lethal)
+        from app.play.cards import engine as eng
+
+        left = max(1, left - 1)
+        eng._lose(battle, h, max(0, min(h["hp"] - 1, round(h["max_hp"] * 0.05))), "blood rite")
+    rites.append({"name": card.get("name", ""), "left": left, "effects": copy.deepcopy(e.get("effects") or [])})
 
 
 def _hasten(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
@@ -92,7 +106,7 @@ class Rituals(gm.Gimmick):
     widget = "slots"
     roles = ("caster", "support")
     lanes = {"patience": "Slow, huge rites", "hasten": "Finish rites early", "chain": "Many small rites in a row"}
-    twists = {"choir": "Rites also give Guard when they finish", "blood-rite": "Pay HP to finish a rite now",
+    twists = {"choir": "Rites also give Guard when they finish", "blood-rite": "Rites finish a turn sooner but cost 5% of your HP to begin",
               "echoing": "The first rite each fight finishes twice"}  # fmt: skip
     starters = ("rituals.rite-of-ruin", "rituals.quickening")
     effects = EFFECTS

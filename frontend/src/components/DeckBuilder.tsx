@@ -172,7 +172,18 @@ function GimmickPanel({
       <h3>{g.id ? `Deck gimmick: ${g.name}` : "No deck gimmick"}</h3>
       {g.blurb && <p className="small">{g.blurb}</p>}
       {g.lanes && Object.keys(g.lanes).length > 0 && (
-        <p className="muted small">Ways to build it: {Object.values(g.lanes).join(" · ")}.</p>
+        <p className="muted small">
+          Ways to build it:{" "}
+          {Object.entries(g.lanes)
+            .map(([k, v]) => (g.class_lanes?.includes(k) ? `${v} (your class)` : v))
+            .join(" · ")}
+          .
+        </p>
+      )}
+      {g.twist && (
+        <p className="small">
+          <strong>Your subclass's twist:</strong> {g.twist.text}.
+        </p>
       )}
       {gr && (
         <p className="small">

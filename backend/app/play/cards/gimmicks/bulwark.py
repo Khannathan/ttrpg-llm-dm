@@ -64,7 +64,7 @@ class Bulwark(gm.Gimmick):
     widget = "meter"
     roles = ("martial", "support", "hybrid")
     lanes = {"fortress": "Pile Guard sky-high", "bash": "Hit with your shield", "reflect": "Make them pay for every blow"}
-    twists = {"keep-all": "All your Guard stays", "rampart": "Allies keep half their Guard too", "spikes": "Reflect 1 always"}
+    twists = {"keep-all": "All your Guard stays", "rampart": "As your turn ends, allies gain a quarter of your Guard", "spikes": "Reflect 1 always"}
     starters = ("bulwark.raise-the-wall", "bulwark.shield-bash")
     effects = EFFECTS
     recipes = RECIPES
@@ -73,7 +73,7 @@ class Bulwark(gm.Gimmick):
         gm.state(h).update(reflect=0)
 
     def keep_guard(self, battle, h) -> int:  # noqa: ANN001
-        return int(h["guard"] * KEEP)
+        return h["guard"] if gm.twist(h) == "keep-all" else int(h["guard"] * KEEP)
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
         gm.state(h)["reflect"] = 0
@@ -81,9 +81,18 @@ class Bulwark(gm.Gimmick):
     def hit_taken(self, battle, h, src, lost, broke) -> None:  # noqa: ANN001
         from app.play.cards import engine as eng
 
-        n = int(gm.state(h).get("reflect", 0))
+        n = max(int(gm.state(h).get("reflect", 0)), 1 if gm.twist(h) == "spikes" else 0)
         if n and eng.alive(src):
             eng._hit(battle, h, src, n, attack=False, label="reflect")
+
+    def end_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        if gm.twist(h) == "rampart" and h["guard"] >= 4:  # your wall covers your friends
+            from app.play.cards import engine as eng
+            from app.play.cards.gimmicks._common import guard
+
+            for f in eng.party(battle):
+                if f["id"] != h["id"]:
+                    guard(battle, f, h["guard"] // 4, by=h)
 
     def card_value(self, card, level) -> float:  # noqa: ANN001
         return SYNERGY_TAX * p(level)

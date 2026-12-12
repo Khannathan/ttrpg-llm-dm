@@ -81,7 +81,7 @@ class Verses(gm.Gimmick):
     widget = "meter"
     roles = ("support", "caster", "hybrid")
     lanes = {"chorus": "Verses in a row", "finale": "Cash the Chorus in", "discord": "Unsettle the foes"}
-    twists = {"ballad": "The Chorus also heals", "war-song": "The Chorus also gives Might", "canon": "A Verse after a Verse draws a card"}
+    twists = {"ballad": "The Chorus also heals half as much as it guards", "war-song": "Filling the Chorus gives every ally Might 1", "canon": "A Verse after a Verse draws a card"}
     starters = ("verses.opening-verse", "verses.grand-finale")
     effects = EFFECTS
     scales = {"chorus": ("Chorus", EXPECTED_CHORUS)}
@@ -94,7 +94,18 @@ class Verses(gm.Gimmick):
         s = gm.state(h)
         if card.get("verse"):
             s["run"] = int(s.get("run", 0)) + 1
-            s["chorus"] = min(MAX_CHORUS, int(s.get("chorus", 0)) + min(2, int(s["run"])))
+            before = int(s.get("chorus", 0))
+            s["chorus"] = min(MAX_CHORUS, before + min(2, int(s["run"])))
+            if gm.twist(h) == "canon" and int(s["run"]) == 2:
+                from app.play.cards import engine as eng
+
+                eng._draw(h, 1, rng, battle)
+            if gm.twist(h) == "war-song" and before < MAX_CHORUS <= int(s["chorus"]):
+                from app.play.cards import engine as eng
+                from app.play.cards.gimmicks._common import status
+
+                for f in eng.party(battle):
+                    status(battle, f, "might", 1)
         else:
             s["run"] = 0
 
@@ -107,6 +118,10 @@ class Verses(gm.Gimmick):
         if n:
             for f in eng.party(battle):
                 f["guard"] = min(f["guard"] + n, eng.DEFENSE_CAP * f["max_hp"])
+                if gm.twist(h) == "ballad":
+                    from app.play.cards.gimmicks._common import heal
+
+                    heal(battle, f, max(1, n // 2), by=h)
 
     def card_value(self, card, level) -> float:  # noqa: ANN001
         return 0.5 * p(level) if card.get("verse") else 0.0  # a Verse also builds the Chorus

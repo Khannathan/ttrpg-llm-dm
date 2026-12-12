@@ -21,6 +21,8 @@ def _vanish(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     gm.state(h)["hidden"] = True
     gm.state(h)["from_hiding"] = False
     eng._log(battle, "vanish", actor=h["name"])
+    if gm.twist(h) == "shade":
+        eng._draw(h, 1, rng, battle)
     for f in eng.foes(battle):  # foes already aiming at you look elsewhere
         if (f.get("intent") or {}).get("target") == h["id"]:
             pick = eng._pick_target(battle, f, rng)
@@ -77,11 +79,16 @@ class Shadow(gm.Gimmick):
         return bool(gm.state(h).get("hidden"))
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
-        gm.state(h)["hidden"] = False
+        if gm.twist(h) != "lingering":  # Lingering: Hidden lasts until you attack from it
+            gm.state(h)["hidden"] = False
 
     def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if kind == "damage" and gm.state(h).get("hidden"):
             gm.state(h)["from_hiding"] = True
+            if gm.twist(h) == "nightblade" and target is not None and target["side"] == "foe":
+                from app.play.cards.gimmicks._common import status
+
+                status(battle, target, "poisoned", 2)
             return scaled(amount, AMBUSH)
         return amount
 

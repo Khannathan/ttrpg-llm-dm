@@ -1131,6 +1131,9 @@ export interface GimmickInfo {
   growth?: GimmickGrowth | null;
   choices: { id: string; name: string; blurb: string }[];
   chosen?: string | null;
+  class_lanes?: string[];
+  how?: string;
+  twist?: { id: string; text: string } | null;
 }
 
 /** A card fight as this player sees it. */

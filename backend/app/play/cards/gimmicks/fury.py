@@ -14,6 +14,9 @@ BROKEN_BONUS = 2
 EXPECTED_FURY = 4.0
 
 
+ENDLESS_FLOOR = 2  # the Endless twist: Fury never drops below this
+
+
 def _gain(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     bump(gm.state(h), "fury", int(e.get("n", 1)), MAX_FURY)
 
@@ -22,7 +25,7 @@ def _rampage(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     from app.play.cards import engine as eng
 
     s = gm.state(h)
-    fury, s["fury"] = int(s.get("fury", 0)), 0
+    fury, s["fury"] = int(s.get("fury", 0)), (ENDLESS_FLOOR if gm.twist(h) == "endless" else 0)
     for f in [x for x in aimed if x["side"] == "foe" and eng.alive(x)]:
         if fury:
             eng._hit(battle, h, f, fury * int(e.get("per", 1)), attack=True, card=card.get("name"))
@@ -84,11 +87,21 @@ class Fury(gm.Gimmick):
     recipes = RECIPES
 
     def setup(self, battle, h, growth, rng) -> None:  # noqa: ANN001
-        gm.state(h).update(fury=0)
+        gm.state(h).update(fury=ENDLESS_FLOOR if gm.twist(h) == "endless" else 0)
 
     def hit_taken(self, battle, h, src, lost, broke) -> None:  # noqa: ANN001
         if lost or broke:
             bump(gm.state(h), "fury", (1 if lost else 0) + (BROKEN_BONUS if broke else 0), MAX_FURY)
+        fury = int(gm.state(h).get("fury", 0))
+        if gm.twist(h) == "thorns" and fury and battle["status"] == "active":
+            from app.play.cards import engine as eng
+
+            if eng.alive(src):
+                eng._lose(battle, src, fury, "thorns")
+
+    def foe_down(self, battle, h, foe) -> None:  # noqa: ANN001
+        if gm.twist(h) == "bloodlust":
+            bump(gm.state(h), "fury", 2, MAX_FURY)
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("fury", 0)) if of == "fury" else 0

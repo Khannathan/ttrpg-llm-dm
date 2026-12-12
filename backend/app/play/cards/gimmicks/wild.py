@@ -23,15 +23,25 @@ def _wild(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
 
 
 def _shift(battle, rng, h) -> None:  # noqa: ANN001
-    from app.play.cards import blocks as blk
     from app.play.cards import engine as eng
 
     s = gm.state(h)
-    s["wild"], s["form"] = 0, FORM_TURNS
+    s["wild"], s["form"] = 0, FORM_TURNS + (1 if gm.twist(h) == "long-change" else 0)
     s["shifts"] = int(s.get("shifts", 0)) + 1
     eng._log(battle, "shift", actor=h["name"])
     if len(h["hand"]) < eng.MAX_HAND:
-        h["hand"].append(blk.token("maul", int(h.get("level", 1))))
+        h["hand"].append(_maul(h))
+
+
+def _maul(h: dict[str, Any]) -> dict[str, Any]:
+    from app.play.cards import blocks as blk
+
+    c = blk.token("maul", int(h.get("level", 1)))
+    if gm.twist(h) == "wolf":  # Mauls hit twice
+        for e in c["effects"]:
+            if e["do"] == "damage":
+                e["hits"] = 2
+    return c
 
 
 EFFECTS = {
@@ -90,11 +100,14 @@ class Wild(gm.Gimmick):
             _shift(battle, rng, h)
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
-        from app.play.cards import blocks as blk
         from app.play.cards import engine as eng
 
         if gm.state(h).get("form") and len(h["hand"]) < eng.MAX_HAND:
-            h["hand"].append(blk.token("maul", int(h.get("level", 1))))
+            h["hand"].append(_maul(h))
+        if gm.state(h).get("form") and gm.twist(h) == "bear":
+            from app.play.cards.gimmicks._common import guard, small
+
+            guard(battle, h, small(h, 3))
 
     def end_turn(self, battle, h, rng) -> None:  # noqa: ANN001
         s = gm.state(h)

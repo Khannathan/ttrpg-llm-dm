@@ -57,8 +57,30 @@ class Echoes(gm.Gimmick):
         return amount
 
     def card_played(self, battle, h, card, rng) -> None:  # noqa: ANN001
+        from app.play.cards import engine as eng
+        from app.play.cards.gimmicks._common import guard, small
+
         if str(card.get("key", "")).startswith("echo:"):
             gm.state(h)["echoes"] = int(gm.state(h).get("echoes", 0)) + 1
+            if gm.twist(h) == "chorus":
+                guard(battle, h, small(h, 2))
+            if gm.twist(h) == "feedback" and not card.get("_fed"):  # an echo echoes once more
+                again = eng._echo(card)
+                again["_fed"] = True
+                again["name"] = card["name"]
+                h.setdefault("next_hand", []).append(again)
+        self._free(h)
+
+    def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
+        self._free(h)
+
+    def _free(self, h) -> None:  # noqa: ANN001
+        """Resonance: echoes cost nothing."""
+        if gm.twist(h) != "resonance":
+            return
+        for c in h["hand"] + h.get("next_hand", []):
+            if str(c.get("key", "")).startswith("echo:"):
+                c["_discount"] = int(c.get("cost", 0))
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("echoes", 0)) if of == "echoes" else 0

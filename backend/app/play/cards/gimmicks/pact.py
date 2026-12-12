@@ -18,6 +18,8 @@ MAX_DEBT = 20
 def _borrow(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     s = gm.state(h)
     s["debt"] = min(MAX_DEBT, int(s.get("debt", 0)) + int(e.get("n", 1)))
+    if gm.twist(h) == "collateral":  # each Debt taken on also gives 1 Ward
+        h["ward"] = int(h.get("ward", 0)) + int(e.get("n", 1))
 
 
 def _repay(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
@@ -38,8 +40,9 @@ def _default(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     debt, s["debt"] = int(s.get("debt", 0)), 0
     if not debt:
         return
-    for f in [x for x in aimed if x["side"] == "foe" and eng.alive(x)]:
-        eng._hit(battle, h, f, debt * int(e.get("per", 1)), attack=True, card=card.get("name"))
+    for _ in range(2 if gm.twist(h) == "usury" else 1):
+        for f in [x for x in aimed if x["side"] == "foe" and eng.alive(x)]:
+            eng._hit(battle, h, f, debt * int(e.get("per", 1)), attack=True, card=card.get("name"))
     h["discard"].append(cat.junk("regret", int(h.get("level", 1))))
 
 
@@ -101,7 +104,8 @@ class Pact(gm.Gimmick):
         from app.play.cards import engine as eng
 
         s = gm.state(h)
-        due = (int(s.get("debt", 0)) + 1) // 2
+        debt = int(s.get("debt", 0))
+        due = (debt + 2) // 3 if gm.twist(h) == "grace" else (debt + 1) // 2
         pay = max(0, min(due, h["hp"] - 1))
         if due:
             s["debt"] = int(s["debt"]) - due

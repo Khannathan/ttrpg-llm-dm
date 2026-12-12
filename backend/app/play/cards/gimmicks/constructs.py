@@ -32,9 +32,9 @@ def _build(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
     from app.play.cards import engine as eng
 
     devices = gm.state(h).setdefault("devices", [])
-    if len(devices) >= SLOTS:
+    if len(devices) >= _slots(h):
         devices.pop(0)
-    devices.append({"kind": e.get("kind", "turret"), "power": int(e.get("amount", 1))})
+    devices.append({"kind": e.get("kind", "turret"), "power": int(e.get("amount", 1)) + (1 if gm.twist(h) == "self-repair" else 0)})
     eng._log(battle, "build", actor=h["name"], device=KINDS[e.get("kind", "turret")])
 
 
@@ -43,7 +43,15 @@ def _upgrade(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
         d["power"] = int(d["power"]) + int(e.get("n", 1))
 
 
+def _slots(h: dict[str, Any]) -> int:
+    return SLOTS + (1 if gm.twist(h) == "fourth" else 0)
+
+
 def _overcharge(battle, rng, h, e, aimed, card) -> None:  # noqa: ANN001
+    if gm.twist(h) == "chain-reaction":
+        from app.play.cards import engine as eng
+
+        eng._draw(h, 1, rng, battle)
     for d in list(gm.state(h).get("devices", [])):
         if battle["status"] == "active":
             _work(battle, rng, h, d)
@@ -121,7 +129,7 @@ class Constructs(gm.Gimmick):
         return len(gm.state(h).get("devices", [])) if of == "devices" else 0
 
     def view(self, battle, h) -> dict[str, Any]:  # noqa: ANN001
-        return {"kind": "slots", "label": self.resource, "max": SLOTS,
+        return {"kind": "slots", "label": self.resource, "max": _slots(h),
                 "slots": [{"name": KINDS[d["kind"]], "left": d["power"], "text": "damage" if d["kind"] == "turret" else "Guard"}
                           for d in gm.state(h).get("devices", [])]}  # fmt: skip
 

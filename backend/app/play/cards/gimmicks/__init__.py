@@ -165,6 +165,25 @@ def state(h: dict[str, Any]) -> dict[str, Any]:
     return (h.get("gimmick") or {}).setdefault("state", {})
 
 
+def twist(h: dict[str, Any]) -> str:
+    """The fighter's subclass twist on its gimmick ('' without a subclass)."""
+    return str((h.get("gimmick") or {}).get("twist") or "")
+
+
+def twist_of(sheet: dict[str, Any], gid: str) -> str:
+    """A hero's twist: what their subclass does to their gimmick. The subclass's own pick
+    when it made one for this gimmick, else one picked by the subclass's name."""
+    g = get(gid)
+    sub = sheet.get("subclass") or {}
+    if not g or not g.twists or not sub.get("name"):
+        return ""
+    chosen = (sub.get("twists") or {}).get(gid)
+    if chosen in g.twists:
+        return chosen
+    keys = sorted(g.twists)
+    return keys[_hash(str(sub["name"])) % len(keys)]
+
+
 def hook(name: str, battle: dict[str, Any], *args: Any) -> None:
     """Run a hook for every party fighter with a gimmick (args after the hero)."""
     from app.play.cards import engine as eng
@@ -288,6 +307,11 @@ def word_of(sheet: dict[str, Any], gid: str) -> str:
     return clean_word(klass.get("gimmick_word"), g.resource) if klass.get("gimmick") == gid else g.resource
 
 
+def card_name(sheet: dict[str, Any], key: str, default: str) -> str:
+    """A gimmick card's name as the hero's class calls it (characters/card_names.py)."""
+    return str(((sheet.get("class") or {}).get("card_names") or {}).get(key) or default)
+
+
 def lanes_of(sheet: dict[str, Any], gid: str) -> list[str]:
     """The lanes the hero's class leans to (none when the hero took another class's gimmick)."""
     klass = sheet.get("class") or {}
@@ -330,6 +354,8 @@ def how_it_plays(gid: str, klass: dict[str, Any] | None = None) -> str:
              "Its cards lean to: " + "; ".join(f"{x.title()}: {g.lanes[x]}" for x in lanes) + ".",
              "Every hero of it starts with " + ", ".join(starters) + "." if starters else "",
              "Its abilities carry a small " + g.name + " rider, too."]  # fmt: skip
+    if g.twists:
+        lines.append("Subclasses twist it, one of three ways: " + "; ".join(g.twists.values()) + ".")
     return "\n".join(x for x in lines if x)
 
 

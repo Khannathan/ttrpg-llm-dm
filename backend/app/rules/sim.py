@@ -110,6 +110,7 @@ def fights(
     progression: list[dict[str, Any]] | None = None,
     gimmick: str = "none",
     growth: dict[str, Any] | None = None,
+    twist: str = "",
 ) -> dict[str, float]:
     """Win rate, average rounds and average share of HP left after a win (``gimmick``: the
     hero's class gimmick, ``growth`` what it has built up)."""
@@ -118,6 +119,8 @@ def fights(
     sheet = hero(role, level, numbers=numbers, progression=progression, gimmick=gimmick)
     if growth:
         sheet["gimmick_growth"] = {gimmick: growth}
+    if twist:  # a subclass that twists the gimmick this way
+        sheet["subclass"] = {"id": "subclass:sim", "name": "Sim path", "twists": {gimmick: twist}}
     res = sheet["resources"]
     if res.get("pool"):
         res["pool"]["points"] = int(res["pool"]["max"] * pool_left)

@@ -205,17 +205,29 @@ class Thrall(gm.Gimmick):
         m["minion"] = h["id"]
         m["helper"] = True
         m["max_actions"] = 1
-        m["bursting"] = rank >= 9
+        m["bursting"] = rank >= 9 or gm.twist(h) == "bursting"
         m["draw"] = [dict(c) for c in m["deck"]]
         rng.shuffle(m["draw"])
         battle["fighters"].insert(battle["fighters"].index(h) + 1, m)
-        gm.state(h).update(thrall=m["id"], fed=0, rank=rank)
+        gm.state(h).update(thrall=m["id"], fed=0, rank=rank, rend=rend)
         eng._log(battle, "summon", actor=h["name"], target=name)
+        if gm.twist(h) == "twin":  # a second, smaller thrall: half its HP and bite, and it stays down
+            from app.play.cards.gimmicks._common import summon
+
+            small = max(1, rend // 2)
+            twin_deck = [cat.card("thrall:nip", "Nip", "attack", 1, "foe", [{"do": "damage", "amount": small}], source="thrall")
+                         for _ in range(3)]  # fmt: skip
+            twin = summon(battle, h, "twin", f"{name} (twin)", max(2, hp // 2), twin_deck, rng)
+            eng._log(battle, "summon", actor=h["name"], target=twin["name"])
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
         from app.play.cards import engine as eng
 
         m = _thrall(battle, h)
+        if gm.twist(h) == "warden" and _up(m):  # it guards its master each turn
+            amount = int(gm.state(h).get("rend", 1))
+            h["guard"] = min(h["guard"] + amount, eng.DEFENSE_CAP * h["max_hp"])
+            eng._log(battle, "guard", actor=m["name"], target=h["name"], amount=amount)
         if m and m["hp"] <= 0 and not m.get("out"):
             m["max_hp"] = max(1, round(m["max_hp"] * REFORM_SHARE))  # each time it reforms, weaker
             m["hp"] = m["max_hp"]

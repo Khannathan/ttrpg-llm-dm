@@ -101,8 +101,18 @@ class Devotion(gm.Gimmick):
         if helps:
             s["devotion"] = min(FULL, int(s.get("devotion", 0)) + 1)
         if int(s.get("devotion", 0)) >= FULL:
-            s["devotion"], s["radiant"] = 0, RADIANT_CARDS
+            s["devotion"], s["radiant"] = 0, RADIANT_CARDS + (1 if gm.twist(h) == "zeal" else 0)
             eng._log(battle, "radiance", actor=h["name"])
+            if gm.twist(h) == "choir":
+                from app.play.cards.gimmicks._common import heal, small
+
+                for f in [x for x in battle["fighters"] if x["side"] == "party" and eng.alive(x)]:
+                    heal(battle, f, small(h, 3), by=h)
+
+    def hit_taken(self, battle, h, src, lost, broke) -> None:  # noqa: ANN001
+        s = gm.state(h)
+        if gm.twist(h) == "penance" and lost and not s.get("radiant"):
+            s["devotion"] = min(FULL, int(s.get("devotion", 0)) + 1)
 
     def count(self, battle, h, of) -> int:  # noqa: ANN001
         return int(gm.state(h).get("devotion", 0)) if of == "devotion" else 0

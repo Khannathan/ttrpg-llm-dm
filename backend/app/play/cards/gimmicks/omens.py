@@ -90,10 +90,19 @@ class Omens(gm.Gimmick):
         gm.state(h).update(seen=0)
 
     def start_turn(self, battle, h, rng) -> None:  # noqa: ANN001
-        gm.state(h)["seen"] = int(gm.state(h).get("seen", 0)) + _mark(h, 1)
+        n = 2 if gm.twist(h) == "second-sight" else 1
+        gm.state(h)["seen"] = int(gm.state(h).get("seen", 0)) + _mark(h, n)
+        if gm.twist(h) == "clear-sight":
+            for c in h["draw"][:n] + h["hand"]:
+                if c.get("_foretold") and int(c.get("cost", 0)) > 0:
+                    c["_discount"] = 1
 
     def boost(self, battle, h, kind, amount, card, target=None) -> int:  # noqa: ANN001
         if card and card.get("_foretold") and kind in ("damage", "guard"):
+            if kind == "damage" and gm.twist(h) == "dread" and target is not None and target["side"] == "foe":
+                from app.play.cards.gimmicks._common import status
+
+                status(battle, target, "frightened", 1)
             return scaled(amount, FORETOLD)
         return amount
 
