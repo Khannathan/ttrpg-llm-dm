@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from app.editor.fields import EditError
+from app.storage import sqlite_files
 from app.storage.world_store import WorldRegistry, WorldStore
 
 FORMAT = "ttrpg-llm-dm world"
@@ -70,7 +71,9 @@ def import_world(registry: WorldRegistry, blob: bytes) -> dict[str, Any]:
         hint = str(manifest.get("name") or "imported world")
         world_id, _ = registry.create(hint)
         folder = registry.path_for(world_id).parent
-        (folder / "world.db").unlink(missing_ok=True)
+        sqlite_files.release_under(folder)
+        for side in ("world.db-wal", "world.db-shm", "world.db"):
+            (folder / side).unlink(missing_ok=True)
         (folder / "world.db").write_bytes(z.read("world.db"))
         for n in names:
             # Only flat files in saves/; anything else (or any path trick) is ignored.

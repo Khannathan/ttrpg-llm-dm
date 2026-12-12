@@ -12,7 +12,6 @@ Session tokens are random; only their SHA-256 is stored.
 from __future__ import annotations
 
 import hashlib
-import os
 import hmac
 import re
 import secrets
@@ -23,6 +22,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
+
+from app.storage import sqlite_files
 
 ONLINE_WINDOW_S = 120  # seen this recently = online
 SESSION_DAYS = 30
@@ -130,20 +131,14 @@ class AccountStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._touched: dict[str, float] = {}
+        sqlite_files.keep_open(self.path)
         with self._conn() as db:
             db.executescript(_SCHEMA)
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        if os.environ.get("TTRPG_SQLITE_SYNC"):
-            db.execute(f"PRAGMA synchronous={os.environ['TTRPG_SQLITE_SYNC']}")
-        try:
+        with sqlite_files.session(self.path, timeout=10) as db:
             yield db
-            db.commit()
-        finally:
-            db.close()
 
     # ---- accounts -------------------------------------------------------------
 

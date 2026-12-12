@@ -13,7 +13,12 @@ def isolated_data_dir(tmp_path, monkeypatch):
     """Every test gets its own data folder; nothing touches the real one."""
     monkeypatch.setenv("TTRPG_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("TTRPG_FAKE_LLM", raising=False)
-    return tmp_path / "data"
+    yield tmp_path / "data"
+    # Let go of the test's database files, so its folder can be cleaned up (on Windows
+    # an open file can't be deleted) and the next test starts from nothing.
+    from app.storage import sqlite_files
+
+    sqlite_files.release_all()
 
 
 @pytest.fixture(autouse=True)
