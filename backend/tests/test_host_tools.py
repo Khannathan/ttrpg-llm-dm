@@ -126,7 +126,7 @@ def test_undo_tells_everyone(game):
     real = hub.publish
     hub.publish = lambda w, kind, data=None: (sent.append((kind, data)), real(w, kind, data))
     try:
-        r = client.post(f"/api/worlds/{wid}/saves/{recent['id']}/load")
+        r = client.post(f"/api/worlds/{wid}/backups/{recent['id']}/restore")
     finally:
         hub.publish = real
     assert r.status_code == 200, r.text

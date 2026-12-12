@@ -769,18 +769,14 @@ export interface Shop {
   coin?: string;
 }
 
-export interface SaveSlot {
+/** A host backup of the whole world (see app/play/saves.py). */
+export interface Backup {
   id: string;
-  kind: "manual" | "auto" | "daily" | "recent";
+  kind: "daily" | "recent" | "before_restore";
   name: string;
   created_at: number;
   day: number;
-  turn: number;
-  character: { name: string; level: number; hp: number; max_hp: number } | null;
-  place: string | null;
-  in_combat: boolean;
-  scene: string;
-  message_id: number;
+  heroes: { name: string; level: number }[];
 }
 
 export interface Standing {
@@ -1801,14 +1797,9 @@ export const api = {
   dropItem: (worldId: string, itemId: string) =>
     call<PlayState>(`/api/worlds/${worldId}/play/drop`, { method: "POST", body: JSON.stringify({ item_id: itemId }) }),
   shop: (worldId: string) => call<Shop>(`/api/worlds/${worldId}/play/shop`),
-  saves: (worldId: string) => call<SaveSlot[]>(`/api/worlds/${worldId}/saves`),
-  saveGame: (worldId: string, name: string) =>
-    call<SaveSlot>(`/api/worlds/${worldId}/saves`, { method: "POST", body: JSON.stringify({ name }) }),
-  loadSave: (worldId: string, saveId: string) =>
-    call<{ loaded: SaveSlot; state: PlayState; saves: SaveSlot[] }>(`/api/worlds/${worldId}/saves/${saveId}/load`, { method: "POST" }),
-  renameSave: (worldId: string, saveId: string, name: string) =>
-    call<SaveSlot>(`/api/worlds/${worldId}/saves/${saveId}`, { method: "PATCH", body: JSON.stringify({ name }) }),
-  deleteSave: (worldId: string, saveId: string) => call<void>(`/api/worlds/${worldId}/saves/${saveId}`, { method: "DELETE" }),
+  backups: (worldId: string) => call<Backup[]>(`/api/worlds/${worldId}/backups`),
+  restoreBackup: (worldId: string, backupId: string) =>
+    call<{ restored: Backup; backups: Backup[] }>(`/api/worlds/${worldId}/backups/${backupId}/restore`, { method: "POST" }),
   standing: (worldId: string) => call<Standing[]>(`/api/worlds/${worldId}/play/standing`),
   trade: (worldId: string, action: "buy" | "sell", itemId: string, qty = 1) =>
     call<{ state: PlayState; shop: Shop }>(`/api/worlds/${worldId}/play/shop/${action}`, {

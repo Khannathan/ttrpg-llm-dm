@@ -171,8 +171,6 @@ def test_level_up_in_play(game):  # noqa: F811
     assert state["character"]["level"] == 2 and state["leveling"]["pending"] == 0
     assert state["character"]["max_hp"] == pc["max_hp"] + preview["next"]["hp_average"]
     assert state["messages"][-1]["kind"] == "level"
-    # The sheet endpoint shows progress too, and you can rewind the level-up.
+    # The sheet endpoint shows progress too.
     sheet = client.get(f"/api/worlds/{wid}/characters/{pc['id']}").json()
     assert sheet["leveling"]["xp_next"] == 280
-    slots = client.get(f"/api/worlds/{wid}/saves").json()
-    assert any("level" in s["name"].lower() for s in slots)

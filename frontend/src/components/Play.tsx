@@ -1,13 +1,12 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, listen, type WorldClock, type Character, type Difficulty, type Leveling, type PlayMessage, type PlayState, type Quest, type SaveSlot, type Title, type Wanted } from "../api";
+import { api, listen, type WorldClock, type Character, type Difficulty, type Leveling, type PlayMessage, type PlayState, type Quest, type Title, type Wanted } from "../api";
 import { Paragraphs } from "../md";
 import { CompanionCard, Recruit } from "./Companion";
 import { Pack, ShopView } from "./Gear";
 import { LevelUpView } from "./LevelUp";
 import { SubclassView } from "./Subclass";
 import { AbilitiesView, ResourceLine } from "./Powers";
-import { SavesView } from "./Saves";
 import { QuestCard, QuestLog } from "./Quests";
 import { StandingView } from "./Standing";
 import { SkillsPanel } from "./Skills";
@@ -24,7 +23,7 @@ import { MountsPanel } from "./Mounts";
 import { NewsView } from "./News";
 import { CardBattle } from "./CardBattle";
 import { DeckBuilder } from "./DeckBuilder";
-import { useIsHost, useMe } from "../account";
+import { useMe } from "../account";
 import { GatheringBar, PartyPanel, usePartyRoster } from "./Party";
 import { TradeWindow, useTrade } from "./Trade";
 
@@ -49,15 +48,13 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
-  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "saves" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind" | "relics" | "pets" | "mounts" | "renown" | "manpower" | "building" | "guild" | "ships" | "artifacts">("story");
-  const [autos, setAutos] = useState<SaveSlot[]>([]);
+  const [panel, setPanel] = useState<"story" | "pack" | "shop" | "recruit" | "standing" | "level" | "abilities" | "quests" | "news" | "subclass" | "skills" | "deck" | "grind" | "relics" | "pets" | "mounts" | "renown" | "manpower" | "building" | "guild" | "ships" | "artifacts">("story");
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
   const [settled, setSettled] = useState<PlayMessage[]>([]); // rolls and blows already decided
   const [warming, setWarming] = useState<string | null>(null);
   const [recap, setRecap] = useState(true); // shown when you come back, until you act
   const [freshAfter, setFreshAfter] = useState<number>(Infinity); // messages newer than this animate
-  const isHost = useIsHost();
   const myId = useMe()?.account?.id;
   // Another player's turn with the DM: who, and the narration as it arrives.
   const [others, setOthers] = useState<{ who: string; text: string; waiting: number } | null>(null);
@@ -67,13 +64,6 @@ export function Play({ worldId }: { worldId: string }) {
   useEffect(() => setGathering(roster.roster?.gathering ?? null), [roster.roster]);
   const busyRef = useRef<string | null>(null);
   busyRef.current = busy;
-  const refreshSaves = () =>
-    !isHost
-      ? Promise.resolve()
-      : api
-          .saves(worldId)
-          .then((l) => setAutos(l.filter((x) => x.kind === "auto")))
-          .catch(() => {});
 
   useEffect(() => {
     api
@@ -83,7 +73,6 @@ export function Play({ worldId }: { worldId: string }) {
         setFreshAfter(s.messages.length ? s.messages[s.messages.length - 1].id : 0);
       })
       .catch((e) => setError(e.message));
-    refreshSaves();
     // Load the DM model now, so the first turn doesn't wait for it. Only say so if it's slow.
     let done = false;
     const slow = window.setTimeout(() => !done && setWarming("Loading the DM model in LM Studio…"), 700);
@@ -183,27 +172,6 @@ export function Play({ worldId }: { worldId: string }) {
     };
   }, [busy, worldId]);
 
-  const loaded = (s: PlayState, slot: SaveSlot) => {
-    setState(s);
-    setPanel("story");
-    setNotice(
-      `${slot.kind === "auto" ? "Rewound" : `Loaded “${slot.name}”`}. Changed your mind? The game you left is at the top of the rewind list in Saves.`,
-    );
-    refreshSaves();
-  };
-  const rewind = async (slot: SaveSlot) => {
-    setBusy("Rewinding…");
-    setError(null);
-    try {
-      const done = await api.loadSave(worldId, slot.id);
-      loaded(done.state, done.loaded);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const run = async (label: string, fn: () => Promise<PlayState>, said?: string) => {
     setBusy(label);
     setError(null);
@@ -215,8 +183,7 @@ export function Play({ worldId }: { worldId: string }) {
       setState(next);
       if ("gathering" in next) setGathering(next.gathering ?? null);
       else setGathering(null);
-      refreshSaves();
-      roster.refresh();
+        roster.refresh();
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -270,7 +237,7 @@ export function Play({ worldId }: { worldId: string }) {
 
   return (
     <div className="play-layout">
-      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", saves: "Saves", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots", relics: "Relics", pets: "Pets", mounts: "Mounts", renown: "Renown", manpower: "Manpower", building: "Building", guild: "Guild", ships: "Ships", artifacts: "Artifacts of Power" }[panel]}>
+      <section className="play-main" aria-label={{ story: "Story", pack: "Pack", shop: "Shop", recruit: "Find a companion", standing: "Standing", level: "Level up", abilities: "Spells and abilities", quests: "Quests", news: "News", subclass: "Subclass", skills: "Skills", deck: "Your deck", grind: "Grind spots", relics: "Relics", pets: "Pets", mounts: "Mounts", renown: "Renown", manpower: "Manpower", building: "Building", guild: "Guild", ships: "Ships", artifacts: "Artifacts of Power" }[panel]}>
         {trading.trade && (
           <TradeWindow
             worldId={worldId}
@@ -285,11 +252,6 @@ export function Play({ worldId }: { worldId: string }) {
                 .catch(() => {})
             }
           />
-        )}
-        {panel === "saves" && (
-          <div className="story-log">
-            <SavesView worldId={worldId} onLoaded={loaded} onClose={() => setPanel("story")} />
-          </div>
         )}
         {panel === "abilities" && (
           <div className="story-log">
@@ -443,8 +405,6 @@ export function Play({ worldId }: { worldId: string }) {
               quests={quests}
               onQuest={busy || over ? undefined : questAct}
               day={state.clock.day}
-              autos={autos}
-              onRewind={busy || !isHost ? undefined : rewind}
             />
             {others && !busy && (
               <div className="notice others-turn" aria-live="polite">
@@ -488,7 +448,7 @@ export function Play({ worldId }: { worldId: string }) {
               <GrindBar worldId={worldId} grind={state.play.grind} busy={busy} onRun={run} onOpen={() => setPanel("grind")} />
             )}
             {over ? (
-              <StoryOver name={state.character.name} onRewind={isHost ? () => setPanel("saves") : undefined} onBegin={() => setChoosing(true)} />
+              <StoryOver name={state.character.name} onBegin={() => setChoosing(true)} />
             ) : (
               <Composer
                 state={state}
@@ -638,11 +598,6 @@ export function Play({ worldId }: { worldId: string }) {
               onClick={() => setPanel(panel === "quests" ? "story" : "quests")}
             >
               {`Quests${underWay ? ` (${underWay} under way)` : ""}${offerWaiting ? ", an offer waits" : ""}`}
-            </button>
-          )}
-          {isHost && (
-            <button className="btn" aria-pressed={panel === "saves"} onClick={() => setPanel(panel === "saves" ? "story" : "saves")}>
-              Saves and rewind
             </button>
           )}
           <button className="btn" aria-pressed={panel === "standing"} onClick={() => setPanel(panel === "standing" ? "story" : "standing")}>
@@ -851,20 +806,15 @@ function Begin({
   );
 }
 
-function StoryOver({ name, onRewind, onBegin }: { name: string; onRewind?: () => void; onBegin: () => void }) {
+function StoryOver({ name, onBegin }: { name: string; onBegin: () => void }) {
   return (
     <div className="story-over" role="status">
       <h2>{name}'s story is over</h2>
       <p>
-        They died in battle. {onRewind ? "Go back to a save from before the fight, or begin" : "Begin"} again with another hero.
+        They died in battle. Begin again with another hero.
       </p>
       <p className="begin-row">
-        {onRewind && (
-          <button className="btn btn-primary" onClick={onRewind}>
-            Rewind from a save
-          </button>
-        )}
-        <button className="btn" onClick={onBegin}>
+        <button className="btn btn-primary" onClick={onBegin}>
           Begin with another hero
         </button>
       </p>
@@ -884,8 +834,6 @@ function StoryLog({
   freshAfter,
   recap,
   day,
-  autos,
-  onRewind,
   quests,
   onQuest,
 }: {
@@ -900,11 +848,7 @@ function StoryLog({
   freshAfter: number;
   recap: string | null;
   day: number;
-  autos: SaveSlot[];
-  onRewind?: (slot: SaveSlot) => void;
 }) {
-  // The autosave taken just before each thing the player said.
-  const before = new Map(autos.map((a) => [a.message_id, a]));
   const end = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -913,21 +857,17 @@ function StoryLog({
   return (
     <div className="story-log" aria-live="polite">
       <div className="story-col">
-        {messages.map((m, i) => {
-          const slot = m.kind === "player" && i > 0 ? before.get(messages[i - 1].id) : undefined;
-          return (
-            <Message
-              key={m.id}
-              m={m}
-              name={character.name}
-              first={i === 0}
-              fresh={m.id > freshAfter}
-              onRewind={slot && onRewind ? () => onRewind(slot) : undefined}
-              quests={quests}
-              onQuest={onQuest}
-            />
-          );
-        })}
+        {messages.map((m, i) => (
+          <Message
+            key={m.id}
+            m={m}
+            name={character.name}
+            first={i === 0}
+            fresh={m.id > freshAfter}
+            quests={quests}
+            onQuest={onQuest}
+          />
+        ))}
         {recap && (
           <aside className="recap" aria-label="Previously">
             <h3>Previously, by day {day}</h3>
@@ -964,7 +904,6 @@ function Message({
   name,
   first,
   fresh,
-  onRewind,
   quests,
   onQuest,
 }: {
@@ -972,7 +911,6 @@ function Message({
   name: string;
   first: boolean;
   fresh: boolean;
-  onRewind?: () => void;
   quests: Quest[];
   onQuest?: (q: Quest, action: "accept" | "decline" | "abandon") => void;
 }) {
@@ -1018,11 +956,6 @@ function Message({
         <div className="msg msg-player">
           <span className="speaker">{m.data.name ?? name}</span>
           <p>{m.text}</p>
-          {onRewind && (
-            <button className="rewind-here" onClick={onRewind} title="Go back to just before you did this">
-              Rewind to here
-            </button>
-          )}
         </div>
       );
     case "roll":

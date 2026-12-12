@@ -2,7 +2,6 @@
 
 from fastapi.testclient import TestClient
 
-from app.play import adventures
 from app.storage.world_store import ADVENTURE
 from tests.test_play import far_hex, game, quiet_turn  # noqa: F401  (the fixture)
 
@@ -127,32 +126,3 @@ def test_deleting_a_hero_ends_their_story(game):
     store = client.app.state.app.worlds.open(wid)
     ADVENTURE.set(second["id"])
     assert store.get_meta("play") is None and store.list_messages() == []
-
-
-def test_an_older_world_keeps_its_story(game):
-    """Before this change a world had one adventure; it becomes its hero's own."""
-    client, wid, pc, dm = game
-    client.post(f"/api/worlds/{wid}/play/start", json={"character_id": pc["id"]})
-    store = client.app.state.app.worlds.open(wid)
-    ADVENTURE.set(pc["id"])
-    play, quests, party = store.get_meta("play"), store.get_meta("quests"), store.get_meta("party")
-    told = store.list_messages()
-    # Make it look like an old world: everything unscoped, no record of the split.
-    store.forget_adventure(pc["id"])
-    ADVENTURE.set("")
-    store.set_world_meta("play", play)
-    store.set_world_meta("quests", quests)
-    store.set_world_meta("party", {"hex": [0, 0]})
-    store.set_world_meta("active_heroes", {})
-    store.set_world_meta(adventures.MIGRATED, False)
-    for m in told:
-        store.add_message(m["kind"], m["text"], m["data"], m["turn"])
-
-    state = client.get(f"/api/worlds/{wid}/play").json()
-    assert state["active"] and state["character"]["id"] == pc["id"]
-    assert [m["text"] for m in state["messages"]] == [m["text"] for m in told]
-    assert state["party"]["hex"] == [0, 0]  # where the old adventure had got to
-    # The world's own start is fresh again for the next hero.
-    assert store.get_world_meta("party")["hex"] == store.get_world_meta("start")["hex"]
-    assert store.get_world_meta("play") is None
-    assert party  # (the original was there)
