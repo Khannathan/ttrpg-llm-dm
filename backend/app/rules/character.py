@@ -75,6 +75,7 @@ class CharacterChoices(BaseModel):
     appearance: str = Field("", max_length=1000)
     personality: str = Field("", max_length=1000)
     backstory: str = Field("", max_length=6000)
+    gimmick: str | None = Field(None, max_length=30, description="A deck gimmick id, 'none', or empty for the class's own")
 
     @field_validator("base_scores")
     @classmethod
@@ -111,6 +112,12 @@ def check_scores(method: Method, scores: dict[str, int], rolled: list[int] | Non
             raise ValueError("Rolled scores must match the dice the game rolled")
 
 
+def _gimmick_ok(gid: str | None) -> bool:
+    from app.play.cards import gimmicks as gm
+
+    return gid == "none" or gm.get(gid) is not None
+
+
 def build_sheet(choices: CharacterChoices, race: dict[str, Any], klass: dict[str, Any], ruleset: str) -> dict[str, Any]:
     """Compute the level 1 character sheet from choices + the world's race and class."""
     bonuses: dict[str, int] = {}
@@ -127,7 +134,9 @@ def build_sheet(choices: CharacterChoices, race: dict[str, Any], klass: dict[str
         "xp": 0,
         "ruleset": ruleset,
         "race": {"id": race["id"], "name": race["name"]},
-        "class": {"id": klass["id"], "name": klass["name"]},
+        "class": {"id": klass["id"], "name": klass["name"],
+                  **{k: klass["data"][k] for k in ("gimmick", "gimmick_word", "gimmick_lanes") if klass["data"].get(k)}},
+        **({"gimmick": choices.gimmick} if _gimmick_ok(choices.gimmick) else {}),
         "class_role": klass["data"].get("role", "martial"),
         "pool_name": klass["data"].get("resource_name") or "",
         "pool_scale": float(klass["data"].get("pool_scale") or 1.0),  # free rein: the class's own pool size

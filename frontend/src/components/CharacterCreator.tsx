@@ -1,6 +1,6 @@
 // Character creation in five steps: people, class, abilities, who they are, review.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type AbilityMethod, type CharacterChoices, type CharacterOptions, type ClassForm, type DiceRoll, type Entity } from "../api";
+import { api, type AbilityMethod, type CharacterChoices, type CharacterOptions, type ClassForm, type DiceRoll, type Entity, type GimmickPreview } from "../api";
 import { Markdown } from "../md";
 import { AbilityBook } from "./AbilityBook";
 import { go } from "../router";
@@ -124,6 +124,7 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
             <ClassMaker
               worldId={worldId}
               abilities={opts.abilities}
+              gimmicks={opts.gimmicks ?? []}
               onCancel={() => setMaking(false)}
               onSaved={(k) => {
                 setOpts({ ...opts, classes: [...opts.classes, k] });
@@ -141,6 +142,7 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
               onSelect={(id) => set("class_id", id)}
               detail={(k) => (
                 <section className="pick-book">
+                  <GimmickPick gimmicks={opts.gimmicks ?? []} klass={k} value={c.gimmick ?? null} onChange={(g) => set("gimmick", g)} />
                   <h4>Spells and abilities, level 1 to 10</h4>
                   <AbilityBook key={k.id} worldId={worldId} classId={k.id} canEdit={false} />
                 </section>
@@ -154,6 +156,7 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
               facts={(k) => [
                 data<string>(k, "created_by") === "player" ? "Made by you" : "",
                 `d${data<number>(k, "hit_die")} hit die, ${data<string>(k, "role")}`,
+                gimmickName(opts.gimmicks ?? [], data<string>(k, "gimmick")) ? `Deck: ${gimmickName(opts.gimmicks ?? [], data<string>(k, "gimmick"))}` : "",
                 `Best with ${(data<string[]>(k, "primary_abilities") ?? []).join(" and ")}`,
                 `Saves: ${(data<string[]>(k, "saving_throws") ?? []).join(", ")} · armor: ${data<string>(k, "armor_training")}`,
               ]}
@@ -218,6 +221,66 @@ export function CharacterCreator({ worldId }: { worldId: string }) {
 
 function droppedIndex(r: DiceRoll): number {
   return r.rolls.length > r.kept.length ? r.rolls.indexOf(Math.min(...r.rolls)) : -1;
+}
+
+function gimmickName(list: GimmickPreview[], id: string | undefined): string {
+  return list.find((g) => g.id === id)?.name ?? "";
+}
+
+/** The hero's deck gimmick: their class's own by default, any other, or none (plain cards). */
+function GimmickPick({
+  gimmicks,
+  klass,
+  value,
+  onChange,
+}: {
+  gimmicks: GimmickPreview[];
+  klass: Entity;
+  value: string | null;
+  onChange: (g: string | null) => void;
+}) {
+  if (!gimmicks.length) return null;
+  const own = data<string>(klass, "gimmick");
+  const word = data<string>(klass, "gimmick_word");
+  const shown = gimmicks.find((g) => g.id === (value ?? own));
+  return (
+    <div className="gimmick-pick">
+      <h4>Deck gimmick</h4>
+      <div className="field">
+        <label htmlFor="cc-gimmick">The mechanic your deck is built around</label>
+        <select id="cc-gimmick" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+          <option value="">{own ? `The class's own: ${gimmickName(gimmicks, own)}` : "The class's own"}</option>
+          {gimmicks
+            .filter((g) => g.id !== own)
+            .map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          <option value="none">None (plain cards)</option>
+        </select>
+        <span className="hint">Any hero may take any gimmick. You can change it later on your deck screen, out of a fight.</span>
+      </div>
+      {value === "none" ? (
+        <p className="muted small">Weapon, Guard and ability cards only, with no gimmick of their own.</p>
+      ) : shown ? (
+        <div className="gimmick-preview">
+          <p>
+            <strong>{shown.name}</strong>
+            {shown.id === own && word && word !== shown.resource ? ` (this class calls it ${word})` : ""}. {shown.blurb}
+          </p>
+          <p className="muted small">You start with:</p>
+          <ul className="gimmick-starters">
+            {shown.starters.map((st) => (
+              <li key={st.name}>
+                <strong>{st.name}</strong> <span className="muted">({st.cost})</span> {st.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function ChoiceList({
@@ -302,11 +365,13 @@ const POOL_DEFAULT: Record<string, string> = { martial: "Grit", skirmisher: "Edg
 function ClassMaker({
   worldId,
   abilities,
+  gimmicks,
   onCancel,
   onSaved,
 }: {
   worldId: string;
   abilities: string[];
+  gimmicks: GimmickPreview[];
   onCancel: () => void;
   onSaved: (k: Entity) => void;
 }) {
@@ -439,6 +504,34 @@ function ClassMaker({
               <span className="hint">
                 A pool like Grit, Ki or Fury. Techniques spend one point per tier; it grows each level{form.role === "hybrid" ? " (half as fast for hybrids, who also cast)" : ""} and a short rest refills it.
               </span>
+            </div>
+          )}
+          {gimmicks.length > 0 && (
+            <div className="field">
+              <label htmlFor="cm-gimmick">Deck gimmick</label>
+              <select id="cm-gimmick" value={form.gimmick ?? ""} onChange={(e) => put("gimmick", e.target.value)}>
+                <option value="">Let the game pick one for its role</option>
+                {gimmicks.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+              <span className="hint">{gimmicks.find((g) => g.id === form.gimmick)?.blurb ?? "The mechanic its heroes' decks are built around."}</span>
+            </div>
+          )}
+          {form.gimmick && (
+            <div className="field">
+              <label htmlFor="cm-gword">What the class calls its {gimmicks.find((g) => g.id === form.gimmick)?.resource ?? "resource"}</label>
+              <input
+                id="cm-gword"
+                type="text"
+                maxLength={18}
+                value={form.gimmick_word ?? ""}
+                placeholder={gimmicks.find((g) => g.id === form.gimmick)?.resource}
+                onChange={(e) => put("gimmick_word", e.target.value)}
+              />
+              <span className="hint">One or two words. Cards keep the rule's own word; the battle bar shows both.</span>
             </div>
           )}
           <fieldset className="field plain">

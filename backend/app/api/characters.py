@@ -57,6 +57,7 @@ def options(world_id: str, request: Request) -> dict[str, Any]:
         "skills": SKILLS,
         "skill_choices": SKILL_CHOICES,
         "standard_array": STANDARD_ARRAY,
+        "gimmicks": _gimmicks(),
         "point_buy": {"budget": POINT_BUY_BUDGET, "costs": POINT_BUY_COST},
     }
 
@@ -90,6 +91,12 @@ async def backstory(
 
 class ClassForm(BaseModel):
     form: dict[str, Any]
+
+
+def _gimmicks() -> list[dict[str, Any]]:
+    from app.play.cards import gimmicks as gm
+
+    return gm.previews()
 
 
 @router.post("/worlds/{world_id}/classes/draft")

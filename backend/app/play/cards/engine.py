@@ -1473,6 +1473,9 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
             g = gm.of_fighter(f)
             if g:
                 v["gimmick"] = {"id": g.id, "name": g.name, **g.view(battle, f)}
+                word = f["gimmick"].get("word")
+                if word and word != g.resource and v["gimmick"].get("label") == g.resource:
+                    v["gimmick"]["label"] = f"{word} ({g.resource})"  # the class's word; cards say the rule's
             if f.get("minion"):
                 v["minion"] = f["minion"]
             v.update(

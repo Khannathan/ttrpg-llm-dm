@@ -95,7 +95,7 @@ def _land(client, wid, free=True):
     return [
         (h["col"], h["row"])
         for h in m["hexes"]
-        if h["terrain"] not in ("ocean", "shallows") and (not free or not h["feature_id"])
+        if h["terrain"] not in ("ocean", "shallows", "lake") and (not free or not h["feature_id"])
     ], m
 
 
