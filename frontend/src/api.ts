@@ -1396,9 +1396,23 @@ export interface DeckInfo extends DeckView {
   camp_upgrade_left: boolean;
   prices: { upgrade: number; remove: number };
   gold: number;
+  rewards?: CardRewards;
 }
 
-export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage" | "gimmick" | "rider";
+/** Every card a hero can be offered (their gimmick's and the neutral library). */
+export interface CardLibrary {
+  gimmick: string | null;
+  cards: { key: string; name: string; type: GameCard["type"]; cost: number; rarity: Rarity; text: string; group: "gimmick" | "neutral"; lane: string; class_lane: boolean; owned: boolean }[];
+}
+
+/** Card rewards waiting for the hero: 1-of-3 offers, and cards of their own to make. */
+export interface CardRewards {
+  offers: { id: string; source: string; from: string; cards: GameCard[] }[];
+  forges: number;
+  trainer_price: number;
+}
+
+export type DeckAction = "choose" | "camp" | "upgrade" | "remove" | "salvage" | "gimmick" | "rider" | "pick" | "pass" | "swap" | "train";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response;
@@ -1753,6 +1767,10 @@ export const api = {
     }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
   playDeck: (worldId: string) => call<DeckInfo>(`/api/worlds/${worldId}/play/deck`),
+  forgeCard: (worldId: string, prompt: string) =>
+    call<GameCard>(`/api/worlds/${worldId}/play/deck/forge`, { method: "POST", body: JSON.stringify({ prompt }) }),
+  cardLibrary: (worldId: string) => call<CardLibrary>(`/api/worlds/${worldId}/play/deck/library`),
+  keepForged: (worldId: string) => call<DeckInfo>(`/api/worlds/${worldId}/play/deck/forge/keep`, { method: "POST" }),
   changeDeck: (worldId: string, action: DeckAction, opts: { card_id?: string; left_out?: string[] } = {}) =>
     call<DeckInfo>(`/api/worlds/${worldId}/play/deck`, { method: "POST", body: JSON.stringify({ action, ...opts }) }),
   cardMove: (worldId: string, move: CardMoveKind, opts: { uid?: string; target_id?: string | null; index?: number } = {}) =>

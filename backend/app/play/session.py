@@ -49,6 +49,7 @@ from app.play.cards import catalog as cat
 from app.play.cards import building as cbuild
 from app.play.cards import decks as cdecks
 from app.play.cards import gimmicks as cgm
+from app.play.cards import rewards as crw
 from app.play.cards import engine as ceng
 from app.play.cards import fight as cfight
 from app.play.cards.foes import DIFFICULTY as DIFFICULTIES
@@ -1262,6 +1263,9 @@ async def _end_combat(
     if lair and fight.status == "victory":
         bosses.slain(store, lair["id"])
         ren.award(store, character, ren.WORLD_BOSS if lair["world"] else ren.LAIR, f"felled {lair['name']}", play["turn"])
+        crw.offer(character, "world_boss" if lair["world"] else "region_boss")
+        store.add_message("loot", f"Three cards are yours to choose from for felling {lair['name']}: see your deck screen.",
+                          {"reward": "cards"}, play["turn"])  # fmt: skip
         back = (bosses.WORLD_RESPAWN if lair["world"] else bosses.REGION_RESPAWN) // 3600
         store.add_message(
             "combat",
@@ -2171,7 +2175,46 @@ def deck_info(store: WorldStore) -> dict[str, Any]:
         "camp_upgrade_left": camp and not cbuild.camp_upgrade_used(character, day),
         "prices": {"upgrade": cbuild.upgrade_price(level), "remove": cbuild.remove_price(level)},
         "gold": int(character.get("gold", 0)),
+        "rewards": crw.view(character),
     }
+
+
+def card_library(store: WorldStore) -> dict[str, Any]:
+    _, character = _require(store)
+    return crw.library(character)
+
+
+async def forge_card(store: WorldStore, llm: LLMService, prompt: str) -> dict[str, Any]:
+    """Every 5 levels the hero may make a card of their own: a draft from the player's words.
+    Ask again as often as you like; ``keep_forged`` keeps the last one."""
+    from app.play.cards import forge
+
+    play, character = _require(store)
+    if play["mode"] == "combat":
+        raise PlayError("Not in the middle of a fight")
+    if not crw.forges_owed(character):
+        raise PlayError(f"You make a card of your own every {crw.FORGE_EVERY} levels")
+    if len(prompt.strip()) < 3:
+        raise PlayError("Say what kind of card you want")
+    card = await forge.design(llm, character, prompt)
+    decks_rec = cdecks.record(character)
+    decks_rec["forge_draft"] = card
+    _save_character(store, character)
+    return {**card, "text": cat.card_text(card)}
+
+
+def keep_forged(store: WorldStore) -> dict[str, Any]:
+    play, character = _require(store)
+    rec = cdecks.record(character)
+    card = rec.pop("forge_draft", None)
+    if not card or not crw.forges_owed(character):
+        raise PlayError("Make a card first")
+    got = crw.add_card(character, card, "your own design")
+    rec["forged"] = int(rec.get("forged", 0)) + 1
+    _save_character(store, character)
+    store.add_message("power", f"You make {got['name']} your own." + (" Your deck is full, so it waits among your left-out cards." if got.get("waiting") else ""),
+                      {"deck": "forge"}, play["turn"])  # fmt: skip
+    return deck_info(store)
 
 
 def deck_change(
@@ -2188,6 +2231,27 @@ def deck_change(
         try:
             note = loot_.salvage_card(character, card_id or "")
         except loot_.LootError as exc:
+            raise PlayError(str(exc)) from exc
+        _save_character(store, character)
+        store.add_message("power", note, {"deck": action}, play["turn"])
+        return deck_info(store)
+    if action in ("pick", "pass", "swap"):  # card rewards: keep one of three (anywhere but a fight)
+        if play["mode"] == "combat":
+            raise PlayError("Not in the middle of a fight")
+        try:
+            if action == "swap":
+                crw.swap(character, card_id or "", (left_out or [""])[0])
+                note = "You swap a card into your deck."
+            else:
+                offer_id, _, idx = (card_id or "").partition(":")
+                got = crw.take(character, offer_id, int(idx) if action == "pick" and idx.isdigit() else None)
+                if got is None:
+                    note = "You pass on the cards offered."
+                elif got.get("waiting"):
+                    note = f"You take {got['name']}. Your deck is full, so it waits among your left-out cards: swap it in on your deck screen."
+                else:
+                    note = f"You take {got['name']} into your deck."
+        except crw.RewardError as exc:
             raise PlayError(str(exc)) from exc
         _save_character(store, character)
         store.add_message("power", note, {"deck": action}, play["turn"])
@@ -2224,6 +2288,15 @@ def deck_change(
                 raise PlayError("Camp upgrades come with a long rest")
             c = cbuild.camp_upgrade(character, card_id or "", clk.read(store)["day"])
             note = f"By the campfire you sharpen {c['name']}."
+        elif action == "train":  # a trainer shows three cards; the hero keeps one
+            if not where["trainer"]:
+                raise PlayError("Trainers work at the craft guild of a town or city")
+            price = crw.trainer_price(int(character.get("level", 1)))
+            if int(character.get("gold", 0)) < price:
+                raise PlayError(f"That costs {price} gold")
+            character["gold"] = int(character.get("gold", 0)) - price
+            crw.offer(character, "trainer")
+            note = f"The trainer shows you three ways to fight ({price} gold). Pick one on your deck screen."
         elif action in ("upgrade", "remove"):
             if not where["trainer"]:
                 raise PlayError("Trainers work at the craft guild of a town or city")

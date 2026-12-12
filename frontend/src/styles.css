@@ -4248,3 +4248,22 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .gimmick-meter { width: 8rem; }
 .gimmick-die { display: inline-block; min-width: 1.5rem; text-align: center; border: 1px solid currentColor; border-radius: 4px; font-weight: bold; }
 .card-foretold { font-size: 0.8em; font-weight: bold; }
+
+/* Card rewards, a card of your own, the card library (stage 6) */
+.rewards-panel { border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.5rem 0; }
+.rewards-panel h3 { margin: 0.25rem 0; }
+.reward-offer + .reward-offer { border-top: 1px dashed rgba(127, 127, 127, 0.4); margin-top: 0.5rem; padding-top: 0.5rem; }
+.game-card.pickable { cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
+.game-card.pickable:hover, .game-card.pickable:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.forge-draft { display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; margin-top: 0.5rem; }
+.forge-draft .game-card { max-width: 14rem; }
+.card-library { margin: 0.5rem 0; }
+.card-library summary { cursor: pointer; font-weight: 600; }
+.card-library .seg { display: flex; gap: 0.25rem; margin: 0.5rem 0; }
+.card-library .btn.active { font-weight: 700; text-decoration: underline; }
+.library-table { width: 100%; border-collapse: collapse; }
+.library-table th, .library-table td { text-align: left; vertical-align: top; padding: 0.25rem 0.4rem; border-bottom: 1px solid rgba(127, 127, 127, 0.25); }
+.library-table tr.owned th { font-weight: 700; }
+.how-it-plays { border-top: 1px solid rgba(127, 127, 127, 0.4); margin-top: 1rem; padding-top: 0.5rem; }
+.gimmick-pick { margin-bottom: 1rem; }
+.gimmick-starters { margin: 0.25rem 0 0; padding-left: 1.2rem; }

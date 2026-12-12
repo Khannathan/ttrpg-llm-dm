@@ -25,7 +25,7 @@ from app.rules.items import TRINKETS, equipped, offhand
 HP_SCALE = CARD_HP_SCALE
 BACK_ROW_ROLES = ("caster", "support")
 MIN_DECK = 12
-MAX_DECK = 25
+MAX_DECK = 30
 
 
 def card_factor(sheet: dict[str, Any]) -> int:
