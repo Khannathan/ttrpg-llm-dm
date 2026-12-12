@@ -171,6 +171,13 @@ def describe(e: dict[str, Any]) -> str | None:
         return f"{e['target']} reforms."
     if t == "unbound":
         return f"{e['target']} crumbles as its master falls."
+    if t == "spawn":
+        return f"{e['target']} joins the fight beside {e['actor']}!"
+    if t == "trait":
+        return {"shieldbearer": f"{e['actor']} raises shields for its allies.",
+                "enrage": f"{e['actor']} flies into a rage!",
+                "undying": f"{e['actor']} rises again!",
+                "warlord": f"{e['actor']} rallies the others."}.get(e.get("trait", ""))  # fmt: skip
     if t == "claimed":
         return f"Reckoning claims {e['target']} ({e['stacks']} marks)!"
     if t == "sly":

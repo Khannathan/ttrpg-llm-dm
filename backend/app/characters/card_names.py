@@ -117,6 +117,6 @@ def sync(store: WorldStore, sheet: dict[str, Any]) -> None:
     if not klass:
         return
     d = klass["data"]
-    for k in ("gimmick", "gimmick_word", "gimmick_lanes", "card_names"):
+    for k in ("gimmick", "gimmick_word", "gimmick_lanes", "card_names", "card_pool"):
         if d.get(k):
             sheet["class"][k] = d[k]

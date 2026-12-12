@@ -15,6 +15,7 @@ import random
 from typing import Any
 
 from app.play import tactics as tac
+from app.play.cards import traits as tr
 from app.play.cards.catalog import power
 from app.rules import levels as lv
 from app.rules import rulebook as _rb
@@ -240,7 +241,9 @@ def build(
     special = tac.pick_special(
         rng, threat, spec.get("attack_name") or "", spec.get("description", ""), lv.rank(level)
     )
-    return {
+    if spec.get("traits") is None and _rb.foe_traits(spec.get("name") or "") is not None:
+        spec = {**spec, "traits": _rb.foe_traits(spec.get("name") or "")}
+    f = {
         "id": uid,
         "name": (spec.get("name") or "Foe").strip() or "Foe",
         "side": "foe",
@@ -263,6 +266,8 @@ def build(
         "out": "",
         "save_bonus": tac_save(threat, level),
     }
+    tr.apply(f, tr.pick(spec, threat, level))
+    return f
 
 
 def tac_save(threat: str, level: int) -> int:

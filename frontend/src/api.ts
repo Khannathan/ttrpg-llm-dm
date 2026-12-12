@@ -1073,6 +1073,7 @@ export interface CardFighter {
   intent?: CardIntent | null;
   intent_text?: string;
   shaken?: boolean;
+  traits?: { id: string; name: string; text: string }[];
   art?: string[] | null;
   // heroes
   controlled?: "player" | "ai";
@@ -1402,7 +1403,7 @@ export interface DeckInfo extends DeckView {
 /** Every card a hero can be offered (their gimmick's and the neutral library). */
 export interface CardLibrary {
   gimmick: string | null;
-  cards: { key: string; name: string; type: GameCard["type"]; cost: number; rarity: Rarity; text: string; group: "gimmick" | "neutral"; lane: string; class_lane: boolean; owned: boolean }[];
+  cards: { key: string; name: string; type: GameCard["type"]; cost: number; rarity: Rarity; text: string; group: "gimmick" | "neutral" | "class"; lane: string; class_lane: boolean; owned: boolean }[];
 }
 
 /** Card rewards waiting for the hero: 1-of-3 offers, and cards of their own to make. */

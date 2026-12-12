@@ -91,6 +91,13 @@ def foe_scale(name: str) -> tuple[float, float]:
     return (float(f["hp"]), float(f["hit"])) if f else (1.0, 1.0)
 
 
+def foe_traits(name: str) -> list[str] | None:
+    """A free rein foe's own traits (cards/traits.py), if the world's model named any."""
+    book = ACTIVE.get()
+    f = ((book or {}).get("foes") or {}).get((name or "").strip().lower())
+    return list(f["traits"]) if f and f.get("traits") is not None else None
+
+
 def activate(book: dict[str, Any] | None) -> None:
     ACTIVE.set(book if book and book.get("numbers") else None)
 

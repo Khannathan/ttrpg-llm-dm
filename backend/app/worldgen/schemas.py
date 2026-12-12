@@ -824,6 +824,7 @@ class FoeNumbers(BaseModel):
     name: Short = Field(description="The foe's name, exactly as given")
     hp: float = Field(description="Its HP against its threat's standard: 1 = standard, 0.5-2")
     hit: float = Field(description="Its blow against its threat's standard: 1 = standard, 0.5-2")
+    traits: list[Short] = Field(default_factory=list, max_length=2, description="0-2 trait ids from the list, or none")
 
 
 class FoeNumbersList(BaseModel):

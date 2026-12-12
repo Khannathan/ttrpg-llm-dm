@@ -40,6 +40,7 @@ ODDS: dict[str, tuple[float, float, float, float]] = {
 }
 SOURCES = {"quest": "a quest done", "trainer": "a guild trainer", "region_boss": "a region boss", "world_boss": "a world boss"}
 GIMMICK_SHARE = 0.67  # of the three, about this many from the hero's gimmick
+POOL_SHARE = 0.5  # of those, about this many from a free rein class's own pool (fr_pool.py)
 
 
 class RewardError(ValueError):
@@ -75,6 +76,22 @@ def _pool(sheet: dict[str, Any], rarity: str, gimmick: bool) -> list[dict[str, A
     return [r for r in rcp.NEUTRAL if r["rarity"] == want] or list(rcp.NEUTRAL)
 
 
+def class_pool(sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """A free rein class's own card drafts (fr_pool.py), when the hero plays its gimmick."""
+    klass = sheet.get("class") or {}
+    if not klass.get("card_pool") or gm.of_sheet(sheet) != klass.get("gimmick"):
+        return []
+    return list(klass["card_pool"])
+
+
+def _pool_card(sheet: dict[str, Any], i: int, draft: dict[str, Any], rarity: str) -> dict[str, Any]:
+    from app.play.cards import forge
+
+    c = forge.compose(draft, sheet, rarity, key=f"pool:{i}")
+    c["source"] = "reward"
+    return c
+
+
 def _card(sheet: dict[str, Any], recipe: dict[str, Any], rarity: str) -> dict[str, Any]:
     level = int(sheet.get("level", 1))
     c = rcp.build(recipe, level, rarity)
@@ -90,9 +107,19 @@ def offer(sheet: dict[str, Any], source: str, rng: random.Random | None = None) 
     has_gimmick = bool(gm.get(gm.of_sheet(sheet)))
     cards: list[dict[str, Any]] = []
     keys: set[str] = set()
+    own = class_pool(sheet)
     for i in range(CHOICES):
         rarity = _rarity(rng, source)
         from_gimmick = has_gimmick and (i < round(CHOICES * GIMMICK_SHARE))
+        if from_gimmick and own and rng.random() < POOL_SHARE:
+            want = {"epic": "rare"}.get(rarity, rarity)
+            picks = [(j, d) for j, d in enumerate(own) if f"pool:{j}" not in keys]
+            picks = [(j, d) for j, d in picks if d.get("rarity") == want] or picks
+            if picks:
+                j, d = rng.choice(picks)
+                keys.add(f"pool:{j}")
+                cards.append(_pool_card(sheet, j, d, rarity))
+                continue
         pool = [r for r in _pool(sheet, rarity, from_gimmick) if r["key"] not in keys]
         if not pool:
             pool = [r for r in _pool(sheet, rarity, False) if r["key"] not in keys]
@@ -186,7 +213,13 @@ def library(sheet: dict[str, Any]) -> dict[str, Any]:
                 "lane": (g.lanes.get(r.get("lane") or "", "") if g else ""), "class_lane": r.get("lane") in lanes,
                 "owned": r["key"] in owned}  # fmt: skip
 
+    def pooled(i: int, d: dict[str, Any]) -> dict[str, Any]:
+        c = _pool_card(sheet, i, d, d.get("rarity") or "common")
+        return {"key": c["key"], "name": c["name"], "type": c["type"], "cost": c["cost"], "rarity": c["rarity"],
+                "text": cat.card_text(c), "group": "class", "lane": "", "class_lane": True, "owned": c["key"] in owned}  # fmt: skip
+
     order = {"common": 0, "uncommon": 1, "rare": 2}
-    mine = sorted((row(r, "gimmick") for r in (g.recipes if g else [])), key=lambda x: (order.get(x["rarity"], 3), x["name"]))
+    own = sorted((pooled(i, d) for i, d in enumerate(class_pool(sheet))), key=lambda x: (order.get(x["rarity"], 3), x["name"]))
+    mine = own + sorted((row(r, "gimmick") for r in (g.recipes if g else [])), key=lambda x: (order.get(x["rarity"], 3), x["name"]))
     plain = sorted((row(r, "neutral") for r in rcp.NEUTRAL), key=lambda x: (order.get(x["rarity"], 3), x["name"]))
     return {"gimmick": g.name if g else None, "cards": mine + plain}

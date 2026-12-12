@@ -200,12 +200,13 @@ function Library({ worldId }: { worldId: string }) {
             </thead>
             <tbody>
               {lib.cards
-                .filter((c) => c.group === (lib.gimmick ? group : "neutral"))
+                .filter((c) => (c.group === "class" ? "gimmick" : c.group) === (lib.gimmick ? group : "neutral"))
                 .map((c) => (
                   <tr key={c.key} className={c.owned ? "owned" : undefined}>
                     <th scope="row">
                       {c.name}
                       {c.owned && <span className="muted"> (yours)</span>}
+                      {c.group === "class" && <div className="muted">your class's own</div>}
                       {c.lane && <div className="muted">{c.lane}{c.class_lane ? " · your class" : ""}</div>}
                     </th>
                     <td>{c.cost}</td>

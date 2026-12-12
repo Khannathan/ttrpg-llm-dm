@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import random
+import sys
 import time
 import uuid
 from typing import Any
@@ -27,6 +28,7 @@ from app.play.cards import blocks as blk
 from app.play.cards import catalog as cat
 from app.play.cards import foes as foe_
 from app.play.cards import gimmicks as gm
+from app.play.cards import traits as tr
 from app.play.cards import statuses as st
 from app.rules import abilities as abl
 
@@ -388,6 +390,9 @@ def _pick_target(
     taunting = [h for h in heroes if st.has_part(h["statuses"], "taunt", defs)]
     if taunting:
         return taunting[0]["id"]
+    if tr.has(foe, "stalker"):
+        prey = [h for h in heroes if not h.get("minion")] or heroes
+        return min(prey, key=lambda h: (h["hp"], h["id"]))["id"]
     if any(not h.get("minion") for h in heroes):  # a minion is only picked out when it taunts
         heroes = [h for h in heroes if not h.get("minion")]
     seen = [h for h in heroes if not (gm.of_fighter(h) and gm.of_fighter(h).hidden(h))]
@@ -574,6 +579,7 @@ def _foe_phase(battle: dict[str, Any], rng: random.Random) -> None:
         _tick(battle, f, tick)
         if not alive(f):
             continue
+        tr.turn_start(_this, battle, f, rng)
         if tick["skip"]:
             _log(battle, "stunned", actor=f["name"], status=tick["skip"])
         else:
@@ -632,6 +638,7 @@ def _act(
             if not alive(target):
                 break
             _hit(battle, f, target, move["amount"], attack=True, label=f["attack_name"])
+        tr.attack_bonus(f)
         if move.get("status") and alive(target):
             st.add(target["statuses"], move["status"], int(move.get("stacks", 1)), _defs(battle))
             _log(
@@ -701,8 +708,12 @@ def _hit(
     tg = gm.of_fighter(tgt) if tgt["side"] == "party" else None
     if tg and src["side"] == "foe":
         amount = tg.incoming(battle, tgt, src, amount)
+    if attack and src["side"] == "party" and tgt["side"] == "foe":
+        amount = tr.taken(_this, battle, tgt, amount)
     amount = min(amount, HIT_CAP * tgt["max_hp"])
     guard_before = tgt["guard"]
+    if attack and src["side"] == "foe" and tgt["side"] == "party":
+        tr.before_hit(src, tgt, amount)
     soaked = 0 if pierce else min(tgt["guard"], amount)
     tgt["guard"] -= soaked
     rest = amount - soaked
@@ -727,6 +738,8 @@ def _hit(
         sg.dealt(battle, src, tgt, rest)
     if tg and battle["status"] == "active" and src["side"] == "foe":
         tg.hit_taken(battle, tgt, src, rest, bool(guard_before) and tgt["guard"] <= 0)
+    if attack and src["side"] == "foe" and tgt["side"] == "party" and battle["status"] == "active":
+        tr.landed(_this, battle, src, tgt, rest)
     if tgt["hp"] <= 0:
         _down(battle, tgt)
     elif (
@@ -740,6 +753,8 @@ def _hit(
         tgt["step"] = 0
         st.add(tgt["statuses"], "might", 2)
         _log(battle, "phase", actor=tgt["name"])
+    if attack and src["side"] == "party" and tgt["side"] == "foe" and battle["status"] == "active":
+        tr.struck(_this, battle, src, tgt)
     return rest
 
 
@@ -770,6 +785,8 @@ def _lose(battle: dict[str, Any], f: dict[str, Any], amount: int, why: str) -> N
 
 
 def _down(battle: dict[str, Any], f: dict[str, Any]) -> None:
+    if f["side"] == "foe" and tr.falling(_this, battle, f):
+        return
     _log(battle, "down", target=f["name"], side=f["side"])
     if f.get("minion"):
         try:
@@ -785,6 +802,7 @@ def _down(battle: dict[str, Any], f: dict[str, Any]) -> None:
             _log(battle, "unbound", target=m["name"])
     if f["side"] == "foe":
         gm.hook("foe_down", battle, f)
+        tr.fell(_this, battle, f)
         if f["threat"] in ("boss", "elite") and battle["start_foes"] > 1:
             battle["leader_down"] = True
         _morale(battle)
@@ -1459,6 +1477,7 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
                 intent=f.get("intent"),
                 intent_text=describe_intent(f, battle),
                 shaken=bool(f.get("shaken")),
+                traits=tr.describe(f),
             )
         else:
             if f["controlled"] == "ai":
@@ -1509,3 +1528,6 @@ def view(battle: dict[str, Any], hero_id: str | None = None) -> dict[str, Any]:
     out["log"] = battle["log"][-40:]
     out["xp"] = xp_total(battle)
     return out
+
+
+_this = sys.modules[__name__]  # handed to traits.py, which calls back into the engine

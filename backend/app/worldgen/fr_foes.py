@@ -23,7 +23,7 @@ BOUNDS = (0.5, 2.0)
 DANGER = (0.7, 1.5)  # HP x blow
 
 
-def check(raw: dict[str, Any]) -> tuple[dict[str, float] | None, str | None]:
+def check(raw: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
     try:
         hp, hit = float(raw.get("hp")), float(raw.get("hit"))
     except (TypeError, ValueError):
@@ -33,7 +33,14 @@ def check(raw: dict[str, Any]) -> tuple[dict[str, float] | None, str | None]:
         return None, f"HP x{hp:g} and blow x{hit:g} must each be {lo:g}-{hi:g}"
     if not DANGER[0] <= hp * hit <= DANGER[1]:
         return None, f"HP x{hp:g} times blow x{hit:g} is {hp * hit:.2f}; keep it {DANGER[0]:g}-{DANGER[1]:g}"
-    return {"hp": round(hp, 2), "hit": round(hit, 2)}, None
+    from app.play.cards import traits as tr
+
+    out: dict[str, Any] = {"hp": round(hp, 2), "hit": round(hit, 2)}
+    own = [str(getattr(t, "value", t)).strip().lower() for t in raw.get("traits") or []]
+    own = list(dict.fromkeys(t for t in own if t in tr.TRAITS))[:2]
+    if own:  # traits not on the list are ignored; none means the game picks by the foe's words
+        out["traits"] = own
+    return out, None
 
 
 def settle(draft: dict[str, Any], foes: list[dict[str, Any]]) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
@@ -106,9 +113,12 @@ def report_lines(store: WorldStore) -> list[str]:
     book = store.get_world_meta("rulebook") or {}
     if "foes" not in book:
         return []
-    lines = ["\n### Foes", "| Foe | HP | Blow |", "|---|---|---|"]
+    from app.play.cards import traits as tr
+
+    lines = ["\n### Foes", "| Foe | HP | Blow | Traits |", "|---|---|---|---|"]
     for name, n in sorted(book["foes"].items()):
-        lines.append(f"| {name.title()} | x{n['hp']:g} | x{n['hit']:g} |")
+        names = ", ".join(tr.TRAITS[t]["name"] for t in n.get("traits") or [] if t in tr.TRAITS) or "the game's pick"
+        lines.append(f"| {name.title()} | x{n['hp']:g} | x{n['hit']:g} | {names} |")
     for name, why in (book.get("foe_misses") or {}).items():
-        lines.append(f"| {name} (standard numbers: {why}) | x1 | x1 |")
+        lines.append(f"| {name} (standard numbers: {why}) | x1 | x1 | the game's pick |")
     return lines

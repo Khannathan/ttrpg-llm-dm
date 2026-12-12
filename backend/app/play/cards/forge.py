@@ -116,19 +116,27 @@ def _with_share(e: dict[str, Any], share: float) -> dict[str, Any]:
 # ---- making the card ---------------------------------------------------------------------------
 
 
-def compose(draft: dict[str, Any], sheet: dict[str, Any]) -> dict[str, Any]:
-    """The card a draft stands for, on the curve at the hero's level."""
+def compose(draft: dict[str, Any], sheet: dict[str, Any], rarity: str = RARITY, key: str = "forged",
+            notes: list[str] | None = None) -> dict[str, Any]:
+    """The card a draft stands for, on the curve at the hero's level. ``notes`` collects what
+    code had to change to make it fit (a free rein class pool sends them back to the model)."""
     gid = gm.of_sheet(sheet)
     parts = menu(gid)
     level = int(sheet.get("level", 1))
+    notes = notes if notes is not None else []
+    rarity = rarity if rarity in ("common", "uncommon", "rare", "epic") else RARITY
+    name = str(draft.get("name") or "Signature Move")[:40]
     type_ = draft.get("type") if draft.get("type") in TYPES else "attack"
     target = draft.get("target") if draft.get("target") in cat.TARGETS and draft.get("target") != "none" else "foe"
     cost = max(0, min(3, int(draft.get("cost", 1))))
     effects = []
     for p in (draft.get("parts") or [])[:MAX_PARTS]:
-        t = parts.get(str(p.get("part") or "").strip())
+        pid = str(p.get("part") or "").strip()
+        t = parts.get(pid)
         if t is not None:
             effects.append(_with_share(t, float(p.get("share", 0.5))))
+        else:
+            notes.append(f"{name}: there is no part {pid!r} on the menu")
     if not any(_shared(e) for e in effects):  # nothing for the budget to go into
         main = {"attack": "damage", "guard": "guard", "spell": "damage"}.get(type_, "damage")
         effects.insert(0, _with_share(parts[main], 1.0))
@@ -138,24 +146,26 @@ def compose(draft: dict[str, Any], sheet: dict[str, Any]) -> dict[str, Any]:
     if any(e["do"] == "action" for e in effects) and "fade" not in kws:
         kws.append("fade")  # a card that gives Actions must Fade
     tier = 2 if any(e.get("status") == "stunned" for e in effects) else 0
-    recipe = rcp.R("forged", str(draft.get("name") or "Signature Move")[:40], type_, cost, target, effects, tuple(kws),
-                   rarity=RARITY, **({"gimmick": gid} if gid and any(e["do"] in gm.EFFECTS for e in effects) else {}),
+    recipe = rcp.R(key, name, type_, cost, target, effects, tuple(kws),
+                   rarity=rarity, **({"gimmick": gid} if gid and any(e["do"] in gm.EFFECTS for e in effects) else {}),
                    **({"tier": tier} if tier else {}))  # fmt: skip
     for attempt in range(MAX_PARTS + 1):
         try:
-            c = rcp.build(recipe, level, RARITY)
+            c = rcp.build(recipe, level, rarity)
         except Exception:  # noqa: BLE001 - a draft the builder can't fit loses its last part
             c = None
         if c is not None and not cat.check(c, level):
             break
         if len(recipe["effects"]) <= 1:
+            notes.append(f"{name}: it can't be made at level {level} as asked, so it became a plain card")
             recipe = {**recipe, "effects": [_with_share(parts["damage" if type_ != "guard" else "guard"], 1.0)], "keywords": []}
-            c = rcp.build(recipe, level, RARITY)
+            c = rcp.build(recipe, level, rarity)
             break
+        notes.append(f"{name}: its last part ({recipe['effects'][-1]['do']}) didn't fit at level {level} and was dropped")
         recipe = {**recipe, "effects": recipe["effects"][:-1]}
-    c["key"] = "forged"
-    c["rarity"] = RARITY
-    c["source"] = "forged"
+    c["key"] = key
+    c["rarity"] = rarity
+    c["source"] = "forged" if key == "forged" else "class"
     c["flavour"] = str(draft.get("flavour") or "")[:200]
     return c
 

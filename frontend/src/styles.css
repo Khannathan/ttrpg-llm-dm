@@ -4267,3 +4267,15 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .how-it-plays { border-top: 1px solid rgba(127, 127, 127, 0.4); margin-top: 1rem; padding-top: 0.5rem; }
 .gimmick-pick { margin-bottom: 1rem; }
 .gimmick-starters { margin: 0.25rem 0 0; padding-left: 1.2rem; }
+
+/* Foe traits (cards/traits.py) */
+.cb-traits { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.cb-trait {
+  padding: 0 0.35rem;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  background: var(--table);
+  border: 1px dashed var(--brass-dim);
+  color: var(--brass);
+  cursor: help;
+}

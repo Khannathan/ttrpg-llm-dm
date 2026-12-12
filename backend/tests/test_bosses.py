@@ -50,8 +50,8 @@ def test_the_model_names_the_bosses_once_and_the_codex_has_them(game):
 
 def test_a_boss_has_many_times_a_bosss_hp():
     rng = random.Random(1)
-    plain = foe_.build({"name": "X", "threat": "boss"}, "e1", 10, 1.0, "normal", rng)
-    big = foe_.build({"name": "X", "threat": "boss", "hp_mult": bosses.WORLD_HP}, "e1", 10, 1.0, "normal", rng)
+    plain = foe_.build({"name": "X", "threat": "boss", "traits": []}, "e1", 10, 1.0, "normal", rng)
+    big = foe_.build({"name": "X", "threat": "boss", "traits": [], "hp_mult": bosses.WORLD_HP}, "e1", 10, 1.0, "normal", rng)
     assert big["hp"] == round(plain["hp"] * bosses.WORLD_HP)
 
 
