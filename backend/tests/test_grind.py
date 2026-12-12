@@ -171,7 +171,8 @@ def test_the_fifth_fight_is_the_boss_and_fills_the_well(game):
     assert [f["name"] for f in foes] == [spot["boss"]["name"]]
     state = _play_out(client, wid, state)
     run = client.get(f"/api/worlds/{wid}/play/grind").json()["run"]
-    assert run["well"] and run["streak"] == grind.BOSS_EVERY
+    ends = [(m["kind"], m["text"][:160]) for m in state["messages"][-6:]]
+    assert run["well"] and run["streak"] == grind.BOSS_EVERY, (run, ends)  # what happened, if it ever fails
     # The well: a short rest that doesn't use one of the day's two.
     sheet = store.get_character(pc["id"])
     sheet["hp"] = 10
