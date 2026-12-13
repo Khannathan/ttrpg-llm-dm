@@ -521,7 +521,8 @@ async def play_challenge(llm: LLMService, dice: Dice, store: WorldStore, uids: l
     _delve.after_check(store, play, character, success)
     _core._save_character(store, roller)
     verdict = "Success" if success else "Failure"
-    text = (f"{whose}{ch['label']} challenge{mode} (DC {ch['dc']}) to {ch['reason']}: {ch['score']} of {ch['target']} "
+    aim = str(ch["reason"]).removeprefix("to ").removeprefix("To ")
+    text = (f"{whose}{ch['label']} challenge{mode} (DC {ch['dc']}) to {aim}: {ch['score']} of {ch['target']} "
             f"in {ch['round']} round{'s' if ch['round'] > 1 else ''}. {verdict}.{paid}")  # fmt: skip
     play["turn"] += 1
     store.add_message("roll", text, {"challenge": chl.view(ch), "check": check, "success": success}, play["turn"])

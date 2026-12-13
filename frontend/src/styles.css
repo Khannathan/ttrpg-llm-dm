@@ -4332,3 +4332,16 @@ button.cb-tile.target:focus-visible { background: var(--panel-raised); outline: 
 .builder-steps li.running {
   color: var(--brass);
 }
+
+/* page crash guard */
+.crash-text {
+  white-space: pre-wrap;
+  font-size: var(--t-sm);
+  color: var(--ink-dim);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0.75rem 1rem;
+  max-height: 16rem;
+  overflow: auto;
+}
