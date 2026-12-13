@@ -109,6 +109,8 @@ async def travel(
     play, character = _core._require(store)
     if play["mode"] == "combat":
         raise _core.PlayError("You can't travel in the middle of a fight")
+    if (play.get("vesper") or {}).get("run"):
+        raise _core.PlayError("Leave the abbey before travelling")
     terrain, route = _plan(store, dest)
     _stop_training(store, "You set off.", character)
     play["grind"] = None  # leaving a grind spot ends the run there

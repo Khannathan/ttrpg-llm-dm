@@ -67,6 +67,7 @@ def _new_card_fight(
     specs: list[dict[str, Any]],
     dice: Dice,
     foe_level: int | None = None,
+    vesper: str | None = None,
 ) -> cfight.CardFight:
     """A card fight: every hero and companion brings the deck their sheet gives them.
     ``foe_level``: the foes' own level (a grind spot), not the party's."""
@@ -101,6 +102,15 @@ def _new_card_fight(
         mine = [int(h.get("level", 1)) for h in heroes]
         held = tiers.travel_level(store, round(sum(mine) / len(mine)), _core._party_hex(store))
         foe_level = held
+    if vesper and vesper != "hunt":
+        from app.play.vesperfall import blessing
+
+        district = play["vesper"]
+        for h in heroes:
+            if h["controlled"] == "player":
+                h["deck"].extend(blessing(k, h["level"]) for k in district["run"]["cards"])
+                if district.get("clue"):
+                    h["ward"] += 3
     battle = ceng.start_battle(
         rng,
         heroes,
@@ -111,6 +121,8 @@ def _new_card_fight(
         foe_hp=grd.reference_hp(foe_level) if foe_level else None,
         status_defs=wst.of(store),
     )
+    if vesper:
+        battle["vesper"] = vesper
     if held:
         battle["continent_level"] = held
     return cfight.CardFight(battle)
@@ -564,6 +576,13 @@ async def _end_combat(
     dice: Dice | None = None,
 ) -> None:
     """Settle the fight's results in code, then let the DM narrate the aftermath."""
+    if fight.battle.get("vesper"):
+        if fight.status != "defeat" or not play.get("permadeath"):
+            from app.play.vesperfall import resolve
+
+            resolve(store, play, character, fight, dice or Dice())
+            return
+        play["vesper"].pop("run", None)
     if (getattr(fight, "battle", None) or {}).get("naval"):
         await _end_naval(store, play, character, fight, dice)
         return
@@ -850,7 +869,7 @@ async def _after_cards(
     play["combat"] = fight.to_dict()
     if fight.status != "active":
         await _end_combat(llm, store, play, character, fight, dice)
-    else:
+    elif not fight.battle.get("vesper"):
         await _round_line(llm, store, play, character, fight, round_before)
     return await _finish(llm, store, play, character)
 

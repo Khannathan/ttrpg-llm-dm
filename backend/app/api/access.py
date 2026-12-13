@@ -23,7 +23,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.llm import activity
-from app.play import adventures
+from app.play import adventures, parties
 
 COOKIE = "ttrpg_session"
 
@@ -185,11 +185,15 @@ async def middleware(request: Request, call_next):
         hero = adventures.enter(store, account["id"], app.accounts.host()["id"])
         request.state.hero_id = hero
     response = await call_next(request)
+    if path.endswith("/play/vesperfall/position"):
+        return response  # coordinates are not gameplay changes
     if world_id and method != "GET" and response.status_code < 400:
         # Tell everyone else looking at this world to refresh what changed.
         m = _WORLD.match(path)
         area = ((m.group(2) or "") if m else "").split("/")[0] or "world"
         hero = getattr(request.state, "hero_id", "")
+        if hero and area == "play" and app.worlds.exists(world_id):
+            hero = parties.adventure_of(app.worlds.open(world_id), hero)
         app.events.publish(
             world_id, "changed", {"area": area, "by": account["id"], "who": account["name"], "hero": hero}
         )

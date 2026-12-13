@@ -1,3 +1,4 @@
+import {Preview} from "../components/Preview";
 import { useEffect, useState } from "react";
 import { api, editor, type WorldSummary } from "../api";
 import { go } from "../router";
@@ -47,6 +48,7 @@ export function WorldList() {
     <div className="page">
       <div className="measure">
         <h1>Your worlds</h1>
+        {isHost && <Preview/>}
         <p className="lede">
           {isHost
             ? "Each world is built by your local model from a few lines of your own. Pick one to explore, or start a new one."
@@ -83,7 +85,7 @@ export function WorldList() {
             {worlds.map((w) => (
               <li key={w.id}>
                 <div>
-                  <a className="world-name" href={`#/world/${w.id}`}>
+                  <a className="world-name" href={`#/world/${w.id}/play`}>
                     {w.status === "ready" ? w.name : w.name || "Unnamed world"}
                   </a>
                   {w.tagline && <span className="tagline">{w.tagline}</span>}

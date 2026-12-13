@@ -7,8 +7,8 @@ at level 5 (a second attack) at level 21. Levels inside a rank give a fifth of a
 hit points each, and card and foe strength grow smoothly with ``span`` (a rank count
 with fractions).
 
-XP: hours to reach level L ≈ 150 × ((L−1)/99)², about 150 hours of active play from 1 to
-100, so level 50 (today's cap) comes at about 37 hours. With a quadratic curve each fight
+XP: hours to reach level L ≈ 100 × ((L−1)/99)², about 100 hours of active play from 1 to
+100, so level 50 comes at about 25 hours. With a quadratic curve each fight
 is worth about the same XP at every level; fights simply take more of them as you rise.
 Levels 51-100 (ranks 11-20) add hit points and card strength; class data stops at rank 10
 (``class_rank``).
@@ -21,8 +21,8 @@ MAX_LEVEL = 100
 POWER_MAX = 150  # foes and gear on Endgame continents (app/play/tiers.py) grow past the hero cap
 FULL_LEVEL = 100
 CLASS_RANKS = 10  # classes, abilities, spell tiers and subclasses are written for ranks 1-10
-XP_STEP = 70  # XP to reach level L = XP_STEP × (L−1)²; a fight of about 2 minutes gives ~150 XP
-HOURS_TO_FULL = 150
+XP_STEP = 70  # keep the introductory levels intact
+HOURS_TO_FULL = 100
 
 
 def rank(level: int) -> int:
@@ -48,7 +48,11 @@ def first_level(rank_: int) -> int:
 
 def xp_for(level: int) -> int:
     """Total XP needed to reach this level."""
-    return XP_STEP * (max(1, int(level)) - 1) ** 2
+    # Preserve early unlocks and taper the remaining cost to two thirds
+    # of the original cap. Keep existing earned XP on older saves.
+    n = max(0, int(level) - 1)
+    discount = XP_STEP * (MAX_LEVEL - 1)**2 / (3 * (MAX_LEVEL - 6)**2)
+    return XP_STEP * n**2 - round(discount * max(0, n - 5)**2)
 
 
 # XP to reach each level, index 0 = level 1.
@@ -57,7 +61,7 @@ XP_TABLE = [xp_for(lv) for lv in range(1, MAX_LEVEL + 1)]
 
 def hours_to(level: int) -> float:
     """Roughly how many hours of active play reaching this level takes."""
-    return HOURS_TO_FULL * ((max(1, int(level)) - 1) / (FULL_LEVEL - 1)) ** 2
+    return HOURS_TO_FULL * xp_for(level) / xp_for(FULL_LEVEL)
 
 
 def share_of_rank(total: int, level: int) -> int:

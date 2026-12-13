@@ -1,0 +1,420 @@
+.vf-preview {
+  background:
+    linear-gradient(90deg, #110f1def 15%, #15111dce 45%, transparent),
+    url(/assets/vesperfall.webp) center/cover;
+  padding: 1.5rem;
+  border: 1px solid #aa874c;
+  margin: 1rem 0;
+  color: #fff3d7;
+}
+.vf-preview h2 {
+  font: 2.3rem var(--serif);
+  color: #ffda86;
+  margin: 0.3rem 0;
+}
+.vf-preview p {
+  max-width: 24em;
+}
+.vf {
+  --table: #100f1e;
+  --panel: #191826;
+  --panel-raised: #242135;
+  --ink: #fff0d3;
+  --brass: #f7ce80;
+  --brass-dim: #947445;
+  --ink-dim: #d1c5b2;
+  --line: #594f4c;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #0a0a12;
+  color: var(--ink);
+  font: 17px var(--sans);
+  overflow: auto;
+}
+.vf header,
+.vf footer {
+  background: linear-gradient(110deg, #14131e, #1e1b2a 55%, #12131c);
+  padding: 10px max(16px, 3vw);
+  border-block: 1px solid #957346;
+  box-shadow: 0 0 16px #000;
+  position: relative;
+  z-index: 1;
+}
+.vf header,
+.vf-line,
+.vf nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vf small,
+.vf-preview small {
+  color: #f1c579;
+  letter-spacing: 2px;
+  font-size: 12px;
+}
+.vf-health {
+  font: bold 13px var(--sans);
+  background: #130e18;
+  position: relative;
+  isolation: isolate;
+  border: 1px solid #835845;
+  width: 150px;
+  text-align: center;
+  margin-top: 3px;
+  color: #fff;
+}
+.vf-health span {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#ae3841, #72202c);
+  transition: width 0.25s;
+}
+.vf-name {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font: clamp(22px, 2.6vw, 33px) var(--serif);
+  letter-spacing: 2px;
+  color: #ffe1a0;
+  text-shadow: 0 2px #000;
+}
+.vf nav button,
+.vf nav a,
+.vf-shade button,
+.vf-marker {
+  cursor: pointer;
+  border: 1px solid #947445;
+  background: #181626;
+  color: #ffe4b1;
+  font: inherit;
+  padding: 6px 12px;
+  text-decoration: none;
+}
+.vf button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.vf nav a:hover,
+.vf button:not(:disabled):hover,
+.vf button:focus-visible,
+.vf .close {
+  background-color: #493327;
+  color: #fff2ce;
+  border-color: #ffdb84;
+  box-shadow: 0 0 14px #ffcc5a4d;
+}
+.vf-viewport {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  container-type: size;
+  background: radial-gradient(#211b30, #060610);
+}
+.vf-field {
+  aspect-ratio: 1000/563;
+  width: min(100cqw, 177.62cqh);
+  position: relative;
+  background-size: 100% 100%;
+  isolation: isolate;
+}
+.vf-field canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  position: absolute;
+  cursor: crosshair;
+  inset: 0;
+}
+.vf-marker {
+  position: absolute;
+  transform: translate(-50%, -100%) translateY(-44px);
+  white-space: nowrap;
+  font: clamp(13px, 1.4vw, 18px) var(--serif);
+  box-shadow: 0 2px 6px #050410;
+  background: #110f1de8;
+  padding: 5px 12px;
+}
+.vf-marker:after {
+  position: absolute;
+  content: "";
+  bottom: -11px;
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: #ffda78;
+  box-shadow: 0 0 6px #080411;
+}
+.vf footer {
+  font-size: 16px;
+  max-height: 22vh;
+  overflow: auto;
+}
+.vf-line {
+  margin-bottom: 4px;
+  color: #f7ce80;
+}
+.vf-line span:last-child {
+  color: #cec3b1;
+}
+.vf-error {
+  color: #ffb59d;
+}
+.vf-shade,
+.vf-battle {
+  position: absolute;
+  inset: 0;
+  background: #07071287;
+  display: flex;
+  overflow: auto;
+  padding: 14px;
+}
+.vf-shade section {
+  position: relative;
+  max-width: 100%;
+  width: 540px;
+  margin: auto;
+  background: linear-gradient(#242234, #13121f);
+  border: 1px solid #d5ac66;
+  outline: 1px solid #655039;
+  outline-offset: -6px;
+  box-shadow: 0 12px 52px #05030b;
+  padding: 28px;
+}
+.vf-shade h2 {
+  color: #ffe4ae;
+  font: 30px var(--serif);
+  margin: 6px 0;
+}
+.vf-shade button {
+  margin: 4px 6px 4px 0;
+}
+.vf-shade .vf-main {
+  background: #75412d;
+  border-color: #dc9f51;
+  color: #fff1cc;
+}
+.vf-shade .vf-close {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  font-size: 20px;
+  padding: 1px 10px;
+}
+.vf-shade textarea {
+  width: 100%;
+  min-height: 5em;
+  background: #10101b;
+  color: var(--ink);
+  font: inherit;
+}
+.vf-shade article {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.vf-shade article p {
+  margin: 3px 0;
+}
+.vf-draft {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.vf-draft button {
+  flex: 1;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: linear-gradient(165deg, #453046, #201b30);
+  font-size: 16px;
+}
+.vf-draft strong {
+  color: #ffdd98;
+  font: 21px var(--serif);
+}
+.vf-draft span {
+  color: #eee1ca;
+}
+.vf .vf-battle .card-battle {
+  margin: auto;
+  flex: none;
+  width: min(1100px, 100%);
+  max-height: none;
+  overflow: visible;
+  color: var(--ink);
+  background: #12111fdf;
+  border: 1px solid var(--brass-dim);
+  padding: 14px;
+}
+.vf .cb-tile {
+  background: #1c1a29;
+}
+.vf .game-card {
+  background: linear-gradient(#2a2639, #14121d);
+  border-color: #af8a57;
+  color: var(--ink);
+}
+.vf .cb-hand .game-card {
+  animation: vfdraw 0.18s ease-out;
+}
+@keyframes vfdraw {
+  from {
+    transform: translateY(10px);
+    opacity: 0.35;
+  }
+}
+@media (max-width: 950px) {
+  .vf-name {
+    position: static;
+    transform: none;
+  }
+  .vf header {
+    padding: 6px 10px;
+  }
+  .vf nav {
+    gap: 4px;
+  }
+  .vf nav > * {
+    font-size: 15px !important;
+    padding: 5px !important;
+  }
+  .vf-marker {
+    transform: translate(-50%, -100%) translateY(-22px);
+    padding: 3px 6px;
+  }
+}
+@media (max-width: 620px) {
+  .vf-name {
+    display: none;
+  }
+  .vf-draft {
+    flex-wrap: wrap;
+  }
+  .vf-draft button {
+    flex-basis: 100%;
+    gap: 2px;
+  }
+  .vf-line span:last-child {
+    display: none;
+  }
+  .vf-marker {
+    font-size: 12px;
+  }
+  .vf footer {
+    font-size: 14px;
+  }
+}
+.vf .ascii-art {
+  display: none;
+}
+.vf .vf-glyph {
+  display: block;
+  align-self: center;
+  flex: none;
+  width: clamp(46px, 8vh, 78px);
+  aspect-ratio: 1;
+  background: #090617 url(/assets/vesper-icons.webp) 0 0/400% 200%;
+  border-radius: 50%;
+  box-shadow: 0 0 14px #090610;
+  margin: 3px auto;
+}
+.vf .type-guard .vf-glyph {
+  background-position: 33.333% 0;
+}
+.vf .type-spell .vf-glyph {
+  background-position: 66.666% 0;
+}
+.vf .type-technique .vf-glyph {
+  background-position: 0 100%;
+}
+.vf .type-gambit .vf-glyph {
+  background-position: 33.333% 100%;
+}
+.vf .type-junk .vf-glyph {
+  background-position: 100% 0;
+}
+.vf .foe .vf-glyph {
+  background-position: 66.666% 100%;
+}
+.vf .foe .vf-glyph.boss,
+.vf .foe .vf-glyph.elite {
+  background-position: 100% 100%;
+}
+.vf .card-battle > h2 {
+  text-align: center;
+  font-size: 26px;
+  margin: 0 0 8px;
+}
+.vf .card-battle > .muted.small:last-child {
+  display: none;
+}
+.vf .cb-side {
+  display: inline-block;
+  vertical-align: middle;
+  width: 50%;
+  margin-bottom: 0;
+}
+.vf .cb-row {
+  justify-content: center;
+}
+.vf .cb-hand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.vf .cb-hand li {
+  width: clamp(145px, 17vw, 193px);
+}
+.vf .cb-hand .game-card {
+  padding: 10px 12px;
+  gap: 3px;
+  min-height: 0;
+}
+.vf .cb-hand .card-name {
+  text-align: center;
+  width: 100%;
+  line-height: 1.05;
+}
+.vf .cb-hand .card-type {
+  align-self: center;
+}
+.vf .card-battle .cb-belt {
+  margin: 5px 0;
+}
+@media (max-width: 560px) {
+  .vf .cb-side {
+    width: 100%;
+  }
+  .vf .cb-hand li {
+    width: 46%;
+  }
+}
+
+.vf .ready,
+.vf footer button {
+  background: #58352e;
+  color: #ffda86;
+  border: 1px solid #d6a75b;
+  font-weight: bold;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.vf .cb-side .cb-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+.vf .cb-side .cb-row > li {
+  width: min(240px, 100%);
+}

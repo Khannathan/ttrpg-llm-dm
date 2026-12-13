@@ -55,11 +55,15 @@ def finish(store: WorldStore, play: dict[str, Any], character: dict[str, Any]) -
     if not d or not d.get("over"):
         return
     pay = dlv.payout(d)
-    character["xp"] = int(character.get("xp", 0)) + pay["xp"]
-    character["gold"] = int(character.get("gold", 0)) + pay["gold"]
+    for hero in [character, *_core._fellows(store, character)]:
+        hero["xp"] = int(hero.get("xp", 0)) + pay["xp"]
+        hero["gold"] = int(hero.get("gold", 0)) + pay["gold"]
+        if pay["card"]:
+            crw.offer(hero, "quest")
+        if hero is not character:
+            _core._save_character(store, hero)
     extra = ""
     if pay["card"]:
-        crw.offer(character, "quest")
         extra = " A card offer waits on your deck screen."
     how = {"cleared": "You clear", "lost": "You are driven out of", "left": "You leave"}.get(d["result"], "You leave")
     play["turn"] += 1
@@ -111,6 +115,8 @@ async def delve_action(llm: LLMService, dice: Dice, store: WorldStore, action: s
     if play.get("challenge"):
         raise _core.PlayError("Finish the challenge first")
     d = play.get("delve")
+    if (play.get("vesper") or {}).get("run"):
+        raise _core.PlayError("Leave the abbey before starting a delve")
     if action == "start":
         if d:
             raise _core.PlayError(f"You're already delving into {d['name']}")

@@ -164,7 +164,7 @@ export function CardBattle({
                 >
                   <CardCost c={c} now={c.cost_now} />
                   <span className="card-name">{c.name}</span>
-                  <AsciiArt rows={c.art} />
+                  <span className="vf-glyph" aria-hidden="true"/><AsciiArt rows={c.art} />
                   <span className="card-type">
                     {TYPE_LABEL[c.type]}
                     {c.tier ? ` · tier ${c.tier}` : ""}
@@ -251,6 +251,7 @@ function Tile({
         {mine && <span className="muted small"> (you)</span>}
         {f.threat && f.threat !== "standard" && <span className="cb-threat">{f.threat}</span>}
       </span>
+      {f.side === "foe" && <span className={"vf-glyph "+f.threat} aria-hidden="true"/>}
       {f.side === "foe" && <AsciiArt rows={f.art} big={f.threat === "boss"} />}
       <span className="cb-hp" aria-label={`${f.hp} of ${f.max_hp} HP`}>
         <span className="cb-hp-fill" style={{ width: `${pct}%` }} />

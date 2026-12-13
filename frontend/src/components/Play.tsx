@@ -1,4 +1,5 @@
 // The game itself: the story log, what you say to the DM, rolls, fights and rest.
+import { Vesperfall } from "./Vesperfall";
 import { useEffect, useRef, useState } from "react";
 import { api, listen, type PlayMessage, type PlayState, type Quest } from "../api";
 import { Paragraphs } from "../md";
@@ -41,6 +42,7 @@ export function Play({ worldId }: { worldId: string }) {
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [beginAgain, setBeginAgain] = useState(false);
   const [choosing, setChoosing] = useState(false); // picking which of your heroes to play
+  const [exploring, explore] = useState(true);
   const [panel, setPanel] = useState<Panel>("story");
   const [notice, setNotice] = useState<string | null>(null);
   const [live, setLive] = useState<string>(""); // the DM's narration as it's written
@@ -165,6 +167,8 @@ export function Play({ worldId }: { worldId: string }) {
       return true;
     } catch (e) {
       setError((e as Error).message);
+      // A simultaneous party action may have arrived while our listener was busy.
+      if (state?.at_vesperfall) await api.play(worldId).then(setState).catch(() => {});
       return false;
     } finally {
       setBusy(null);
@@ -212,9 +216,15 @@ export function Play({ worldId }: { worldId: string }) {
   const quests = state.quests ?? [];
   const hubs = hubsFor(state, worldId, (roster.roster?.room ?? 4 - state.companions.length - 1) > 0);
 
+  const accessible = state.at_vesperfall && !over && !state.journey && !state.play.delve &&
+    !state.play.challenge && !state.play.pending_check && state.play.away?.status !== "active";
+  if (exploring && accessible)
+    return <Vesperfall key={state.character.id} world={worldId} state={state} run={run} busy={busy}
+       error={error} leave={p=>{setPanel(p);explore(false)}} />;
   return (
     <div className="play-layout">
       <section className="play-main" aria-label={PANEL_LABEL[panel]}>
+        {accessible && <button className="btn vf-return" onClick={()=>explore(true)}>Explore Vesperfall</button>}
         <HubNav hubs={hubs} panel={panel} onPanel={setPanel} />
         {trading.trade && (
           <TradeWindow

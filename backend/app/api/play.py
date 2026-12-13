@@ -693,3 +693,46 @@ def loot(world_id: str, loot_id: str, body: LootRequest, request: Request) -> di
     _party_call(lambda: session.claim_loot(store, hero, loot_id, body.choice))
     session.settle_loot(store, set(_online_players(request, store, ADVENTURE.get())), dice)
     return session.view(store)
+
+
+class VesperMove(BaseModel):
+    action: Literal["ask", "mine", "forge", "hunt", "rest", "share", "enter", "draft", "crypt", "shrine", "boss", "extract"]
+    choice: str = Field(default="", max_length=600)
+    revision: int = Field(default=0, ge=0)
+
+
+@router.post("/vesperfall")
+async def vesperfall(world_id: str, body: VesperMove, request: Request) -> dict[str, Any]:
+    from app.play import vesperfall as district
+
+    store = _ready(request, world_id)
+    if body.action in {"enter", "extract", "draft", "crypt", "shrine", "boss", "hunt"}:
+        _may_lead(request, store)
+    return await _run(request, world_id, lambda: district.act(
+        store, _state(request).llm, dice, body.action, body.choice, body.revision
+    ), store, "Vesperfall")
+
+
+class Position(BaseModel):
+    x: int = Field(ge=0, le=1000)
+    y: int = Field(ge=0, le=563)
+    abbey: bool
+
+
+@router.post("/vesperfall/position")
+async def position(world_id: str, body: Position, request: Request) -> dict[str, list[int]]:
+    """Ephemeral party coordinates. Never trigger an action or write a save."""
+    store = _ready(request, world_id)
+    hero = _me(request)
+    adventure = ADVENTURE.get()
+    ids = parties.players(store, adventure)
+    if len(ids) < 2 or hero not in ids:
+        return {}
+    now = time.monotonic()
+    cache = _state(request).vesper_positions
+    for key, (_, _, t) in list(cache.items()):
+        if now - t > 4:
+            del cache[key]
+    cache[world_id, adventure, body.abbey, hero] = (body.x, body.y, now)
+    return {other: [x, y] for (world, party, room, other), (x, y, _) in cache.items()
+            if world == world_id and party == adventure and room == body.abbey and other in ids and other != hero}

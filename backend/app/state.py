@@ -23,6 +23,7 @@ class AppState:
     events: EventHub
     # world id -> when someone last asked anything about it (the clock runs while it's visited)
     visits: dict[str, float] = field(default_factory=dict)
+    vesper_positions: dict[tuple[str, str, bool, str], tuple[int, int, float]] = field(default_factory=dict)
     ticker: Any = None
     artist: Any = None  # draws card and foe pictures in the background (app/art/draw.py)
 

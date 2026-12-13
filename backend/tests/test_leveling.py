@@ -54,9 +54,10 @@ def test_xp_table_and_proficiency():
     assert st["pending"] == 1 and st["xp_next"] == 70 and st["xp_this"] == 0
 
 
-def test_xp_curve_spreads_150_hours_over_100_levels():
+def test_xp_curve_spreads_100_hours_over_100_levels():
     assert lv.MAX_LEVEL == 100 and lv.XP_TABLE[-1] == lv.xp_for(100)
-    assert round(lv.hours_to(100)) == 150 and 36 <= lv.hours_to(50) <= 38
+    assert round(lv.hours_to(100)) == 100 and 25 <= lv.hours_to(50) <= 26
+    assert 455000 <= lv.xp_for(100) <= 460000
     # Each level asks for a little more than the last, never less.
     gaps = [b - a for a, b in zip(lv.XP_TABLE, lv.XP_TABLE[1:])]
     assert all(b > a for a, b in zip(gaps, gaps[1:]))

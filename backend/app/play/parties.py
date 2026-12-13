@@ -178,6 +178,8 @@ def _save(store: WorldStore, parties: dict[str, Any]) -> None:
 
 def _not_fighting(store: WorldStore, adventure: str, who: str) -> None:
     play = _meta(store, "play", adventure) or {}
+    if (play.get("vesper") or {}).get("run"):
+        raise PartyError("Leave the abbey before changing parties")
     if play.get("mode") == "combat":
         raise PartyError(f"{who} {'are' if who == 'You' else 'is'} in the middle of a fight")
     if play.get("over"):

@@ -1,5 +1,9 @@
 # TTRPG LLM DM
 
+**Vesperfall playtest** · [Controls, loot and co-op guide](docs/Vesperfall.md)
+
+On Windows, extract this branch and run **Vesperfall-Demo.bat**, then click **Play Vesperfall**. The demo uses its own saves and works without LM Studio. Use **start.bat** for your real DM. The district opens from Play at the starting hex.
+
 A local, text-first tabletop RPG run entirely by language models on your own PC through
 [LM Studio](https://lmstudio.ai). Describe a world; the game builds it (history, peoples,
 classes, factions, regions, towns, NPCs, a hex map and a lore codex), then an AI Dungeon

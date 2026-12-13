@@ -407,6 +407,8 @@ async def act(
     """One DM turn. With ``group`` (several players' actions gathered in one window, each
     {hero, name, text}), the DM answers them all in one scene."""
     play, character = _core._require(store)
+    if (play.get("vesper") or {}).get("run"):
+        raise _core.PlayError("Leave the abbey to resume the campaign story")
     if play["mode"] == "combat":
         raise _core.PlayError(_core.fight_busy(play))
     if play.get("challenge"):

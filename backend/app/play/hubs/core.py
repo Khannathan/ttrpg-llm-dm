@@ -178,6 +178,7 @@ def view(store: WorldStore, after_id: int = 0) -> dict[str, Any]:
         _save_character(store, character)
     combat = play.get("combat") if play else None
     return {
+        "at_vesperfall": bool(play and _party_hex(store) and _party_hex(store) == (store.get_meta("start") or {}).get("hex")),
         "active": bool(play),
         "adventure": adventure,
         "players": [
@@ -229,7 +230,7 @@ def card_view(battle: dict[str, Any], character: dict[str, Any] | None, store: W
     out["me"] = me["id"] if me else None
     if battle.get("naval"):
         out["naval"] = {**battle["naval"], "boardable": [f["id"] for f in naval.boardable(battle)]}
-    if store is not None:
+    if store is not None and not battle.get("vesper"):
         gallery.dress_foes(store, [f for f in out["fighters"] if f["side"] == "foe"])
         gallery.dress_cards(store, [c for f in out["fighters"] for c in f.get("hand") or []])
     return out

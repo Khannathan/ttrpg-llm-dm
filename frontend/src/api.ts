@@ -783,6 +783,7 @@ export interface CharacterChoices {
 }
 
 export interface Item {
+  bell_roll?: { ward: number; guard: number; origin: string };
   id: string;
   base: string;
   kind: "weapon" | "armor" | "shield" | "cape" | "ring" | "earring" | "amulet" | "belt" | "mount" | "horn" | "consumable" | "gear" | "scroll" | "material";
@@ -949,6 +950,8 @@ export interface InFight {
 }
 
 export interface Character {
+  vesper?: { ore: number; hunts: number; clears: number; silver: number; last?: string; mine_at?: number };
+  skill_xp?: Record<string, number>;
   id: string;
   in_fights?: InFight[];
   /** Sent with the sheet and companion lists: see PlayState.card_power. */
@@ -1370,6 +1373,7 @@ export interface WorldClock {
 }
 
 export interface PlayState {
+  at_vesperfall?: boolean;
   active: boolean;
   adventure?: string;
   players?: { id: string; name: string; level: number; hp: number; max_hp: number; armor_class: number; card_power?: number | null }[];
@@ -1381,6 +1385,10 @@ export interface PlayState {
     pending_check: PendingCheck | null;
     challenge?: Challenge | null;
     delve?: Delve | null;
+    vesper?: {
+      clue?: boolean; revision?: number; notice?: string;
+      run?: { stage: string; gold: number; cards: string[]; offer: string[]; route?:string };
+    };
     suggestions: string[];
     difficulty?: Difficulty;
     permadeath?: boolean;
@@ -1935,6 +1943,10 @@ export const api = {
       body: JSON.stringify({ action }),
     }),
   rollCheck: (worldId: string) => call<PlayState>(`/api/worlds/${worldId}/play/roll`, { method: "POST" }),
+  vesperPosition:(w:string,x:number,y:number,abbey:boolean)=>
+    call<Record<string,[number,number]>>(`/api/worlds/${w}/play/vesperfall/position`, {method:"POST",body:JSON.stringify({x,y,abbey})}),
+  vesper: (w:string, action:string, choice:string, revision:number) =>
+    call<PlayState>(`/api/worlds/${w}/play/vesperfall`, {method:"POST", body:JSON.stringify({action,choice,revision})}),
   delve: (worldId: string, action: "start" | "next" | "choose" | "leave", option?: number) =>
     call<PlayState>(`/api/worlds/${worldId}/play/delve`, { method: "POST", body: JSON.stringify({ action, option }) }),
   playChallenge: (worldId: string, cards: string[]) =>
