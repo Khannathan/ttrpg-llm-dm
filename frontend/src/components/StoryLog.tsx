@@ -1,5 +1,5 @@
 // The story log: what the DM, the dice and the fights said, newest at the bottom.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Character, type PlayMessage, type PlayState, type Quest } from "../api";
 import { Paragraphs } from "../md";
 import { QuestCard } from "./Quests";
@@ -95,21 +95,38 @@ export function recapText(s: PlayState): string | null {
   return s.recap?.trim() || null;
 }
 
-export function Message({
-  m,
-  name,
-  first,
-  fresh,
-  quests,
-  onQuest,
-}: {
+type MessageProps = {
   m: PlayMessage;
   name: string;
   first: boolean;
   fresh: boolean;
   quests: Quest[];
   onQuest?: (q: Quest, action: "accept" | "decline" | "abandon") => void;
-}) {
+};
+
+// One story line. If its data isn't what the drawing code expects (an older or newer
+// save, a new kind of roll), show its plain text instead of taking the whole page down.
+export class Message extends Component<MessageProps, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error(`Story line ${this.props.m.id} (${this.props.m.kind}) couldn't be drawn:`, error);
+  }
+  render(): ReactNode {
+    const { m } = this.props;
+    if (this.state.broken)
+      return (
+        <p className={`msg-mark msg-${m.kind}`}>
+          <span>{m.text}</span>
+        </p>
+      );
+    return <MessageBody {...this.props} />;
+  }
+}
+
+function MessageBody({ m, name, first, fresh, quests, onQuest }: MessageProps) {
   switch (m.kind) {
     case "quest": {
       // An offer still waiting for an answer gets its card right in the story.
@@ -155,7 +172,8 @@ export function Message({
         </div>
       );
     case "roll":
-      return <RollCard m={m} fresh={fresh} />;
+      // Deck skill checks (challenges) are played with cards, not a d20.
+      return m.data?.challenge && !m.data?.roll ? <ChallengeCard m={m} /> : <RollCard m={m} fresh={fresh} />;
     case "camp":
       return (
         <div className="msg msg-dm msg-camp">
@@ -223,6 +241,29 @@ export function RollCard({ m, fresh }: { m: PlayMessage; fresh: boolean }) {
         </div>
       </div>
       <span className="verdict">{rolling.done ? (success ? "Success" : "Failure") : ""}</span>
+    </div>
+  );
+}
+
+// How a deck skill check ended: points scored against the target, round by round.
+export function ChallengeCard({ m }: { m: PlayMessage }) {
+  const { challenge: ch, success } = m.data;
+  const rounds: number = ch.round ?? ch.log?.length ?? 0;
+  return (
+    <div className={`roll-card ${success ? "ok" : "fail"}`}>
+      <span className="d20" aria-hidden="true">
+        <span>{ch.score}</span>
+      </span>
+      <div>
+        <div className="roll-what">
+          {ch.label} challenge{ch.mode && ch.mode !== "normal" ? ` with ${ch.mode}` : ""} to {String(ch.reason ?? "").replace(/^to\s+/i, "")}
+        </div>
+        <div className="roll-math num">
+          <strong>{ch.score}</strong> of {ch.target} points in {rounds} round{rounds === 1 ? "" : "s"} · DC {ch.dc}
+          {!success && ch.stake?.text ? ` · cost ${ch.stake.text}` : ""}
+        </div>
+      </div>
+      <span className="verdict">{success ? "Success" : "Failure"}</span>
     </div>
   );
 }
