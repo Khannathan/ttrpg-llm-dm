@@ -90,7 +90,7 @@ def rule_for(method: str, path: str) -> str:
         rest = m.group(2) or ""
         if rest == "" and method == "DELETE":
             return HOST
-        if rest in ("resume", "export", "settings", "invites", "members") or rest.startswith(
+        if rest in ("resume", "export", "bug-report", "settings", "invites", "members") or rest.startswith(
             ("editor/", "backups", "invites/", "members/", "review", "rebuild")
         ):
             return HOST

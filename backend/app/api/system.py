@@ -10,6 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 
 from app.config import AppSettings
+from app.llm.habits import ModelHabits
 from app.llm.client import LLMError, LMStudioClient, ModelManagementUnsupported
 from app.llm.models import resolve_model_key
 
@@ -70,6 +71,11 @@ async def llm_status(request: Request) -> dict[str, Any]:
         role: {"configured": p.model, "resolved": resolve_model_key(p.model, keys)}
         for role, p in (("worldgen", settings.worldgen), ("dm", settings.dm))
     }
+    habits = ModelHabits()
+    for role, p in (("worldgen", settings.worldgen), ("dm", settings.dm)):
+        h = habits.get(p.model)
+        # A model LM Studio won't let us set thinking for, which thinks anyway: say so.
+        profiles[role]["always_thinks"] = int(h.get("thinks", 0)) if h.get("refuses") or p.reasoning == "auto" else 0
     return {"mode": "lmstudio", "reachable": True, "models": listing, "profiles": profiles}
 
 

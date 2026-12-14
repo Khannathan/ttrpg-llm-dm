@@ -57,7 +57,8 @@ def test_a_budget_caps_reply_tokens_unless_the_model_thinks():
         assert svc._room("dm", prof) == 300
     thinking = _service(reasoning="high")
     with budget(300):
-        assert thinking._room("dm", thinking.profile("dm")) == 4096
+        # Thinking gets 3 times the reply tokens, up to 3/4 of the 8,192 context.
+        assert thinking._room("dm", thinking.profile("dm")) == 6144
 
 
 def test_flavour_calls_step_aside_when_live_play_queues():

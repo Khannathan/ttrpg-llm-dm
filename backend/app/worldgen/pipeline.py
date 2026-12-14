@@ -38,6 +38,13 @@ PENDING = "npcs_pending"  # settlement data: its people are written on the first
 MAP_BUILT = "map_built"  # meta: the map is drawn; a resume keeps it (and the player's paint)
 
 
+def _took(seconds: float) -> str:
+    if seconds < 60:
+        return f"{round(seconds)} s"
+    m = round(seconds / 60)
+    return f"{m} min" if m < 60 else f"{m // 60} h {m % 60} min"
+
+
 class PausedForReview(Exception):
     """Raised inside ``run`` when a step waits for the player to look it over."""
 
@@ -133,6 +140,19 @@ class WorldGenerator:
         )
 
     async def _progress(self, step: str, status: str, message: str = "") -> None:
+        # How long each step took, kept for the World builder panel (a resumed step adds up).
+        started = getattr(self, "_step_started", None)
+        if started is None:
+            started = self._step_started = {}
+        if status == "running" and step not in started:
+            started[step] = time.time()
+        elif status == "done" and step in started:
+            took = time.time() - started.pop(step)
+            times = dict(self.store.get_meta("step_seconds") or {})
+            times[step] = round(float(times.get(step, 0)) + took, 1)
+            self.store.set_meta("step_seconds", times)
+            if not message and took >= 1:
+                message = f"took {_took(took)}"
         if self.on_progress:
             result = self.on_progress(step, status, message)
             if result is not None:

@@ -9,6 +9,7 @@ const POLL_MS = 2000;
 function secs(s: number): string {
   if (s < 60) return `${Math.round(s)} s`;
   const m = Math.floor(s / 60);
+  if (m >= 60) return `${Math.floor(m / 60)} h ${m % 60} min`;
   return `${m} min ${Math.round(s - m * 60)} s`;
 }
 
@@ -179,6 +180,29 @@ export function BuilderPanel({ worldId, onClose }: { worldId: string; onClose: (
               </p>
             </>
           )}
+
+          {!!b.step_seconds?.length && (
+            <>
+              <h3>Where world creation's time went</h3>
+              {b.generation_seconds ? <p className="muted small">{secs(b.generation_seconds)} in all.</p> : null}
+              <ul className="builder-list">
+                {b.step_seconds.slice(0, 8).map((x) => (
+                  <li key={x.step}>
+                    <span className="builder-what">{x.label}</span>
+                    <span className="muted small">{secs(x.seconds)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          <h3>Something went wrong?</h3>
+          <p className="muted small">
+            A bug report holds this world, the model's replies and your settings (not the LM Studio password), so one file shows what happened.
+          </p>
+          <a className="btn" href={`/api/worlds/${worldId}/bug-report`} download>
+            Save a bug report
+          </a>
 
           {b.recent.length > 0 && (
             <>

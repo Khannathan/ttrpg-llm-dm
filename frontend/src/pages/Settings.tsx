@@ -41,6 +41,11 @@ function ModelPicker({
           {resolved ? `Uses ${resolved}` : "No downloaded model matches this name. Pick one from the list."}
         </span>
       )}
+      {!!status?.profiles[role]?.always_thinks && (
+        <span className="hint error">
+          This model thinks before every answer (about {status.profiles[role].always_thinks} tokens a reply) and LM Studio won't let the game turn that off. The game leaves room for it, but every reply waits for the thinking. To stop it, set the model's prompt template to ChatML in LM Studio (Developer, Inference, Prompt Template), or pick a model that takes "Off" below.
+        </span>
+      )}
       <div className="field-row">
         <div className="field">
           <label htmlFor={`${id}-ctx`}>Context length</label>
@@ -314,7 +319,7 @@ function ParallelField({ value, onChange }: { value: number; onChange: (n: numbe
 }
 
 const JOBS: { job: ThinkingJob; label: string; hint: string }[] = [
-  { job: "worldgen", label: "World creation", hint: "History, factions, places. One-off and in the background: thinking may help the parts agree." },
+  { job: "worldgen", label: "World creation", hint: "History, factions, places. Off is best: with thinking on, an Epic world took 7 hours instead of about 1. Thinking gets 3 times the reply tokens, so raise Context length too." },
   { job: "drafts", label: "Classes, abilities, subclasses", hint: "Rare drafts the code then balances." },
   { job: "names", label: "Names", hint: "Grind spots, materials: short text gains little from thinking." },
   { job: "art", label: "Card and foe pictures", hint: "In the background. Measure to let the checker decide." },

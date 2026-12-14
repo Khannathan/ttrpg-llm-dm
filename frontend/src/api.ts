@@ -57,6 +57,9 @@ export interface BuilderState {
   waiting: ModelRequest[];
   elsewhere: number;
   recent: ModelRequest[];
+  /** Where world creation's time went, longest first. */
+  step_seconds?: { step: string; label: string; seconds: number }[];
+  generation_seconds?: number | null;
 }
 
 export interface WorldSummary {
@@ -1486,7 +1489,8 @@ export interface LLMStatus {
   reachable: boolean;
   error?: string;
   models: { key: string; display_name: string; params?: string | null; loaded: boolean | null }[];
-  profiles: Record<string, { configured: string; resolved: string | null }>;
+  /** always_thinks: tokens a reply this model spends thinking that the game can't turn off. */
+  profiles: Record<string, { configured: string; resolved: string | null; always_thinks?: number }>;
 }
 
 export class ApiError extends Error {

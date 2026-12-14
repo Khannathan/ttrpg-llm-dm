@@ -54,6 +54,28 @@ def export_world(registry: WorldRegistry, world_id: str) -> tuple[str, bytes]:
     return f"{safe}.ttrpgworld.zip", buf.getvalue()
 
 
+def bug_report(registry: WorldRegistry, world_id: str, settings: dict[str, Any]) -> tuple[str, bytes]:
+    """Everything needed to look into a problem, in one file: the world as exported, the
+    model reply logs, what the game learned about each model, and the settings (without
+    the LM Studio password)."""
+    from app.config import data_dir
+
+    filename, world = export_world(registry, world_id)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        with zipfile.ZipFile(io.BytesIO(world)) as w:
+            for info in w.infolist():
+                z.writestr(f"world/{info.filename}", w.read(info))
+        logs = data_dir() / "logs"
+        for name in ("llm-replies.old.jsonl", "llm-replies.jsonl", "model-habits.json"):
+            if (logs / name).is_file():
+                z.write(logs / name, f"logs/{name}")
+        llm = dict(settings.get("llm") or {})
+        llm.pop("api_token", None)
+        z.writestr("settings.json", json.dumps({**settings, "llm": llm}, indent=2))
+    return filename.replace(".ttrpgworld.zip", ".bug-report.zip"), buf.getvalue()
+
+
 def import_world(registry: WorldRegistry, blob: bytes) -> dict[str, Any]:
     if len(blob) > MAX_IMPORT_BYTES:
         raise EditError("That file is too big to be a world")
