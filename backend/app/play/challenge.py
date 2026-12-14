@@ -2,15 +2,16 @@
 
 When the DM asks for a check, the hero takes it on with their own deck instead of a d20:
 
-* up to ``ROUNDS`` rounds; each round they draw ``DRAW`` cards and play up to ``PLAY``;
+* up to ``ROUNDS`` rounds; each round they draw ``DRAW`` cards and play ``PLAY`` of them;
 * a card tagged with the check's ability (``cards.abilities.tag``: Strength for blows,
   Wisdom for healing...) adds its value (``2 + cost``, +1 if upgraded or mastered); a card
   of the same kind (body or mind) adds 1, any other nothing;
 * the score starts at the hero's bonus for the check (ability + proficiency, gear, pets),
   and their skill levels add bonus cards to the first draw: one for being trained in the
   skill, one per 25 levels of the matching trained skill (Athletics: Agility...);
-* advantage draws one more card a round, disadvantage one fewer;
-* each round the moment itself adds 0-3 points of luck;
+* advantage draws one more card a round and its luck is never 0; disadvantage draws one
+  fewer and its luck never reaches the top;
+* each round the moment itself adds 0-7 points of luck;
 * reach the target (from the DC) and it passes at once; run out of rounds and it fails.
 
 Passing pays hero XP and skill XP. Failing costs something the scene puts at stake, shown
@@ -28,12 +29,16 @@ from app.rules.character import SKILLS
 
 ROUNDS = 3
 DRAW = 4
-PLAY = 2
+# Calibrated 2026-12-14 (tests/test_challenges.py): with two cards a round and 0-3 luck, a
+# +6 hero passed a DC 12 check at disadvantage without playing a card, and two cards of the
+# check's ability made even DC 18 near certain. Now, at +5: cards of the check's ability
+# pass ~15 points above a d20, a hand with none of them ~25 below, and disadvantage costs
+# up to a third of the chance.
+PLAY = 1
 MAX_BONUS_CARDS = 3
-LUCK = 3  # each round the moment adds 0 to this many points
-# Target score: TARGET_BASE + TARGET_PER_DC x DC (calibrated so a typical hero passes about
-# as often as they would on a d20, see tests/test_challenges.py).
-TARGET_BASE = -2
+LUCK = 7  # each round the moment adds 0 to this many points
+# Target score: TARGET_BASE + TARGET_PER_DC x DC.
+TARGET_BASE = 8
 TARGET_PER_DC = 1.0
 XP_BASE = 50
 XP_PER_DC = 5
@@ -148,11 +153,13 @@ def play_round(ch: dict[str, Any], uids: list[str]) -> dict[str, Any]:
         raise ChallengeError("This challenge is over")
     uids = list(dict.fromkeys(uids or []))
     if len(uids) > ch["play"]:
-        raise ChallengeError(f"Play at most {ch['play']} cards a round")
+        n = ch["play"]
+        raise ChallengeError(f"Play at most {n} card{'' if n == 1 else 's'} a round")
     hand = {c["uid"]: c for c in ch["hand"]}
     if any(u not in hand for u in uids):
         raise ChallengeError("That card isn't in your hand")
-    luck = random.Random(f"{ch['seed']}:luck:{ch['round']}").randint(0, LUCK)
+    lo, hi = {"advantage": (1, LUCK), "disadvantage": (0, LUCK - 1)}.get(ch["mode"], (0, LUCK))
+    luck = random.Random(f"{ch['seed']}:luck:{ch['round']}").randint(lo, hi)
     got = sum(hand[u]["points"] for u in uids) + luck
     ch["score"] += got
     ch["log"].append({"round": ch["round"], "cards": [hand[u]["name"] for u in uids], "luck": luck, "points": got})

@@ -26,16 +26,16 @@ def test_cards_count_by_their_ability():
     assert chl.points({"ability": "STR", "cost": 2, "upgraded": True}, "STR") == 5
     assert chl.points({"ability": "CON", "cost": 1}, "STR") == 1  # same kind: body
     assert chl.points({"ability": "INT", "cost": 1}, "STR") == 0
-    assert chl.target(15) == 13
+    assert chl.target(15) == 23
 
 
-def test_a_challenge_runs_three_rounds_of_four_cards_two_played():
+def test_a_challenge_runs_three_rounds_of_four_cards_one_played():
     s = _hero()
     ch = chl.start({"skill": "athletics", "label": "Athletics", "dc": 40, "mode": "normal"}, s, decks.build_deck(s), 0, 3)
     assert len(ch["hand"]) == 4 + chl.bonus_cards(s, "Athletics")
     try:
-        chl.play_round(ch, [c["uid"] for c in ch["hand"][:3]])
-        raise AssertionError("three cards should be refused")
+        chl.play_round(ch, [c["uid"] for c in ch["hand"][:2]])
+        raise AssertionError("two cards should be refused")
     except chl.ChallengeError:
         pass
     for _ in range(3):
@@ -90,3 +90,19 @@ def test_failing_costs_the_stake(game):  # noqa: F811
     assert state["play"]["challenge"] is None
     assert state["character"]["gold"] == 500 - stake["amount"]
 
+
+
+def test_cards_decide_more_than_luck():
+    """Cards of the check's ability beat an empty hand; disadvantage lowers the odds."""
+    s = _hero("martial")
+    check = {"skill": "a", "label": "Athletics", "dc": 15, "mode": "normal"}
+    played = sum(_run(check, s, 2, k)["success"] for k in range(60))
+    bare = 0
+    for k in range(60):
+        ch = chl.start(check, s, decks.build_deck(s), 2, k)
+        while not ch["done"]:
+            chl.play_round(ch, [])
+        bare += ch["success"]
+    worse = sum(_run({**check, "mode": "disadvantage"}, s, 2, k)["success"] for k in range(60))
+    assert played > bare + 10
+    assert worse <= played

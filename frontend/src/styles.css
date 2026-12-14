@@ -462,10 +462,16 @@ details.more[open] summary {
   min-width: 2.4rem;
   background: rgba(43, 58, 55, 0.92);
 }
-.map-toggle {
+.map-toggles {
   position: absolute;
   left: 1rem;
   bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+.map-toggle {
   display: flex;
   align-items: center;
   gap: 0.5rem;

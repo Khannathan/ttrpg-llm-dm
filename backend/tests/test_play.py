@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.play.hubs import travel as session_travel
 from app.llm.fake import FakeLLMService
 from app.play.dm import DMTurn, check_label, check_modifier
+from app.play import challenge as chl
 from app.rules.dice import Dice
 
 
@@ -197,20 +198,20 @@ def test_checks_are_played_with_the_deck(game):
     state = play_out_challenge(client, wid)
     roll = next(m for m in state["messages"] if m["kind"] == "roll")
     ch = roll["data"]["challenge"]
-    assert ch["mode"] == "advantage" and ch["target"] == 11
+    assert ch["mode"] == "advantage" and ch["target"] == chl.target(13)
     assert roll["data"]["success"] == (ch["score"] >= ch["target"])
     assert ("SUCCESS" if roll["data"]["success"] else "FAILURE") in dm.prompts[-1]
     assert state["play"]["pending_check"] is None and state["play"]["challenge"] is None
 
 
 def play_out_challenge(client, wid):
-    """Take on the pending check and play the best two cards each round until it ends."""
+    """Take on the pending check and play the best card each round until it ends."""
     state = client.post(f"/api/worlds/{wid}/play/roll").json()
     ch = state["play"]["challenge"]
     assert ch and len(ch["hand"]) >= 4
     while state["play"].get("challenge"):
         hand = sorted(state["play"]["challenge"]["hand"], key=lambda c: -c["points"])
-        r = client.post(f"/api/worlds/{wid}/play/challenge", json={"cards": [c["uid"] for c in hand[:2]]})
+        r = client.post(f"/api/worlds/{wid}/play/challenge", json={"cards": [c["uid"] for c in hand[:chl.PLAY]]})
         assert r.status_code == 200, r.text
         state = r.json()
     return state

@@ -77,8 +77,8 @@ export function Composer({
           </div>
         </div>
         <p className="muted small">
-          Play up to {ch.play} cards. {ch.ability} cards count their full value; cards of the same kind count 1. Each round
-          also adds a little luck.
+          Play {ch.play === 1 ? "one card" : `up to ${ch.play} cards`} a round. {ch.ability} cards count their full value; cards of the same kind count 1.
+          Each round also adds 0-7 luck{ch.mode === "advantage" ? " (never 0 with advantage)" : ch.mode === "disadvantage" ? " (never 7 with disadvantage)" : ""}.
         </p>
         <ul className="challenge-hand" aria-label="Your hand">
           {ch.hand.map((c) => (

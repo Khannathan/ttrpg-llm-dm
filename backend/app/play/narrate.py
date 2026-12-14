@@ -60,7 +60,7 @@ RETURN_LINES = [
 ]
 OPEN_LINES = [
     "{days}{through}, and you stop {place}.",
-    "{days} of travel{through} take you {place}.",
+    "You travel for {days_l}{through} and make camp {place}.",
 ]
 
 
@@ -69,7 +69,10 @@ def journey_line(rng: random.Random, days: int, through: str, place: str | None)
     via = f" through {through}" if through else ""
     if place:
         return rng.choice(RETURN_LINES).format(days=_days(days), through=via, place=place)
-    return rng.choice(OPEN_LINES).format(days=_days(days), through=via, place="in the open country")
+    words = _days(days)
+    return rng.choice(OPEN_LINES).format(
+        days=words, days_l=words[0].lower() + words[1:], through=via, place="in the open country"
+    )
 
 
 def shut_line(days: int, origin: str, town: str) -> str:

@@ -185,6 +185,7 @@ function MapTab({ worldId, sub, continents = [] }: { worldId: string; sub?: stri
           others={others.filter((o) => !play?.adventure || (o.party ?? o.id) !== play.adventure)}
           lands={lands}
         />
+        <div className="map-toggles">
         <label className="map-toggle">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
           Reveal the whole map (spoilers)
@@ -193,6 +194,7 @@ function MapTab({ worldId, sub, continents = [] }: { worldId: string; sub?: stri
           <input type="checkbox" checked={lands} onChange={(e) => setLands(e.target.checked)} />
           Show who rules each region
         </label>
+        </div>
       </div>
       <aside className="sidebar" aria-live="polite">
         <Growing continents={continents} />
