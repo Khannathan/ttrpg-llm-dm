@@ -440,9 +440,16 @@ async def act(
     fight = _apply_turn(
         store, play, character, turn, dice, allow_check=True, allow_combat=True
     )
-    if not fight:  # naming someone in their town counts as speaking with them
+    if not fight:  # naming someone in their town counts as speaking with them...
         here = (character.get("location") or {}).get("settlement_id")
-        _track_quests(store, play, character, "speak", text=" ".join(g["text"] for g in group), here=here)
+        said = " ".join(g["text"] for g in group)
+        if play.get("pending_check"):
+            # ...once the scene lets them through: a check in the way comes first (a guard
+            # at the gate), and only a passed check hands the parcel over.
+            play["after_check"] = {"text": said, "here": here}
+        else:
+            play.pop("after_check", None)
+            _track_quests(store, play, character, "speak", text=said, here=here)
     if not fight and not play.get("pending_check"):
         fight = _fights._guards(store, play, character, dice)
     if fight and fight.status != "active":
@@ -522,7 +529,7 @@ async def play_challenge(llm: LLMService, dice: Dice, store: WorldStore, uids: l
     _core._save_character(store, roller)
     verdict = "Success" if success else "Failure"
     aim = str(ch["reason"]).removeprefix("to ").removeprefix("To ")
-    text = (f"{whose}{ch['label']} challenge{mode} (DC {ch['dc']}) to {aim}: {ch['score']} of {ch['target']} "
+    text = (f"{whose}{ch['label']} challenge{mode} to {aim}: {ch['score']} points, {ch['target']} needed, "
             f"in {ch['round']} round{'s' if ch['round'] > 1 else ''}. {verdict}.{paid}")  # fmt: skip
     play["turn"] += 1
     store.add_message("roll", text, {"challenge": chl.view(ch), "check": check, "success": success}, play["turn"])
@@ -539,6 +546,9 @@ async def play_challenge(llm: LLMService, dice: Dice, store: WorldStore, uids: l
     fight = _apply_turn(
         store, play, character, turn, dice, allow_check=False, allow_combat=True
     )
+    waiting = play.pop("after_check", None)
+    if waiting and success and not fight:  # through the guard: now the words reach whoever was named
+        _track_quests(store, play, character, "speak", text=waiting["text"], here=waiting.get("here"))
     if fight and fight.status != "active":
         await _fights._end_combat(llm, store, play, character, fight, dice)
     return await _fights._finish(llm, store, play, character)

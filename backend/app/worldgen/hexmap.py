@@ -232,10 +232,11 @@ def generate_map(
         detail = noise.fractal(x * scale * 3 + 17, y * scale * 3 + 17)
         m.terrain[h] = _terrain_for(biome_of[m.region[h]], e, detail)
 
-    # 4b. Rivers and lakes, from their own random stream so the rest of the map keeps its
-    # layout for a given seed.
+    # 4b. Coasts that look like coasts, then rivers and lakes, each from its own random
+    # stream so the rest of the map keeps its layout for a given seed.
+    isles = _shape_coasts(m, regions, random.Random(f"{seed}:coasts"))
     _carve_water(m, len(regions), random.Random(f"{seed}:water"))
-    land = [h for h in land if m.terrain[h] not in ANY_WATER]
+    land = [h for h in land if m.terrain[h] not in ANY_WATER and m.region.get(h) and h not in isles]
 
     # 5. Settlements first (they want good land), then points of interest.
     occupied: list[tuple[int, int]] = []
@@ -338,12 +339,21 @@ def _carve_water(m: HexMap, n_regions: int, rng: random.Random) -> None:
             made.append(h)
 
 
+# How high ground must be to rise into mountains in each kind of land. A plain or a forest
+# only peaks on its very highest ground and a swamp never does (it stays low and wet): in a
+# real world a swamp region came out 28% mountains and two plains regions 25%.
+PEAK_AT = {"plains": 0.82, "coast": 0.85, "forest": 0.8, "jungle": 0.8, "desert": 0.8}
+
+
 def _terrain_for(biome: str, e: float, detail: float) -> str:
-    high = e > 0.72
     upland = e > 0.6
-    if biome == "mountains":
-        return "mountains" if e > 0.6 or detail > 0.65 else "hills"
-    if high:
+    if biome == "mountains":  # mostly peaks, with hills between
+        return "mountains" if e > 0.5 or detail > 0.5 else "hills"
+    if biome == "swamp":
+        if e > 0.72:
+            return "hills"
+        return "swamp" if e < 0.55 or detail > 0.45 else "forest"
+    if e > PEAK_AT.get(biome, 0.72):
         return "mountains"
     if biome == "hills":
         return "hills" if detail > 0.4 or upland else "plains"
@@ -357,9 +367,71 @@ def _terrain_for(biome: str, e: float, detail: float) -> str:
         return biome if detail > 0.3 else "plains"
     if biome in ("desert", "badlands", "tundra"):
         return biome if detail > 0.18 else ("hills" if upland else biome)
-    if biome == "swamp":
-        return "swamp" if e < 0.5 or detail > 0.5 else "forest"
     return "plains"
+
+
+def _shape_coasts(m: HexMap, regions: list[MapRegion], rng: random.Random) -> set[tuple[int, int]]:
+    """Make coast regions look like coasts: on the sea, lagoons along the shore and islets
+    offshore (reefs, atolls); inland, an inner sea with islets of its own. In a real world
+    five coast regions ("The Shattered Reefs", "The Saffron Atolls") were drawn as 63-93%
+    grassland, some far from the sea."""
+    cols, rows = m.cols, m.rows
+    isles: set[tuple[int, int]] = set()  # cut off by water: nothing is built there
+    for reg in regions:
+        if reg.biome != "coast":
+            continue
+        cells = [h for h, rid in m.region.items() if rid == reg.id and m.terrain.get(h) not in WATER]
+        if len(cells) < 6:
+            continue
+        shore = [h for h in cells if any(m.terrain[n] in ("ocean", "shallows") for n in neighbors(*h, cols, rows))]
+        if len(shore) >= 3:
+            # Lagoons: a few of the lowest shore hexes go under water.
+            for h in sorted(shore, key=lambda h: m.elevation[h])[: max(1, len(shore) // 8)]:
+                m.terrain[h] = "shallows"
+                m.region[h] = None
+            # Islets: small isles a hex or two off the shore, ringed by shallows.
+            sea = {n for h in shore for n in neighbors(*h, cols, rows) if m.terrain[n] in ("ocean", "shallows")}
+            far = {n for h in sea for n in neighbors(*h, cols, rows) if m.terrain[n] == "ocean" and n not in sea}
+            spots = sorted(far, key=lambda h: (h[1], h[0]))
+            rng.shuffle(spots)
+            made: list[tuple[int, int]] = []
+            for h in spots:
+                if len(made) >= max(3, len(cells) // 12):
+                    break
+                if any(hex_distance(h, o) < 3 for o in made):
+                    continue
+                isle = [h] + [n for n in neighbors(*h, cols, rows) if m.terrain[n] == "ocean" and rng.random() < 0.3][:2]
+                isles.update(isle)
+                for c in isle:
+                    m.terrain[c] = "forest" if rng.random() < 0.3 else "plains"
+                    m.elevation[c] = max(m.elevation[c], 0.34)
+                    m.region[c] = reg.id
+                for c in isle:
+                    for n in neighbors(*c, cols, rows):
+                        if m.terrain[n] == "ocean":
+                            m.terrain[n] = "shallows"
+                made.append(h)
+            if len(shore) >= len(cells) // 6:
+                continue
+        # Inland, or a coast region that barely touches the sea: an inner sea in the region's low middle, with an islet or two.
+        heart = [h for h in cells if all(m.region.get(n) == reg.id for n in neighbors(*h, cols, rows))]
+        if not heart:
+            continue
+        start = min(heart, key=lambda h: m.elevation[h] + rng.random() * 0.05)
+        sea = [start]
+        size = max(4, len(cells) // 6)
+        while len(sea) < size:
+            options = [n for c in sea for n in neighbors(*c, cols, rows) if n not in sea and n in heart]
+            if not options:
+                break
+            sea.append(min(options, key=lambda n: m.elevation[n] + rng.random() * 0.08))
+        for c in sea:
+            m.terrain[c] = "lake"
+        inner = [c for c in sea if all(m.terrain[n] == "lake" for n in neighbors(*c, cols, rows))]
+        for c in inner[: max(0, len(inner) // 6)]:
+            m.terrain[c] = "plains"
+            isles.add(c)
+    return isles
 
 
 def _place_feature(

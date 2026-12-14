@@ -105,7 +105,7 @@ class WorldOverview(BaseModel):
         min_length=3, max_length=5, description="Oldest era first"
     )
     pantheon: list[Deity] = Field(
-        min_length=0, max_length=6, description="Gods or powers; empty if none"
+        min_length=0, max_length=12, description="Gods and great powers, as many as the task asks; empty if none"
     )
     calendar_note: Short = Field(
         description="How people count years, e.g. 'Year 412 of the Ember Crown'"
@@ -578,7 +578,7 @@ class SkillNames(BaseModel):
 
 class GrindName(BaseModel):
     name: Short = Field(description="The spot's name, 2-4 words, e.g. 'The Gnawed Hollow'")
-    description: Short = Field(description="One sentence: what the place is and why these foes keep coming back")
+    description: Text(240) = Field(description="One sentence: what the place is and why these foes keep coming back")
 
 
 class GrindNames(BaseModel):
@@ -590,7 +590,7 @@ class GrindNames(BaseModel):
 class BossName(BaseModel):
     name: Short = Field(description="The boss's name, 1-4 words, e.g. 'Grandmother Rot' or 'Vael the Unburied'")
     title: Short = Field("", description="Its title, 2-5 words, e.g. 'Queen of the Sunken Wood'")
-    description: Short = Field(description="One or two sentences: what it is and what its lair is like")
+    description: Text(320) = Field(description="One or two sentences: what it is and what its lair is like")
     attack_name: Short = Field("", description="Its signature attack, e.g. 'a tide of black water'")
 
 

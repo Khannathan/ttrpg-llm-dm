@@ -236,7 +236,9 @@ def get_builder(world_id: str, request: Request) -> dict[str, Any]:
     from app.llm.activity import TRACKER
     from app.llm.structured import two_machines
     from app.worldgen import continents
+    from app.worldgen.pipeline import STEPS
 
+    labels = dict(STEPS)
     state = _state(request)
     store = _open(request, world_id)
     job = state.jobs.active_for(world_id)
@@ -249,5 +251,11 @@ def get_builder(world_id: str, request: Request) -> dict[str, Any]:
         "job": job.to_dict() if job else None,
         "continents": [continents.progress(store, c) for c in plan] if len(plan) > 1 else [],
         "art_queued": len(gallery.queued(store)),
+        # Where world creation's time went, longest first.
+        "step_seconds": sorted(
+            ({"step": k, "label": labels.get(k, k), "seconds": v} for k, v in (store.get_meta("step_seconds") or {}).items()),
+            key=lambda x: -x["seconds"],
+        ),
+        "generation_seconds": store.get_meta("generation_seconds"),
         **TRACKER.snapshot(world_id),
     }

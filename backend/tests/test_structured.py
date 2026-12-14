@@ -28,6 +28,8 @@ def settings(**kw) -> LLMSettings:
         # "auto" keeps the OpenAI-compatible endpoint; native chat is tested separately.
         worldgen=ModelProfile(model="google/gemma-4-26b-a4b", reasoning=kw.pop("reasoning", "auto")),
         dm=ModelProfile(model="google/gemma-4-12b", reasoning="auto"),
+        # "model": keep each profile's own setting (world creation's default is now "off").
+        thinking=kw.pop("thinking", {"worldgen": "model", "drafts": "model", "names": "off", "art": "off", "play": "model"}),
         **kw,
     )
 
@@ -554,7 +556,7 @@ async def test_a_reply_eaten_by_thinking_is_asked_again_with_thinking_off():
     loaded_worldgen()
     native = respx.post(f"{BASE}/api/v1/chat").mock(
         side_effect=[
-            native_reply("", reasoning="Let me think about the peoples... " * 200, out_tokens=4096),
+            native_reply("", reasoning="Let me think about the peoples... " * 200, out_tokens=6144),
             native_reply('{"name": "Bram", "level": 2, "tags": ["a"]}'),
         ]
     )
@@ -571,7 +573,7 @@ async def test_thinking_off_is_skipped_if_the_model_refuses_it():
     loaded_worldgen()
     native = respx.post(f"{BASE}/api/v1/chat").mock(
         side_effect=[
-            native_reply("", reasoning="hmm " * 500, out_tokens=4096),
+            native_reply("", reasoning="hmm " * 500, out_tokens=6144),
             httpx.Response(400, json={"error": "Model does not support reasoning setting off"}),
             native_reply('{"name": "Bram", "level": 2, "tags": ["a"]}'),
         ]
@@ -580,3 +582,58 @@ async def test_thinking_off_is_skipped_if_the_model_refuses_it():
     result = await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
     await svc.aclose()
     assert result.name == "Bram" and json.loads(native.calls[2].request.content)["reasoning"] == "on"
+
+
+@respx.mock
+async def test_thinking_on_purpose_gets_three_times_the_room_within_the_context():
+    # 2026-12-12: Gemma 4 thinking on spent 4,000+ tokens before answering a 4,096 list.
+    loaded_worldgen()
+    native = respx.post(f"{BASE}/api/v1/chat").mock(return_value=native_reply('{"name": "Bram", "level": 2, "tags": ["a"]}'))
+    s = settings(reasoning="on")
+    s.worldgen.max_tokens, s.worldgen.context_length = 4096, 32768
+    svc = LMStudioService(s)
+    await svc.generate_json("worldgen", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    assert json.loads(native.calls[0].request.content)["max_output_tokens"] == 12288
+    s.worldgen.context_length = 8192  # but never past 3/4 of the context
+    assert LMStudioService(s)._room("worldgen", s.worldgen) == 6144
+
+
+def thinking_chat_reply(content: str, thought_tokens: int, finish: str) -> httpx.Response:
+    return httpx.Response(200, json={
+        "choices": [{"message": {"content": content, "reasoning_content": "Thinking Process: ..."}, "finish_reason": finish}],
+        "usage": {"completion_tokens": thought_tokens + 50, "completion_tokens_details": {"reasoning_tokens": thought_tokens}},
+    })
+
+
+@respx.mock
+async def test_a_model_that_always_thinks_gets_room_for_it_from_the_first_try():
+    # 2026-12-13: Qwen3.5-9B refuses any reasoning setting and thinks ~1,000-2,700 tokens a
+    # turn, so every DM turn at 1,000 then 2,000 tokens was cut off before a third try.
+    from app.llm.gate import budget
+
+    loaded_dm = respx.get(f"{BASE}/api/v1/models").mock(
+        return_value=httpx.Response(200, json=models_payload({"google/gemma-4-12b": True}))
+    )
+    chat = respx.post(f"{BASE}/v1/chat/completions").mock(
+        side_effect=[
+            thinking_chat_reply("", 980, "length"),
+            thinking_chat_reply('{"name": "Bram", "level": 2, "tags": ["a"]}', 1400, "stop"),
+            thinking_chat_reply('{"name": "Bram", "level": 2, "tags": ["a"]}', 1400, "stop"),
+        ]
+    )
+    s = settings()
+    s.dm.context_length = 16384
+    svc = LMStudioService(s)
+    with budget(1000):
+        await svc.generate_json("dm", Mini, [{"role": "user", "content": "go"}])
+    await svc.aclose()
+    sizes = [json.loads(c.request.content)["max_tokens"] for c in chat.calls]
+    assert sizes[0] == 1000 and sizes[1] >= 1000 + 980
+    # A later run remembers: its first try already has room for the thinking.
+    svc2 = LMStudioService(s)
+    with budget(1000):
+        await svc2.generate_json("dm", Mini, [{"role": "user", "content": "go"}])
+    await svc2.aclose()
+    assert json.loads(chat.calls[2].request.content)["max_tokens"] >= 1000 + 1400
+    assert loaded_dm.called

@@ -32,6 +32,7 @@ from app.config import LLMSettings, ModelProfile, data_dir
 from app.llm.client import ChatReply, LLMError, LMStudioClient, ReasoningUnsupported
 from app.llm.activity import TRACKER
 from app.llm.gate import BUDGET, LIVE, GpuGate
+from app.llm.habits import HEADROOM, ModelHabits, thinking_tokens
 from app.llm.models import ModelManager
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,10 @@ LLM_JOB: ContextVar[str | None] = ContextVar("llm_job", default=None)
 
 
 THINK_SHARE = 0.5  # a cut-off reply more than half thinking is retried with thinking off
+# A job that thinks on purpose gets this many times its reply tokens (up to 3/4 of the
+# context): Gemma 4 spent 4,000+ tokens thinking on a world-building list, so 4,096 cut
+# 62 of 136 replies off before they answered.
+THINK_ROOM = 3
 
 
 @contextmanager
@@ -539,8 +544,10 @@ class LMStudioService:
         settings: LLMSettings,
         client: LMStudioClient | None = None,
         reply_log: ReplyLog | None = None,
+        habits: ModelHabits | None = None,
     ):
         self.settings = settings
+        self.habits = habits or ModelHabits()
         self.client = client or LMStudioClient(settings)
         self.models = ModelManager(
             self.client, manage=settings.manage_models, keep_others=settings.two_machines
@@ -580,12 +587,22 @@ class LMStudioService:
         return self.gate(role).waiting(LIVE) >= limit
 
     def _room(self, role: Role, profile: ModelProfile) -> int:
-        """Reply tokens for this request: the profile's, or the caller's budget when the
-        model isn't thinking (thinking needs the room)."""
+        """Reply tokens for this request. An answer alone gets the caller's budget (or the
+        profile's). Thinking needs room on top: a job that thinks on purpose gets
+        ``THINK_ROOM`` times the profile's, and a model that thinks whatever it is told
+        (``habits``) gets the most it has been seen to think, plus a margin. Never more
+        than 3/4 of the context, which the prompt shares."""
+        ceiling = max(profile.max_tokens, profile.context_length * 3 // 4)
         cap = BUDGET.get()
-        if cap and (profile.reasoning == "off" or not self._native(role)):
-            return max(64, min(profile.max_tokens, cap))
-        return profile.max_tokens
+        if self._native(role):
+            if profile.reasoning == "off":
+                return max(64, min(profile.max_tokens, cap)) if cap else profile.max_tokens
+            return min(ceiling, profile.max_tokens * THINK_ROOM)
+        base = max(64, min(profile.max_tokens, cap)) if cap else profile.max_tokens
+        thinks = self.habits.thinks(profile.model)
+        if thinks:
+            return min(ceiling, base + int(thinks * HEADROOM))
+        return base
 
     def busy(self) -> bool:
         """Is any model working or has anything waiting?"""
@@ -608,16 +625,28 @@ class LMStudioService:
             finish_reason=reply.finish_reason,
             usage=reply.usage,
             endpoint=reply.endpoint,
+            seconds=round(reply.seconds, 1),
+            thinking_tokens=thinking_tokens(reply),
             content=reply.content[:20000],
             reasoning=reply.reasoning[:20000],
         )
 
     def _native(self, role: Role) -> bool:
+        profile = self.profile(role)
         return (
-            self.profile(role).reasoning != "auto" and role not in self._native_refused
+            profile.reasoning != "auto"
+            and role not in self._native_refused
+            and not self.habits.refuses(profile.model)
         )
 
-    async def _chat(
+    async def _chat(self, *args: Any, **kw: Any) -> ChatReply:
+        """One request (``_ask``), timed for the reply log."""
+        t0 = time.monotonic()
+        reply = await self._ask(*args, **kw)
+        reply.seconds = time.monotonic() - t0
+        return reply
+
+    async def _ask(
         self,
         role: Role,
         model_id: str,
@@ -651,8 +680,8 @@ class LMStudioService:
             except ReasoningUnsupported as exc:
                 if reasoning and reasoning != profile.reasoning:
                     # The model won't take the override: ask again with its own setting.
-                    return await self._chat(role, model_id, messages, temperature, max_tokens, json_schema,
-                                            schema_name, on_delta, shape)  # fmt: skip
+                    return await self._ask(role, model_id, messages, temperature, max_tokens, json_schema,
+                                           schema_name, on_delta, shape)  # fmt: skip
                 log.warning(
                     "%s; using LM Studio's default reasoning for the %s model",
                     exc,
@@ -662,7 +691,8 @@ class LMStudioService:
                     role=role, model=model_id, note=f"fallback to auto reasoning: {exc}"
                 )
                 self._native_refused.add(role)
-        return await self.client.chat(
+                self.habits.note_refused(profile.model)
+        reply = await self.client.chat(
             model=model_id,
             messages=messages,
             temperature=temperature,
@@ -671,6 +701,9 @@ class LMStudioService:
             schema_name=schema_name,
             on_delta=on_delta,
         )
+        # The game couldn't choose this model's thinking: learn how much room it takes.
+        self.habits.note_reply(profile.model, reply)
+        return reply
 
     async def warm(self, role: Role) -> str:
         """Load this role's model now, so the first turn doesn't wait for it.
@@ -821,6 +854,7 @@ class LMStudioService:
                         reasoning=think,
                     )
                 else:
+                    t0 = time.monotonic()
                     reply = await self.client.chat(
                         model=model_id,
                         messages=with_shape(convo, shape),
@@ -828,6 +862,8 @@ class LMStudioService:
                         max_tokens=max_tokens,
                         on_delta=_relay(json_mode=True),
                     )
+                    reply.seconds = time.monotonic() - t0
+                    self.habits.note_reply(profile.model, reply)
                 if reply.endpoint == "native":
                     mode = f"native, reasoning {think or profile.reasoning}"
                 else:
@@ -862,7 +898,7 @@ class LMStudioService:
                     )
                     if reply.finish_reason == "length":
                         max_tokens = min(
-                            max_tokens * 2,
+                            max(max_tokens * 2, self._room(role, profile)),
                             max(profile.max_tokens, profile.context_length * 3 // 4),
                         )
                     use_format = not use_format if attempt == 1 else False
@@ -889,7 +925,7 @@ class LMStudioService:
                         # A reply that broke off isn't shown back: the model would copy it,
                         # loop and all. Ask afresh, for a shorter answer, with more room.
                         max_tokens = min(
-                            max_tokens * 2,
+                            max(max_tokens * 2, self._room(role, profile)),
                             max(profile.max_tokens, profile.context_length * 3 // 4),
                         )
                         convo = list(messages) + [

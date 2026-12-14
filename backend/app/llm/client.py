@@ -51,6 +51,7 @@ class ChatReply:
     finish_reason: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)
     endpoint: str = "openai"
+    seconds: float = 0.0  # how long the request took, waiting for a model load included
 
 
 def _reasoning_text(message: dict[str, Any]) -> str:

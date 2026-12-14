@@ -1,3 +1,4 @@
+import pytest
 """The living world: ticks on rest, wars, towns, news, the codex, and Pass time."""
 
 from conftest import as_hero
@@ -126,7 +127,11 @@ def test_besieged_towns_cost_more_and_roads_get_worse(game):
     assert len(shelves) < len([i for i in before["items"] if i.get("source") == "shop"])
     rid = town["data"].get("region_id")
     if rid:
-        assert wld.danger_bonus(store).get(rid, 0) >= 1
+        from app.play import lands
+
+        with pytest.MonkeyPatch.context() as mp:  # a ruler's patrols may cancel it out
+            mp.setattr(lands, "patrols", lambda f: 0)
+            assert wld.danger_bonus(store).get(rid, 0) >= 1
     dm.turns.append(quiet_turn("The walls are manned."))
     client.post(f"/api/worlds/{wid}/play/act", json={"text": "I look around"})
     assert "WORLD NEWS" in dm.prompts[-1] and "a siege" in dm.prompts[-1]

@@ -76,6 +76,7 @@ async def populate(llm: LLMService, store: WorldStore, town_id: str) -> list[str
             [f["name"] for f in store.list_entities("faction")],
             pool,
         )
+        task += _stub_task(stubs_in(store, town_id))
         messages = [
             {"role": "system", "content": prompts.system_prompt(settings)},
             {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_brief(store, town)}\n\nTASK:\n{task}"},
@@ -93,10 +94,15 @@ def add_people(store: WorldStore, town: dict[str, Any], npcs: list[dict[str, Any
     race_ids = NameMatcher({r["name"]: r["id"] for r in races})
     factions = NameMatcher({f["name"]: f["id"] for f in store.list_entities("faction")})
     taken = {n["name"].lower() for n in store.list_entities("npc")}
+    stubs = {n["name"].lower(): n for n in stubs_in(store, town["id"])}
     local = town["data"].get("race_ids") or [r["id"] for r in races]
     made = []
     for npc in npcs:
         name = str(npc.get("name") or "").strip()
+        stub = stubs.pop(name.lower(), None)
+        if stub:
+            flesh_out(store, stub, npc, race_ids)
+            continue
         if not name or name.lower() in taken:
             continue
         taken.add(name.lower())
@@ -112,12 +118,81 @@ def add_people(store: WorldStore, town: dict[str, Any], npcs: list[dict[str, Any
     return made
 
 
+def stubs_in(store: WorldStore, town_id: str) -> list[dict[str, Any]]:
+    """Faction leaders placed in this town with only a name and title so far."""
+    return [n for n in store.list_entities("npc") if n["data"].get("settlement_id") == town_id and n["data"].get("stub")]
+
+
+def _stub_task(stubs: list[dict[str, Any]]) -> str:
+    if not stubs:
+        return ""
+    who = "; ".join(
+        f"{n['name']} ({n['data'].get('occupation') or 'leader'}"
+        + (f" of {n['data']['faction']}" if n["data"].get("faction") else "") + ")"
+        for n in stubs
+    )
+    return (
+        f"\nThese leaders also live here and so far are only a name: {who}. Add a full entry for each, "
+        "with exactly that name, as well as the people asked for above."
+    )
+
+
+def flesh_out(store: WorldStore, stub: dict[str, Any], npc: dict[str, Any], race_ids: NameMatcher) -> None:
+    """Fill a leader's empty fields from the model's entry; their name, title and faction stay."""
+    data = dict(stub["data"])
+    for k in ("race", "personality", "appearance", "wants", "secret"):
+        if not str(data.get(k) or "").strip() and str(npc.get(k) or "").strip():
+            data[k] = npc[k]
+    data["race_id"] = race_ids.match(npc.get("race", "")) or data.get("race_id")
+    data.pop("stub", None)
+    store.put_entity("npc", stub["name"], data, stub["id"])
+    rendered = render(store, store.get_entity(stub["id"]))
+    if rendered:
+        title, category, body = rendered
+        lore = next((x for x in store.list_lore(include_undiscovered=True) if x.get("entity_id") == stub["id"]), None)
+        if lore:
+            store.update_lore(lore["id"], body=body)
+        else:
+            store.add_lore(title, category, body, entity_id=stub["id"], discovered=False)
+
+
+async def flesh_out_leaders(llm: LLMService, store: WorldStore, town_id: str) -> None:
+    """Leaders in a town whose people are already written: one call fills them in."""
+    stubs = stubs_in(store, town_id)
+    town = store.get_entity(town_id)
+    if not stubs or not town:
+        return
+    from app.llm.structured import side_role
+
+    settings = WorldSettings.model_validate(store.get_meta("settings") or {})
+    races = store.list_entities("race")
+    task = (
+        f"Write full entries for these people of {town['name']}, keeping each name exactly."
+        f"{_stub_task(stubs)}\nRace must be one of: {', '.join(r['name'] for r in races)}."
+    )
+    messages = [
+        {"role": "system", "content": prompts.system_prompt(settings)},
+        {"role": "user", "content": f"ESTABLISHED SO FAR:\n{_brief(store, town)}\n\nTASK:\n{task}"},
+    ]
+    data = await llm.generate_json(side_role(llm), schemas.NPCList, messages)
+    matcher = NameMatcher({r["name"]: r["id"] for r in races})
+    by_name = {n.name.strip().lower(): n.model_dump(mode="json") for n in data.npcs}
+    for stub in stubs:
+        npc = by_name.get(stub["name"].lower())
+        if npc:
+            flesh_out(store, stub, npc, matcher)
+
+
 async def ensure(llm: LLMService, store: WorldStore, town_id: str | None) -> list[str]:
-    """Make sure the town has its people; never lets a failed call stop play."""
-    if not town_id or not pending(store.get_entity(town_id)):
+    """Make sure the town has its people, its leaders included; never lets a failed call
+    stop play."""
+    if not town_id:
         return []
     try:
-        return await populate(llm, store, town_id)
+        if pending(store.get_entity(town_id)):
+            return await populate(llm, store, town_id)
+        if stubs_in(store, town_id):
+            await flesh_out_leaders(llm, store, town_id)
     except Exception:  # noqa: BLE001 - the town stays pending and is tried again later
         log.warning("Couldn't write the people of %s", town_id, exc_info=True)
-        return []
+    return []

@@ -84,9 +84,12 @@ def render(store: WorldStore, e: dict[str, Any], names: dict[str, str] | None = 
     elif kind == "settlement":
         ruler = name(d.get("ruling_faction_id")) or "independent"
         peoples = ", ".join(name(r) for r in d.get("race_ids", []))
+        places = [p for p in d.get("notable_places", []) if str(p).strip()]
         body = (
             f"{d.get('description', '')}\n\n**{str(d.get('kind', 'town')).title()}** in {name(d.get('region_id'))} · "
-            f"**Ruled by:** {ruler}  \n**Peoples:** {peoples}\n\n**Notable places**\n{_list(d.get('notable_places', []))}"
+            f"**Ruled by:** {ruler}"
+            + (f"  \n**Peoples:** {peoples}" if peoples else "")
+            + (f"\n\n**Notable places**\n{_list(places)}" if places else "")
         )
         if d.get("status") == "ruined":
             body = "*In ruins.*\n\n" + body

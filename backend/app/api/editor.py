@@ -193,6 +193,24 @@ def export(world_id: str, request: Request) -> Response:
     )
 
 
+@router.get("/worlds/{world_id}/bug-report")
+def bug_report(world_id: str, request: Request) -> Response:
+    """The world, the model reply logs and the settings in one zip, to send when something
+    goes wrong (the LM Studio password is left out)."""
+    try:
+        if not _state(request).worlds.path_for(world_id).exists():
+            raise KeyError(world_id)
+    except KeyError:
+        raise HTTPException(404, "No such world") from None
+    settings = _state(request).settings.get().model_dump(mode="json")
+    filename, blob = transfer.bug_report(_state(request).worlds, world_id, settings)
+    return Response(
+        blob,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.post("/worlds/import", status_code=201)
 async def import_(request: Request) -> dict[str, Any]:
     """The request body is the exported .zip file itself."""

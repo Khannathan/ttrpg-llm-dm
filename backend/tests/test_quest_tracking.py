@@ -120,7 +120,7 @@ def test_notice_board_jobs(game, monkeypatch):  # noqa: F811
     assert [j["id"] for j in again] == [j["id"] for j in board["jobs"]]  # the same all day, for everyone
     for job in board["jobs"]:
         assert job["steps"] and job["reward"]["xp"] > 0
-        assert all(s["kind"] in qst.TRACKED for s in job["steps"])
+        assert all(s["kind"] in (*qst.TRACKED, "delve") for s in job["steps"]), job["steps"]  # delves end when cleared
 
     job = board["jobs"][0]
     state = client.post(f"/api/worlds/{wid}/play/board/{job['id']}").json()

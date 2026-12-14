@@ -259,7 +259,7 @@ export function ChallengeCard({ m }: { m: PlayMessage }) {
           {ch.label} challenge{ch.mode && ch.mode !== "normal" ? ` with ${ch.mode}` : ""} to {String(ch.reason ?? "").replace(/^to\s+/i, "")}
         </div>
         <div className="roll-math num">
-          <strong>{ch.score}</strong> of {ch.target} points in {rounds} round{rounds === 1 ? "" : "s"} · DC {ch.dc}
+          <strong>{ch.score}</strong> points, {ch.target} needed, in {rounds} round{rounds === 1 ? "" : "s"}
           {!success && ch.stake?.text ? ` · cost ${ch.stake.text}` : ""}
         </div>
       </div>

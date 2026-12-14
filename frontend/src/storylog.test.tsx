@@ -21,7 +21,7 @@ describe("Story log roll lines", () => {
     } as unknown as PlayMessage;
     const html = renderToStaticMarkup(<Message m={m} {...base} />);
     expect(html).toContain("Insight challenge with disadvantage to read the room");
-    expect(html).toContain("<strong>12</strong> of 10 points in 2 rounds");
+    expect(html).toContain("<strong>12</strong> points, 10 needed, in 2 rounds");
     expect(html).toContain("Success");
   });
 

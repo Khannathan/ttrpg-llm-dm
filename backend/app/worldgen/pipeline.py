@@ -23,7 +23,7 @@ from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel
 
-from app.llm.structured import LLMService
+from app.llm.structured import LLMService, StructuredOutputError
 from app.rules.templates import apply_class_template, apply_race_template
 from app.storage.world_store import WorldStore
 from app.worldgen import batches, layout, rebuild, scale, sites, territory
@@ -36,6 +36,13 @@ log = logging.getLogger(__name__)
 
 PENDING = "npcs_pending"  # settlement data: its people are written on the first visit
 MAP_BUILT = "map_built"  # meta: the map is drawn; a resume keeps it (and the player's paint)
+
+
+def _took(seconds: float) -> str:
+    if seconds < 60:
+        return f"{round(seconds)} s"
+    m = round(seconds / 60)
+    return f"{m} min" if m < 60 else f"{m // 60} h {m % 60} min"
 
 
 class PausedForReview(Exception):
@@ -133,6 +140,19 @@ class WorldGenerator:
         )
 
     async def _progress(self, step: str, status: str, message: str = "") -> None:
+        # How long each step took, kept for the World builder panel (a resumed step adds up).
+        started = getattr(self, "_step_started", None)
+        if started is None:
+            started = self._step_started = {}
+        if status == "running" and step not in started:
+            started[step] = time.time()
+        elif status == "done" and step in started:
+            took = time.time() - started.pop(step)
+            times = dict(self.store.get_meta("step_seconds") or {})
+            times[step] = round(float(times.get(step, 0)) + took, 1)
+            self.store.set_meta("step_seconds", times)
+            if not message and took >= 1:
+                message = f"took {_took(took)}"
         if self.on_progress:
             result = self.on_progress(step, status, message)
             if result is not None:
@@ -236,6 +256,27 @@ class WorldGenerator:
 
         return ask
 
+    async def _remake_statuses(self, missing: int, st: dict[str, Any]) -> None:
+        """Statuses the game's checks left out (too strong, or doing nothing in a fight) get
+        one more try, told why. Whatever passes this time is added; the rest stay out."""
+        from app.worldgen import statuses as wst
+
+        if missing <= 0 or self.store.get_meta("statuses_remade"):
+            return
+        why = "; ".join((self.store.get_world_meta(wst.NOTES) or [])[:8])
+        have = ", ".join(d["name"] for d in wst.of(self.store))
+        task = (
+            prompts.statuses_task(missing)
+            + f"\nThese were left out by the game's checks, so avoid what went wrong: {why}. "
+            "Every part must do something in a fight. Already made (don't repeat): " + have + "."
+        )
+        ask = self._asker("statuses", schemas.StatusList, prompts.brief(st, include=("overview", "races", "classes")))
+        try:
+            wst.add(self.store, await ask(task), 0)
+        except StructuredOutputError:
+            log.warning("Remaking left-out statuses failed; going on without them")
+        self.store.set_meta("statuses_remade", True)
+
     async def _checkpoint(self, step: str) -> None:
         """With "Review each step" on, stop after a step until the player approves it
         (app/worldgen/review.py). Approved steps, and every step with review off, go on."""
@@ -293,6 +334,11 @@ class WorldGenerator:
                     taken=self._taken(),
                 )
                 self._after_list(key)
+                if key == "factions":  # no two leaders named alike (four Valeriuses in one world)
+                    renamed = nm.distinct_leaders(st[key][key], st["races"]["races"], random.Random(f"{self.seed}:leaders"))
+                    if renamed:
+                        log.info("Leaders renamed so they sound apart: %s", "; ".join(renamed))
+                        self.store.set_meta("gen:factions", st[key])
                 await self._progress(key, "done")
                 await self._checkpoint(key)
 
@@ -339,7 +385,8 @@ class WorldGenerator:
                 rebuild.relink(self.store, "statuses", st["statuses"]["statuses"])
                 from app.worldgen import statuses as wst
 
-                wst.settle(self.store, st["statuses"])
+                kept = wst.settle(self.store, st["statuses"])
+                await self._remake_statuses(len(st["statuses"]["statuses"]) - len(kept), st)
                 await self._progress("statuses", "done")
                 await self._checkpoint("statuses")
             else:
@@ -503,8 +550,9 @@ class WorldGenerator:
         factions = [f["name"] for f in st["factions"]["factions"]]
         context = prompts.brief(st, include=("overview", "factions"))
         rng = random.Random(f"{self.seed}:names")
+        leaders = {nm.stem(f.get("leader_name", "")) for f in st["factions"]["factions"]}
         pool = {
-            r["name"]: nm.Namer(r.get("sample_names") or []).make(rng, 4)
+            r["name"]: nm.Namer(r.get("sample_names") or []).make(rng, 4, openings=leaders)
             for r in st["races"]["races"]
             if r.get("sample_names")
         }
@@ -865,6 +913,14 @@ async def name_grind_spots(
     store.set_world_meta("grind_spots", named)
 
 
+def _boss_words(n: dict[str, Any]) -> dict[str, str]:
+    """A boss's words from the model, tidied: a scrap of an attack ("a") is left to the code."""
+    words = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
+    if len(words["attack_name"].removeprefix("a ").removeprefix("an ").strip()) < 3:
+        words["attack_name"] = ""
+    return words
+
+
 async def name_bosses(
     llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None
 ) -> None:
@@ -881,7 +937,7 @@ async def name_bosses(
     named = {}
     for boss, n in zip(found, cached.get("bosses") or []):
         if (n.get("name") or "").strip():
-            named[boss["id"]] = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
+            named[boss["id"]] = _boss_words(n)
     store.set_world_meta("world_bosses", named)
 
 

@@ -22,6 +22,8 @@ def data_dir() -> Path:
 
 Thinking = Literal["model", "off", "low", "medium", "high", "on", "auto"]
 JOBS = ("worldgen", "drafts", "names", "art", "play")
+# 2: world creation's thinking defaults to "off" (saved "model" becomes "off" once).
+SETTINGS_VERSION = 2
 
 
 class ModelProfile(BaseModel):
@@ -71,13 +73,17 @@ class LLMSettings(BaseModel):
     # Thinking per job, over the model's own ``reasoning``: "model" keeps the model's
     # setting. Jobs: worldgen (world creation), drafts (classes, abilities, subclasses),
     # names (grind spots, materials), art (card and foe pictures), play (everything live).
+    # World creation thinks "off" by default: in a real Epic build, thinking was 81% of what
+    # Gemma 4 wrote and most of the 7 hours it took (thinking on still works, with room for it).
     thinking: dict[str, Thinking] = Field(
-        default_factory=lambda: {"worldgen": "model", "drafts": "model", "names": "off", "art": "off", "play": "model"}
+        default_factory=lambda: {"worldgen": "off", "drafts": "model", "names": "off", "art": "off", "play": "model"}
     )
     # Which model draws the ASCII art in the background, or "off" (library pictures only).
     # "worldgen" is the better artist, but on one 8 GB GPU it swaps models with the DM, so
     # it only draws once play has been quiet for a while.
     art_model: Literal["worldgen", "dm", "off"] = "worldgen"
+    # Bumped when a default changes in a way saved settings should pick up once (see _migrate).
+    settings_version: int = SETTINGS_VERSION
 
 
 class ServerSettings(BaseModel):
@@ -102,6 +108,19 @@ class AppSettings(BaseModel):
     server: ServerSettings = ServerSettings()
 
 
+def _migrate(raw: dict) -> dict:
+    """Saved settings from before a default changed, brought up to date once."""
+    llm = raw.get("llm")
+    if not isinstance(llm, dict):
+        return raw
+    if int(llm.get("settings_version") or 1) < 2:
+        thinking = llm.get("thinking")
+        if isinstance(thinking, dict) and thinking.get("worldgen", "model") == "model":
+            thinking["worldgen"] = "off"
+    llm["settings_version"] = SETTINGS_VERSION
+    return raw
+
+
 class SettingsStore:
     """Loads and saves settings.json; env TTRPG_FAKE_LLM=1 forces the fake model."""
 
@@ -114,7 +133,7 @@ class SettingsStore:
         settings = AppSettings()
         if self.path.exists():
             settings = AppSettings.model_validate(
-                json.loads(self.path.read_text("utf-8"))
+                _migrate(json.loads(self.path.read_text("utf-8")))
             )
         if os.environ.get("TTRPG_FAKE_LLM") == "1":
             settings.llm.fake = True
