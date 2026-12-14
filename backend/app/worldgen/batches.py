@@ -84,7 +84,8 @@ def avoid(names: list[str], limit: int = 120) -> str:
     return "\nThese names are already used in this world; every new one must be different: " + ", ".join(shown) + "."
 
 
-ENOUGH = 0.5  # a list at least this full survives a batch the model can't answer
+ENOUGH = 0.5  # a list at least this full survives batches the model can't answer
+GIVE_UP = 2  # failed tries in a row before a list (or one item of an ordered one) goes on without
 
 
 async def make_list(
@@ -116,6 +117,7 @@ async def make_list(
     calls = int(store.get_meta(f"part:{key}:calls") or 0)
     limit = scale.calls_for(kind, total)
     made_now = 0
+    failed = 0
     while len(items) < total and calls < limit:
         if budget is not None and made_now >= budget:
             store.set_meta(f"part:{key}:calls", calls)
@@ -123,10 +125,17 @@ async def make_list(
         n = min(per, total - len(items))
         try:
             reply = await ask(task(n, items))
+            failed = 0
         except StructuredOutputError:
+            failed += 1
+            calls += 1
+            made_now += 1
+            if failed < GIVE_UP and calls < limit:
+                log.warning("%s: a batch failed; asking again (%d of %d made)", key, len(items), total)
+                continue
             if len(items) < ENOUGH * total:
                 raise  # too few to go on with; what's made is kept for a resume
-            log.warning("%s: a batch failed; going on with %d of %d", key, len(items), total)
+            log.warning("%s: batches failed; going on with %d of %d", key, len(items), total)
             break
         calls += 1
         made_now += 1
@@ -157,13 +166,17 @@ async def in_order(
     budget: int | None = None,
 ) -> dict[str, Any] | None:
     """One reply entry per item, in order (names for grind spots, bosses, ...), asked for
-    ``per`` items at a time. A batch that comes back short keeps empty entries for the rest
-    (the code fills those in); each batch is saved as it lands. With ``budget``, make at
-    most that many calls now and return None if not finished."""
+    ``per`` items at a time. A batch that comes back short keeps the entries it has, and the
+    next call asks again from the first one missing: in a real run a reply cut off by
+    thinking named 1 boss of 10, and the other 9 were left nameless. An item the model
+    skips ``GIVE_UP`` times in a row keeps an empty entry (the code names it). Each batch is
+    saved as it lands. With ``budget``, make at most that many calls now and return None if
+    not finished."""
     cached = store.get_meta(f"gen:{key}")
     if cached is not None:
         return cached
     out: list[Any] = list(store.get_meta(f"part:{key}") or [])
+    misses = int(store.get_meta(f"part:{key}:misses") or 0)
     made_now = 0
     while len(out) < len(items):
         if budget is not None and made_now >= budget:
@@ -171,10 +184,23 @@ async def in_order(
         made_now += 1
         chunk = items[len(out) : len(out) + per]
         reply = (await ask(chunk)).get(list_key) or []
-        got = [x if isinstance(x, dict) else {} for x in reply[: len(chunk)]]
-        out += got + [{}] * (len(chunk) - len(got))
+        good: list[dict[str, Any]] = []
+        for x in reply[: len(chunk)]:  # the entries in order, up to the first unusable one
+            if not isinstance(x, dict) or not str(x.get("name") or "").strip():
+                break
+            good.append(x)
+        if good:
+            out += good
+            misses = 0
+        else:
+            misses += 1
+            if misses >= GIVE_UP:
+                out.append({})
+                misses = 0
         store.set_meta(f"part:{key}", out)
+        store.set_meta(f"part:{key}:misses", misses)
     data = {list_key: out}
     store.set_meta(f"gen:{key}", data)
     store.set_meta(f"part:{key}", None)
+    store.set_meta(f"part:{key}:misses", None)
     return data

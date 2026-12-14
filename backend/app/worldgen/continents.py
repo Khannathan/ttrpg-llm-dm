@@ -41,7 +41,7 @@ from app.worldgen import batches, layout, prompts, scale, sites, territory
 from app.worldgen import schemas as sc
 from app.worldgen.hexmap import MAP_SIZES, MapFeature, MapRegion, generate_map
 from app.rules.templates import apply_class_template, apply_race_template
-from app.worldgen.pipeline import PENDING, POOLS, NameMatcher, _brief_from_codex, ordered
+from app.worldgen.pipeline import PENDING, POOLS, NameMatcher, _boss_words, _brief_from_codex, ordered
 from app.worldgen.settings import WorldSettings
 
 log = logging.getLogger(__name__)
@@ -587,7 +587,7 @@ async def name_new_bosses(llm: Any, store: WorldStore, settings: WorldSettings) 
     out = await ordered(llm, store, settings, f"c{k}:bosses", fresh, sc.BossNames, "bosses", prompts.bosses_task, _brief_from_codex(store))
     for boss, n in zip(fresh, out.get("bosses") or []):
         if (n.get("name") or "").strip():
-            named[boss["id"]] = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
+            named[boss["id"]] = _boss_words(n)
     store.set_world_meta("world_bosses", named)
 
 

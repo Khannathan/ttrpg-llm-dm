@@ -23,7 +23,7 @@ from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel
 
-from app.llm.structured import LLMService
+from app.llm.structured import LLMService, StructuredOutputError
 from app.rules.templates import apply_class_template, apply_race_template
 from app.storage.world_store import WorldStore
 from app.worldgen import batches, layout, rebuild, scale, sites, territory
@@ -256,6 +256,27 @@ class WorldGenerator:
 
         return ask
 
+    async def _remake_statuses(self, missing: int, st: dict[str, Any]) -> None:
+        """Statuses the game's checks left out (too strong, or doing nothing in a fight) get
+        one more try, told why. Whatever passes this time is added; the rest stay out."""
+        from app.worldgen import statuses as wst
+
+        if missing <= 0 or self.store.get_meta("statuses_remade"):
+            return
+        why = "; ".join((self.store.get_world_meta(wst.NOTES) or [])[:8])
+        have = ", ".join(d["name"] for d in wst.of(self.store))
+        task = (
+            prompts.statuses_task(missing)
+            + f"\nThese were left out by the game's checks, so avoid what went wrong: {why}. "
+            "Every part must do something in a fight. Already made (don't repeat): " + have + "."
+        )
+        ask = self._asker("statuses", schemas.StatusList, prompts.brief(st, include=("overview", "races", "classes")))
+        try:
+            wst.add(self.store, await ask(task), 0)
+        except StructuredOutputError:
+            log.warning("Remaking left-out statuses failed; going on without them")
+        self.store.set_meta("statuses_remade", True)
+
     async def _checkpoint(self, step: str) -> None:
         """With "Review each step" on, stop after a step until the player approves it
         (app/worldgen/review.py). Approved steps, and every step with review off, go on."""
@@ -359,7 +380,8 @@ class WorldGenerator:
                 rebuild.relink(self.store, "statuses", st["statuses"]["statuses"])
                 from app.worldgen import statuses as wst
 
-                wst.settle(self.store, st["statuses"])
+                kept = wst.settle(self.store, st["statuses"])
+                await self._remake_statuses(len(st["statuses"]["statuses"]) - len(kept), st)
                 await self._progress("statuses", "done")
                 await self._checkpoint("statuses")
             else:
@@ -885,6 +907,14 @@ async def name_grind_spots(
     store.set_world_meta("grind_spots", named)
 
 
+def _boss_words(n: dict[str, Any]) -> dict[str, str]:
+    """A boss's words from the model, tidied: a scrap of an attack ("a") is left to the code."""
+    words = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
+    if len(words["attack_name"].removeprefix("a ").removeprefix("an ").strip()) < 3:
+        words["attack_name"] = ""
+    return words
+
+
 async def name_bosses(
     llm: LLMService, store: WorldStore, settings: WorldSettings, st: dict[str, Any] | None = None
 ) -> None:
@@ -901,7 +931,7 @@ async def name_bosses(
     named = {}
     for boss, n in zip(found, cached.get("bosses") or []):
         if (n.get("name") or "").strip():
-            named[boss["id"]] = {k: " ".join(str(n.get(k) or "").split()) for k in ("name", "title", "description", "attack_name")}
+            named[boss["id"]] = _boss_words(n)
     store.set_world_meta("world_bosses", named)
 
 

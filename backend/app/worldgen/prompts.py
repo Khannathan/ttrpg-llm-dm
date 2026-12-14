@@ -264,7 +264,8 @@ def bosses_task(bosses: list[dict]) -> str:
         "Each region has one great foe in its lair, a boss heroes seek out for glory and treasure. The world "
         "bosses are the mightiest of all: legends that threaten the whole world, fit for a party at the height "
         "of its power. Give each a name, a title, one or two sentences on what it is and its lair, and its "
-        "signature attack. Make them memorable and different from each other. Keep the order.\n" + lines
+        "signature attack. Its lair and look must fit the land it lives in (no dunes in badlands, no reefs inland). "
+        "Make them memorable and different from each other. Keep the order.\n" + lines
     )
 
 

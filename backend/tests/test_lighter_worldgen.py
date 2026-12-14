@@ -90,3 +90,29 @@ def test_the_prompt_offers_names_to_pick(game):  # noqa: F811
     role, prompt = seen[0]
     assert role == "dm"  # the model already loaded for play, not the world builder
     assert "Name each one from this list" in prompt and town["name"] in prompt
+
+
+def test_a_leader_known_only_by_name_is_written_in_full_with_their_town(game):  # noqa: F811
+    # 2026-12-13: Exarch Valerius Quint stayed "The High Refiner" with no people or manner.
+    from app.worldgen.schemas import NPCList
+
+    client, wid, pc, _ = game
+    store = client.app.state.app.worlds.open(wid)
+    town = next(t for t in store.list_entities("settlement") if t["data"].get("npcs_pending"))
+    race = store.list_entities("race")[0]
+    sid = store.put_entity("npc", "Exarch Quill", {"name": "Exarch Quill", "race": "", "race_id": "", "occupation": "The High Refiner",
+                                                   "settlement_id": town["id"], "personality": "", "appearance": "", "stub": True})  # fmt: skip
+    seen = []
+
+    class Model:
+        async def generate_json(self, role, schema, messages, **kw):
+            seen.append(messages[-1]["content"])
+            entry = {"race": race["name"], "occupation": "refiner", "settlement": town["name"], "alignment": "true neutral",
+                     "personality": "Cold and exact.", "appearance": "Gold-threaded robes.", "wants": "w", "secret": "s"}  # fmt: skip
+            return NPCList.model_validate({"npcs": [{**entry, "name": "Exarch Quill"}, {**entry, "name": "Mira Fen"}]})
+
+    made = client.portal.call(ppl.populate, Model(), store, town["id"])
+    assert "Exarch Quill" in seen[0] and made == ["Mira Fen"]
+    data = store.get_entity(sid)["data"]
+    assert data["personality"] == "Cold and exact." and data["occupation"] == "The High Refiner"
+    assert data["race_id"] == race["id"] and not data.get("stub")

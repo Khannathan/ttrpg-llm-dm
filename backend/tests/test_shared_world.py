@@ -13,7 +13,9 @@ from tests.test_play import game  # noqa: F401  (fixture)
 
 
 def _town(store):
-    return next(t for t in store.list_entities("settlement") if t["data"].get("hex"))
+    """A town the party isn't standing in."""
+    here = (store.get_meta("party") or {}).get("hex")
+    return next(t for t in store.list_entities("settlement") if t["data"].get("hex") and t["data"]["hex"] != here)
 
 
 def test_guildmates_share_what_they_uncover(game):
