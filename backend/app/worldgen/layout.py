@@ -75,8 +75,10 @@ def describe(spot: tuple[float, float] | list[float]) -> str:
 
 def places_task(chunk: list[tuple[float, float]]) -> str:
     """The lines a regions batch adds: one place per region, in order."""
-    return "\nOne region for each of these places on the continent, in this order:\n" + "\n".join(
-        f"{i + 1}. {describe(s)}" for i, s in enumerate(chunk)
+    return (
+        "\nOne region for each of these places on the continent, in this order. Only a place near the coast "
+        "may be a coast region (shores, reefs, atolls); an inland one is anything else:\n"
+        + "\n".join(f"{i + 1}. {describe(s)}" for i, s in enumerate(chunk))
     )
 
 

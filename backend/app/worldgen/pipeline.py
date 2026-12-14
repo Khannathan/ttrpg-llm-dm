@@ -334,6 +334,11 @@ class WorldGenerator:
                     taken=self._taken(),
                 )
                 self._after_list(key)
+                if key == "factions":  # no two leaders named alike (four Valeriuses in one world)
+                    renamed = nm.distinct_leaders(st[key][key], st["races"]["races"], random.Random(f"{self.seed}:leaders"))
+                    if renamed:
+                        log.info("Leaders renamed so they sound apart: %s", "; ".join(renamed))
+                        self.store.set_meta("gen:factions", st[key])
                 await self._progress(key, "done")
                 await self._checkpoint(key)
 
@@ -545,8 +550,9 @@ class WorldGenerator:
         factions = [f["name"] for f in st["factions"]["factions"]]
         context = prompts.brief(st, include=("overview", "factions"))
         rng = random.Random(f"{self.seed}:names")
+        leaders = {nm.stem(f.get("leader_name", "")) for f in st["factions"]["factions"]}
         pool = {
-            r["name"]: nm.Namer(r.get("sample_names") or []).make(rng, 4)
+            r["name"]: nm.Namer(r.get("sample_names") or []).make(rng, 4, openings=leaders)
             for r in st["races"]["races"]
             if r.get("sample_names")
         }

@@ -105,7 +105,7 @@ class WorldOverview(BaseModel):
         min_length=3, max_length=5, description="Oldest era first"
     )
     pantheon: list[Deity] = Field(
-        min_length=0, max_length=6, description="Gods or powers; empty if none"
+        min_length=0, max_length=12, description="Gods and great powers, as many as the task asks; empty if none"
     )
     calendar_note: Short = Field(
         description="How people count years, e.g. 'Year 412 of the Ember Crown'"

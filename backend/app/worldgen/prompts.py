@@ -122,8 +122,15 @@ def overview_task(s: WorldSettings) -> str:
     return (
         f'The player\'s pitch for the world:\n"{s.prompt}"{extra}\n\n'
         "Create the world's overview: its name, a tagline, the premise, 2-5 themes, 3-5 eras of history "
-        "(oldest first), its gods or great powers (empty list if the setting has none), and how years are counted."
+        f"(oldest first), its gods or great powers (about {GODS.get(s.world_size, 5)}; an empty list if the setting "
+        "has none), and how years are counted. If the pitch leans on faith or the divine, let the pantheon "
+        "include lesser powers too: demigods, saints, celestial or eldritch beings, rival and forbidden faiths."
     )
+
+
+# How many gods and great powers a world's pantheon holds, by world size (a 4-god Epic
+# world felt thin for a pitch all about faith).
+GODS = {"small": 4, "medium": 5, "large": 6, "huge": 8, "epic": 10}
 
 
 def races_task(s: WorldSettings, n: int) -> str:
@@ -163,7 +170,8 @@ def factions_task(s: WorldSettings, n: int) -> str:
         f"Create exactly {n} factions with clashing goals. Each has a home region from the list above, "
         "a named leader, rivals among the other factions, and a reach: how much land it holds. Mix them: a few "
         "great powers, several regional ones, and some local or landless ones (guilds, cults, secret societies). "
-        "Spread their homes over different regions."
+        "Spread their homes over different regions. Give every leader a name that sounds unlike the others "
+        "(no two starting with the same letters)."
     )
 
 
